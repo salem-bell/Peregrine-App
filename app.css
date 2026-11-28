@@ -140,6 +140,40 @@ header .bar {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.navleft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.navback {
+  all: unset;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 400 0.8rem/1 var(--head);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 7px 11px 7px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--on-bar);
+}
+.navback span {
+  font-size: 1.2rem;
+  line-height: 0.6;
+}
+.navback[hidden] {
+  display: none;
+}
+.navback:active {
+  background: rgba(255, 255, 255, 0.28);
+}
+.navback:focus-visible {
+  outline: 2px solid var(--gold);
+}
 .icon {
   all: unset;
   cursor: pointer;

@@ -1695,10 +1695,19 @@ function listSeg(cl) {
     tab === 'sidework' || shop() ? '' : `<button data-list="${PREP}" aria-pressed="${listTab === PREP}">Prep${n ? ' ' + n : ''}</button>`
   }</div>`;
 }
-/* Shop iPad: Closing, Side work, Machine cleaning and Drawer close live on the "Closing & Side Work" tab; Lists keeps Opening, Mid and Prep. */
-const SIDE_RE = /^clos|side|machine|drawer/i,
+/* Shop iPad: the Checklists tab has Opening, Mid, Closing and Side work; the "Closing & Side Work" tab has the cleaning
+   protocols (Machine cleaning), the Drawer close and Side work. Side work is the same list on both tabs (one set of ticks). */
+const CLOSE_ONLY_RE = /machine|drawer|clean|sop/i, // only on the Closing & Side Work tab
+  SHARED_RE = /side/i, // on both tabs
   SIDE_TAB = 'Closing & Side Work';
-const sideLists = () => (shop() ? (data.checklists || []).filter((c) => SIDE_RE.test(c.list)) : []);
+const onListsTab = (name) => !CLOSE_ONLY_RE.test(name),
+  onSideTab = (name) => CLOSE_ONLY_RE.test(name) || SHARED_RE.test(name);
+/** The lists a shop-iPad tab shows. On the Closing tab, Side work comes last (cleaning, drawer, then side work). */
+const tabLists = (side) => {
+  const xs = (data.checklists || []).filter((c) => (side ? onSideTab(c.list) : onListsTab(c.list)));
+  return side ? xs.filter((c) => !SHARED_RE.test(c.list)).concat(xs.filter((c) => SHARED_RE.test(c.list))) : xs;
+};
+const sideLists = () => (shop() ? tabLists(true) : []);
 function prepRow(x) {
   const on = !!x.doneAt,
     canDel = x.by === data.me.name || lead();
@@ -1754,7 +1763,7 @@ function viewPrep(cl, addOnly) {
 }
 function viewLists() {
   const side = tab === 'sidework',
-    cl = (data.checklists || []).filter((c) => !shop() || side === SIDE_RE.test(c.list)),
+    cl = shop() ? tabLists(side) : data.checklists || [],
     title = side ? esc(SIDE_TAB) : 'Checklists';
   if (listTab === PREP && !side) return shop() ? viewShopPrep() : viewPrep(cl);
   if (listTab === INV) listTab = ''; // inventory has its own tab now
@@ -2129,7 +2138,7 @@ function shiftSheet() {
       <label class="f">Date<input name="date" type="date" value="${esc(d)}"></label>
       <div class="est" id="est" aria-live="polite"></div>
       <p class="sub" style="margin:0">${!s.id || s.status === 'draft' ? 'Draft – the team sees it after you publish the week.' : s.status === 'changed' && s.was ? 'Not published – the team still sees ' + esc(s.was.name) + ' ' + t12(s.was.start) + '–' + t12(s.was.end) + ' on ' + shortDay(s.was.date) + '.' : s.status === 'removed' ? 'This shift will be removed when you publish. The team still sees it until then.' : 'Published. Changes stay hidden from the team until you publish again.'}</p>
-      <div class="btns">${s.status === 'removed' ? `<button type="button" class="btn go" data-restore="${esc(s.id)}">Keep this shift</button>` : `<button class="btn go">${s.id ? 'Save' : 'Add shift'}</button>${s.id ? `<button type="button" class="btn" data-delshift="${esc(s.id)}">Delete</button>` : ''}`}</div></form></div></div>`;
+      <div class="btns">${s.status === 'removed' ? `<button type="button" class="btn go" data-restore="${esc(s.id)}">Keep this shift</button>` : `<button class="btn go">${s.id ? 'Save' : 'Add shift'}</button>${s.id ? `<button type="button" class="btn" data-delshift="${esc(s.id)}">Delete</button>` : '<button class="btn" name="again" value="1">＋ Add &amp; add another</button>'}`}</div></form></div></div>`;
 }
 
 /* ----- availability ----- */
@@ -2312,7 +2321,7 @@ function punchSheet() {
       ${p && p.as ? `<p class="sub" style="margin:0">Clocked in as <b>${esc(p.as)}</b>.</p>` : ''}
       ${(data.shiftTypes || []).length ? `<label class="f">Shift type (for payroll)<select name="type">${data.shiftTypes.map((t, i) => `<option value="${esc(t)}" ${(p && p.type ? p.type === t : i === 0) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : ''}
       <label class="f">Note<input name="note" maxlength="200" value="${esc(p ? p.note : '')}" placeholder="e.g. Forgot to clock out"></label>
-      <div class="btns"><button class="btn go">Save</button>${p ? `<button type="button" class="btn" data-delpunch="${esc(p.id)}">Delete</button>` : ''}</div></form></div></div>`;
+      <div class="btns"><button class="btn go">Save</button>${p ? `<button type="button" class="btn" data-delpunch="${esc(p.id)}">Delete</button>` : '<button class="btn" name="again" value="1">＋ Save &amp; add another</button>'}</div></form></div></div>`;
 }
 
 /* ----- chat ----- */
@@ -3674,7 +3683,7 @@ function availEditSheet() {
       <input type="hidden" name="from" value="${esc(from)}"><input type="hidden" name="to" value="${esc(to)}">
       <div class="sub" data-tpsum aria-live="polite"></div>
       <label class="f">Note (optional)<input name="note" maxlength="200" value="${esc(a.note || '')}" placeholder="e.g. Class"></label>
-      <button class="btn go">${isNew ? 'Add' : 'Save changes'}</button></form></div></div>`;
+      <div class="btns"><button class="btn go">${isNew ? 'Add' : 'Save changes'}</button>${isNew ? '<button class="btn" name="again" value="1">＋ Add &amp; add another</button>' : ''}</div></form></div></div>`;
 }
 /** Keep the time lists, the summary line and the end times in step with what's picked. */
 function syncAvailPick(f) {
@@ -3751,6 +3760,7 @@ let recSel = '',
   recKind = load('pt-reckind') || 'Drink',
   recScale = 1,
   recEdit = '', // '' | 'new' | a recipe id: managers editing in the app
+  recNextCat = '', // "Add & add another": the next new recipe starts in the same category
   recCost = null,
   recCostBusy = false,
   wakeLock = null;
@@ -4071,7 +4081,7 @@ function viewRecipeEdit(r, o) {
   const x = r || {
     name: '',
     type: recKind || 'Drink',
-    cat: '',
+    cat: recNextCat,
     size: '',
     serve: '',
     keeps: '',
@@ -4116,7 +4126,7 @@ function viewRecipeEdit(r, o) {
       <datalist id="rec-cogs">${cogsNames.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <p class="sub" style="margin:-6px 0 0">Its name in the COGS sheet, for costs. Several (hot and iced, say) go with | between them.</p>
       ${r ? f('Order in the book', 'order', x.order, 'type="number" inputmode="numeric" min="0" step="1"') : ''}
-      <div class="btns"><button class="btn go">${r ? 'Save changes' : 'Add recipe'}</button><button type="button" class="btn" data-reccancel>Cancel</button></div>
+      <div class="btns"><button class="btn go">${r ? 'Save changes' : 'Add recipe'}</button>${r ? '' : '<button class="btn" name="again" value="1">＋ Add &amp; add another</button>'}<button type="button" class="btn" data-reccancel>Cancel</button></div>
     </form>
     ${
       r
@@ -4226,7 +4236,7 @@ function viewRecipe(r, o) {
     </article>
     ${
       mgr()
-        ? `<div class="btns">${canEditRec() ? `<button class="btn go" data-recedit="${esc(r.id)}">Edit recipe</button>` : ''}${data.recipeSheet && r.row ? `<a class="btn" href="${esc(data.recipeSheet)}&range=A${r.row}" target="_blank" rel="noopener">Open in the sheet ↗</a>` : ''}</div>`
+        ? `<div class="btns">${canEditRec() ? `<button class="btn go" data-recedit="${esc(r.id)}">Edit recipe</button><button class="btn" data-recedit="new">＋ Add another recipe</button>` : ''}${data.recipeSheet && r.row ? `<a class="btn" href="${esc(data.recipeSheet)}&range=A${r.row}" target="_blank" rel="noopener">Open in the sheet ↗</a>` : ''}</div>`
         : ''
     }`;
 }
@@ -6352,7 +6362,7 @@ function viewShopHome() {
     on = data.onClock || [],
     sh = shopToday(),
     chatN = (data.channels || []).reduce((n, c) => n + (Number(c.unread) || 0), 0),
-    cl = (data.checklists || []).filter((c) => !SIDE_RE.test(c.list)), // Closing has its own tile
+    cl = tabLists(false), // what the Checklists tab shows (Side work is on the Closing tile too)
     clDone = cl.reduce((n, c) => n + c.done, 0),
     clAll = cl.reduce((n, c) => n + c.total, 0),
     prepN = (data.prep || []).filter((x) => !x.doneAt && (!x.date || x.date <= T())).length,
@@ -6483,6 +6493,8 @@ const KIOSK_HOME_MS = 60000,
 let kioskIdle = Date.now(),
   asleep = false;
 function kioskHome() {
+  NAV.length = 0; // back to the home screen: nothing to go back to
+  navCur = null;
   clearWho();
   recSel = '';
   recEdit = '';
@@ -6900,6 +6912,126 @@ document.addEventListener('focusout', (e) => {
         window.scrollTo(window.scrollX, window.scrollY);
     }, 60);
 });
+/* ---------- back: a ‹ Back button in the top bar returns to the screen you came from ----------
+   render() notes each screen after it's drawn; when the screen changes, the one you left goes on the NAV stack
+   (with where you'd scrolled to). Back pops it and puts tab, list, recipe, More page, chat, etc. back as they were.
+   Going back to the screen just before (A → B → A) pops instead of piling up, so Back never ping-pongs. */
+const NAV = [], // screens before this one, newest last
+  NAV_MAX = 30;
+let navCur = null,
+  navBusy = false; // true while going back: don't record the screen being left
+const navSnap = () => ({
+  tab,
+  moreView,
+  listTab,
+  recSel,
+  recEdit,
+  editUser,
+  tsPerson,
+  trainSel,
+  trSub: TRN.sub,
+  trDoc: TRN.doc ? TRN.doc.id : '',
+  chat: chat.open || '',
+  chatName: chat.dmName || '',
+});
+const navKey = (n) =>
+  [
+    n.tab,
+    n.moreView,
+    n.tab === 'lists' || n.tab === 'sidework' ? n.listTab : '',
+    n.recEdit === 'new' ? '' : n.recSel, // a blank new-recipe form is the same screen wherever it came from
+    n.recEdit,
+    n.editUser || '',
+    n.tsPerson,
+    n.trainSel,
+    n.tab === 'tests' ? n.trSub : '',
+    n.trDoc,
+    n.tab === 'chat' ? n.chat : '',
+  ].join('\u0001');
+function navBtn() {
+  let b = $('#navback');
+  if (b) return b;
+  const brand = $('#top .bar .brand');
+  if (!brand) return null;
+  const left = document.createElement('span');
+  left.className = 'navleft';
+  brand.before(left);
+  b = document.createElement('button');
+  b.id = 'navback';
+  b.className = 'navback';
+  b.hidden = true;
+  b.setAttribute('aria-label', 'Back to the last screen');
+  b.innerHTML = '<span aria-hidden="true">‹</span> Back';
+  left.appendChild(b);
+  left.appendChild(brand);
+  return b;
+}
+function navRecord() {
+  const btn = navBtn();
+  if (!TOKEN || !data || joined) {
+    NAV.length = 0;
+    navCur = null;
+    if (btn) btn.hidden = true;
+    return;
+  }
+  const n = navSnap(),
+    k = navKey(n);
+  if (navCur && navCur.k !== k && !navBusy) {
+    const top = NAV[NAV.length - 1];
+    if (top && top.k === k) NAV.pop();
+    else {
+      NAV.push(navCur);
+      if (NAV.length > NAV_MAX) NAV.shift();
+    }
+  }
+  if (!navCur || navCur.k !== k) {
+    n.k = k;
+    n.y = 0;
+    navCur = n;
+  }
+  if (btn) btn.hidden = !NAV.length;
+}
+function navBack() {
+  const n = NAV.pop();
+  if (!n) return;
+  navBusy = true;
+  try {
+    sheet = null;
+    viewer = null;
+    tab = n.tab;
+    save('pt-tab', tab);
+    moreView = n.moreView;
+    listTab = n.listTab;
+    recSel = n.recSel;
+    recEdit = n.recEdit;
+    editUser = n.editUser;
+    tsPerson = n.tsPerson;
+    trainSel = n.trainSel;
+    TRN.sub = n.trSub;
+    TRN.doc = n.trDoc ? { id: n.trDoc } : null;
+    if (chat.open && chat.open !== n.chat) stopChat();
+    if (n.tab === 'chat' && n.chat && chat.open !== n.chat) openChat(n.chat, n.chatName); // draws the screen itself
+    else render();
+    navCur = Object.assign(navSnap(), { k: n.k, y: n.y });
+    if ($('#navback')) $('#navback').hidden = !NAV.length;
+  } finally {
+    navBusy = false;
+  }
+  window.scrollTo(0, n.y || 0);
+}
+window.addEventListener(
+  'scroll',
+  () => {
+    if (navCur) navCur.y = window.scrollY;
+  },
+  { passive: true }
+);
+document.addEventListener('click', (e) => {
+  if (!e.target.closest || !e.target.closest('#navback')) return;
+  e.preventDefault();
+  navBack();
+});
+
 function render() {
   syncBadge();
   syncWake();
@@ -6925,6 +7057,7 @@ function render() {
     lastMainHtml = lastOvHtml = '';
     setShop(load('pt-shop') || window.PT_NAME || 'Peregrine');
     $('#main').innerHTML = TOKEN ? '<div class="empty">Loading…</div>' : viewSignIn();
+    navRecord();
     return;
   }
   data.meId = data.me.id;
@@ -7123,6 +7256,7 @@ function render() {
   const sf = document.querySelector('form[data-form=shift]'),
     est = $('#est');
   if (sf && est) est.innerHTML = shiftEstimate(sf);
+  navRecord();
 }
 
 /* ---------- events ---------- */
@@ -7288,7 +7422,12 @@ document.addEventListener('click', async (e) => {
   }
   if (d.golist) {
     listTab = d.golist;
-    tab = shop() && d.golist === PREP ? 'prep' : shop() && SIDE_RE.test(d.golist) ? 'sidework' : 'lists';
+    tab =
+      shop() && d.golist === PREP
+        ? 'prep'
+        : shop() && (CLOSE_ONLY_RE.test(d.golist) || (SHARED_RE.test(d.golist) && tab !== 'lists'))
+          ? 'sidework'
+          : 'lists';
     save('pt-tab', tab);
     window.scrollTo(0, 0);
     render();
@@ -8467,7 +8606,13 @@ document.addEventListener('submit', async (e) => {
     return el ? (el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value.trim()) : '';
   };
   const kind = f.dataset.form,
-    btn = f.querySelector('button.go');
+    btn = f.querySelector('button.go'),
+    again = !!(e.submitter && e.submitter.name === 'again'); // "Add & add another": stay on the form
+  // a fresh copy of the form for the next one: drop this one so its values aren't carried over by the redraw
+  const freshForm = () => {
+    f.remove();
+    lastOvHtml = lastMainHtml = '';
+  };
   if (kind === 'join') {
     if (!/\d{3}\D*\d{4}\s*$/.test(v('phone')) || v('phone').replace(/\D/g, '').length < 10) {
       toast('Type your whole phone number, area code first');
@@ -8595,8 +8740,11 @@ document.addEventListener('submit', async (e) => {
       data.shifts.push(Object.assign({}, p, { id: p.cid, status: 'draft' }));
     }
     data.shifts.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-    sheet = null;
+    // another shift: same day, times and position, pick the next person
+    sheet = again && !p.id ? { kind: 'shift', date: p.date, start: p.start, end: p.end, position: p.position } : null;
+    if (sheet) freshForm();
     render();
+    if (sheet) toast('Shift added · pick the next person');
     act('saveShift', p).then((r) => {
       if (r) toast(p.id ? 'Shift saved' : 'Shift added');
     });
@@ -8675,9 +8823,22 @@ document.addEventListener('submit', async (e) => {
       cogs: p.cogs,
     });
     data.recipes = old ? RECIPES().map((y) => (y.id === id ? shown : y)) : RECIPES().concat(shown);
+    recKind = typ;
+    if (again && !old) {
+      recEdit = 'new'; // a blank form for the next one, same type and category
+      recSel = '';
+      recNextCat = p.cat;
+      freshForm();
+      window.scrollTo(0, 0);
+      render();
+      act('saveRecipe', p).then((r) => {
+        if (r && r.result && r.result.id) toast('“' + p.name + '” added · add the next one');
+      });
+      return;
+    }
+    recNextCat = '';
     recEdit = '';
     recSel = shown.id;
-    recKind = typ;
     window.scrollTo(0, 0);
     render();
     act('saveRecipe', p).then((r) => {
@@ -8806,7 +8967,12 @@ document.addEventListener('submit', async (e) => {
       note: v('note'),
     };
     if (f.elements.namedItem('type')) p.type = v('type');
-    sheet = null;
+    sheet = again && !p.id ? { kind: 'punch', id: '', date: p.date, name: p.name, start: '', end: '' } : null;
+    if (sheet) {
+      freshForm();
+      render();
+      toast('Punch saved · add the next one');
+    }
     act('savePunch', p).then((r) => {
       if (r) toast('Saved');
     });
@@ -8888,8 +9054,12 @@ document.addEventListener('submit', async (e) => {
       toast('The end time is before the start time');
       return;
     }
-    sheet = null;
+    sheet = again && isNew ? { kind: 'availedit', id: '' } : null;
     if (isNew) {
+      if (sheet) {
+        freshForm();
+        toast('Added · add the next one');
+      }
       (data.availability = data.availability || []).push({
         id: 'tmp' + Date.now(),
         name: data.me.name,
