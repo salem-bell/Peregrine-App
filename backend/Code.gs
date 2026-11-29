@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.12';
+const VERSION = '5.13';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -6131,6 +6131,15 @@ function payrollMake_(ss, from, to, again) {
   ts.getRange(4, 1, last - 3, 4).clearContent();
   if (!(had && again)) x.getSheetByName('Daily Tip Pool').getRange('C6:C19').clearContent(); // a new workbook starts with no tips; a rebuild keeps what was typed
   const rows = P.rows.slice(0, last - 3);
+  // The Employee and Shift Type dropdowns reject anything not on Setup's lists, which made the whole workbook fail
+  // for one new hire. Let them through as flagged cells instead: the warning in A2 says who to add (with their rate).
+  [2, 3].forEach((c) => {
+    try {
+      const rg = ts.getRange(4, c, last - 3, 1),
+        rule = rg.getDataValidation();
+      if (rule && !rule.getAllowInvalid()) rg.setDataValidation(rule.copy().setAllowInvalid(true).build());
+    } catch (e) {}
+  });
   if (rows.length) {
     ts.getRange(4, 4, rows.length, 1).setNumberFormat('@');
     ts.getRange(4, 1, rows.length, 4).setValues(
