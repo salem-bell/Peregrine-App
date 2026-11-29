@@ -1620,6 +1620,36 @@ table.grid {
   font-size: 0.82rem;
   margin-left: 4px;
 }
+.invmeta {
+  align-items: center;
+}
+.invact {
+  margin-top: 6px;
+  font-size: 0.75rem;
+}
+.ic-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.invoff {
+  margin-top: 12px;
+}
+.invoff > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 4px 0 10px;
+}
+.invoff .row b {
+  color: var(--muted);
+}
+.three {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
 /* my shifts */
 .shiftcard.today {
   border-color: var(--teal);

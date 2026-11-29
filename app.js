@@ -1501,8 +1501,11 @@ let inv = null,
   invQueue = {},
   invTimer = null,
   invBusy = false;
+const invOn = (x) => x.active !== false;
 const invStatus = (x) =>
-  x.onHand === '' || x.onHand == null
+  !invOn(x)
+    ? 'Inactive'
+    : x.onHand === '' || x.onHand == null
     ? 'Not counted'
     : x.onHand <= 0
       ? 'Out'
@@ -1512,6 +1515,7 @@ const invStatus = (x) =>
           ? 'Below par'
           : 'OK';
 const invOrder = (x) => {
+  if (!invOn(x)) return 0;
   if (x.onHand === '' || x.onHand == null || x.par === '' || x.par == null || !(x.onHand < x.par)) return 0;
   const c = Number(x.caseSize) || 1;
   return Math.ceil((x.par - x.onHand) / c) * c;
@@ -1574,9 +1578,10 @@ function viewInvCount() {
   if (invTab === 'Reorder' || inv.tabs.indexOf(invTab) < 0) invTab = inv.tabs[0];
   const q = invQ.trim().toLowerCase(),
     done = (x) => x.counted === T() && x.onHand !== '' && x.onHand != null;
-  const area = inv.items.filter((x) => x.tab === invTab),
+  const live = inv.items.filter(invOn),
+    area = live.filter((x) => x.tab === invTab),
     areaDone = area.filter(done).length;
-  let list = q ? inv.items.filter((x) => (x.item + ' ' + x.cat).toLowerCase().includes(q)) : area;
+  let list = q ? live.filter((x) => (x.item + ' ' + x.cat).toLowerCase().includes(q)) : area;
   if (invTodo && !q) list = list.filter((x) => !done(x));
   let lastCat = '';
   const rows = list
@@ -1595,7 +1600,7 @@ function viewInvCount() {
         ? ''
         : `<div class="seg">${inv.tabs
             .map((t) => {
-              const a = inv.items.filter((x) => x.tab === t);
+              const a = live.filter((x) => x.tab === t);
               return `<button data-invtab="${esc(t)}" aria-pressed="${t === invTab}">${esc(t)} ${a.filter(done).length}/${a.length}</button>`;
             })
             .join('')}</div>`
@@ -1605,7 +1610,8 @@ function viewInvCount() {
     <div class="card ic-list">${rows || `<div class="empty">${invTodo ? 'Everything here is counted ✓' : 'No items.'}</div>`}</div>`;
 }
 function viewInvFull() {
-  const items = inv.items,
+  const all = inv.items,
+    items = all.filter(invOn),
     need = items.filter((x) => ['Out', 'Below par'].includes(invStatus(x))),
     out = items.filter((x) => invStatus(x) === 'Out'),
     notC = items.filter((x) => invStatus(x) === 'Not counted');
@@ -1614,7 +1620,7 @@ function viewInvFull() {
   const q = invQ.trim().toLowerCase();
   const pill = (x) => {
     const st = invStatus(x);
-    return `<span class="pill ${st === 'OK' ? 'ok' : st === 'Not counted' ? 'mute' : 'warn'}">${st}</span>`;
+    return `<span class="pill ${st === 'OK' ? 'ok' : st === 'Not counted' || st === 'Inactive' ? 'mute' : 'warn'}">${st === 'Inactive' ? 'Deactivated' : st}</span>`;
   };
   let body;
   if (invTab === 'Reorder') {
@@ -1632,6 +1638,10 @@ function viewInvFull() {
     const list = items.filter((x) =>
       q ? (x.item + ' ' + x.cat + ' ' + x.vendor).toLowerCase().includes(q) : x.tab === invTab
     );
+    const offList = all.filter(
+      (x) => !invOn(x) && (q ? (x.item + ' ' + x.cat + ' ' + x.vendor).toLowerCase().includes(q) : x.tab === invTab)
+    );
+    const k = (x) => esc(x.tab) + '|' + x.row;
     let lastCat = '';
     body = `<div class="card">${
       list
@@ -1641,19 +1651,59 @@ function viewInvFull() {
           return (
             head +
             `<div class="row inv"><div class="txt"><b>${esc(x.item)}</b>${pill(x)}<div class="sub">${esc(x.unit || '')}${x.par !== '' ? ' · par ' + x.par : ''}${x.caseSize > 1 ? ' · case of ' + x.caseSize : ''}${x.counted ? ' · counted ' + (x.counted === T() ? 'today' : esc(x.counted)) : ''}${q ? ' · ' + esc(x.tab) : ''}</div>
-        ${inv.canEditPar ? `<div class="invmeta"><label>Par <input data-invf="par" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.par}"></label><label>Case <input data-invf="caseSize" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.caseSize}"></label></div>` : ''}</div>
+        ${inv.canEditPar ? `<div class="invmeta"><label>Par <input data-invf="par" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.par}"></label><label>Case <input data-invf="caseSize" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.caseSize}"></label></div>` : ''}${inv.canManage ? `<div class="invact"><button type="button" class="lnk" data-invoff="${k(x)}" aria-label="Deactivate ${esc(x.item)}">Deactivate</button></div>` : ''}</div>
         <div class="stepper"><button class="mini" data-invstep="-1" data-invk="${esc(x.tab)}|${x.row}" aria-label="One less">–</button><input class="cnt" data-invf="onHand" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.onHand}" placeholder="–" aria-label="${esc(x.item)} on hand"><button class="mini" data-invstep="1" data-invk="${esc(x.tab)}|${x.row}" aria-label="One more">+</button></div></div>`
           );
         })
         .join('') || '<div class="empty">No items.</div>'
-    }</div>`;
+    }</div>${
+      offList.length
+        ? `<details class="invoff"${q ? ' open' : ''}><summary>Deactivated (${offList.length}) – kept in the sheet, hidden from counts and the reorder list</summary><div class="card">${offList
+            .map(
+              (x) =>
+                `<div class="row"><div class="txt"><b>${esc(x.item)}</b><div class="sub">${esc(x.unit || '')}${x.cat ? (x.unit ? ' · ' : '') + esc(x.cat) : ''}${q ? ' · ' + esc(x.tab) : ''}</div></div><button type="button" class="btn sm" data-invon="${k(x)}">Reactivate</button></div>`
+            )
+            .join('')}</div></details>`
+        : ''
+    }`;
   }
-  return `<div class="ic-head"><h1>Inventory</h1><button class="btn sm" data-invfull>‹ Simple count</button></div>
+  return `<div class="ic-head"><h1>Inventory</h1><div class="ic-btns">${inv.canManage ? '<button class="btn sm go" data-invadd>＋ Add</button>' : ''}<button class="btn sm" data-invfull>‹ Count</button></div></div>
     <div class="card"><div class="row"><div class="txt"><b>${need.length} to order</b><div class="sub">${out.length} out · ${notC.length} not counted · about ${money(cost)} at known costs</div></div><a class="btn sm" href="${esc(inv.url)}" target="_blank" rel="noopener">Open sheet ↗</a></div></div>
     <input class="search" data-invsearch placeholder="Search all items" value="${esc(invQ)}" aria-label="Search inventory">
     ${q ? '' : `<div class="seg">${tabs.map((t) => `<button data-invtab="${esc(t)}" aria-pressed="${t === invTab}">${esc(t)}${t === 'Reorder' && need.length ? ' ' + need.length : ''}</button>`).join('')}</div>`}
     ${body}
     <p class="sub">Counts save to the Inventory & Reorder sheet as you type, with today's date. Blank = not counted.${inv.canEditPar ? ' Par and case size are editable by managers.' : ''}</p>`;
+}
+/** Managers: add an inventory item (goes to the end of the chosen tab in the Inventory & Reorder sheet). */
+function invAddSheet() {
+  const s = sheet,
+    uniq = (f) => [...new Set(inv.items.map(f).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const dl = (id, list) => `<datalist id="${id}">${list.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`;
+  return `<div class="sheet" role="dialog" aria-label="Add inventory item"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">Add inventory item</h1><button class="btn sm" data-closesheet>Close</button></div>
+    <form class="stack" data-form="invadd" style="padding:0">
+      <label class="f">Item<input name="item" maxlength="120" required value="${esc(s.item || '')}" placeholder="e.g. Oat milk"></label>
+      <label class="f">Tab<select name="tab">${inv.tabs.map((t) => `<option ${t === s.tab ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <div class="two"><label class="f">Category<input name="cat" list="inv-cats" maxlength="80" value="${esc(s.cat || '')}"></label><label class="f">Vendor<input name="vendor" list="inv-vendors" maxlength="80" value="${esc(s.vendor || '')}"></label></div>
+      <label class="f">Unit<input name="unit" list="inv-units" maxlength="80" value="${esc(s.unit || '')}" placeholder="e.g. 64 oz carton"></label>
+      <div class="three"><label class="f">Par<input name="par" inputmode="decimal" value="${esc(s.par || '')}"></label><label class="f">Case size<input name="caseSize" inputmode="decimal" value="${esc(s.caseSize || '')}" placeholder="1"></label><label class="f">Unit cost ($)<input name="cost" inputmode="decimal" value="${esc(s.cost || '')}"></label></div>
+      ${dl('inv-cats', uniq((x) => x.cat))}${dl('inv-vendors', uniq((x) => x.vendor))}${dl('inv-units', uniq((x) => x.unit))}
+      ${s.err ? `<p class="kerr" role="alert">${esc(s.err)}</p>` : ''}
+      <div class="btns"><button class="btn go">Add</button><button class="btn" name="again" value="1">＋ Add &amp; add another</button></div>
+      <p class="sub" style="margin:0">It goes at the bottom of that tab in the Inventory &amp; Reorder sheet. Count it like any other item.</p></form></div></div>`;
+}
+async function invSetActive(key, on) {
+  const x = inv && inv.items.find((i) => i.tab + '|' + i.row === key);
+  if (!x) return;
+  x.active = on;
+  render();
+  try {
+    await post({ fn: 'inventory', token: TOKEN, active: { tab: x.tab, row: x.row, item: x.item, on } });
+    toast((on ? 'Reactivated – ' : 'Deactivated – ') + x.item);
+  } catch (e) {
+    x.active = !on;
+    render();
+    toast(String(e.message || e));
+  }
 }
 const prepOpen = () => (data.prep || []).filter((x) => !x.doneAt);
 const prepMine = () => prepOpen().filter((x) => x.mine);
@@ -7215,6 +7265,8 @@ function render() {
                                       ? kpickSheet()
                                       : sheet.kind === 'prepcount'
                                         ? prepCountSheet()
+                                        : sheet.kind === 'invadd'
+                                        ? invAddSheet()
                                         : sheet.kind === 'who'
                                           ? whoSheet()
                                           : pickSheet(sheet.kind)
@@ -7460,6 +7512,15 @@ document.addEventListener('click', async (e) => {
   if (d.invfull !== undefined) {
     invFull = !invFull;
     render();
+    return;
+  }
+  if (d.invadd !== undefined && inv && inv.canManage) {
+    sheet = { kind: 'invadd', tab: invTab !== 'Reorder' ? invTab : inv.tabs[0], err: '' };
+    render();
+    return;
+  }
+  if (d.invoff || d.invon) {
+    invSetActive(d.invoff || d.invon, !!d.invon);
     return;
   }
   if (d.invtodo !== undefined) {
@@ -8613,6 +8674,29 @@ document.addEventListener('submit', async (e) => {
     f.remove();
     lastOvHtml = lastMainHtml = '';
   };
+  if (kind === 'invadd') {
+    const add = { item: v('item'), tab: v('tab'), cat: v('cat'), vendor: v('vendor'), unit: v('unit'), par: v('par'), caseSize: v('caseSize'), cost: v('cost') };
+    if (!add.item) return toast('Give the item a name');
+    btn.disabled = true;
+    btn.textContent = 'Adding…';
+    try {
+      await post({ fn: 'inventory', token: TOKEN, add });
+      toast('Added – ' + add.item);
+      invTab = add.tab;
+      save('pt-invtab', invTab);
+      sheet = again ? { kind: 'invadd', tab: add.tab, cat: add.cat, vendor: add.vendor, err: '' } : null;
+      if (again) freshForm();
+      render();
+      inv.at = 0;
+      loadInv();
+    } catch (err) {
+      Object.assign(sheet || {}, add, { err: String(err.message || err) });
+      btn.disabled = false;
+      btn.textContent = 'Add';
+      render();
+    }
+    return;
+  }
   if (kind === 'join') {
     if (!/\d{3}\D*\d{4}\s*$/.test(v('phone')) || v('phone').replace(/\D/g, '').length < 10) {
       toast('Type your whole phone number, area code first');

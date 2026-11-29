@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.10';
+const VERSION = '5.11';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn'];
@@ -317,7 +317,7 @@ const SETTINGS = [
   [
     'Inventory tabs',
     'Coffee, In-house, Costco, Paper goods, Other',
-    'The tabs in that sheet that hold items (same columns: Item, Category, Vendor, Unit, On hand, Par, Case size, Counted on…).',
+    'The tabs in that sheet that hold items (same columns: Item, Category, Vendor, Unit, On hand, Par, Case size, Counted on…). Column M "Active" = No hides an item from counts and reorder without deleting it.',
   ],
   [
     'Menu COGS sheet',
@@ -880,7 +880,7 @@ function doPost(e) {
     if (body.fn === 'chatSearch') return json_(chatSearch_(body.token, body.q));
     if (body.fn === 'photo') return json_(photo_(body.token, body.id));
     if (body.fn === 'file') return json_(file_(body.token, body.id));
-    if (body.fn === 'inventory') return json_(inventory_(body.token, body.counts));
+    if (body.fn === 'inventory') return json_(inventory_(body.token, body.counts, body));
     if (body.fn === 'recipeCosts') return json_(recipeCosts_(body.token));
     if (body.fn === 'tests') {
       const ss = SpreadsheetApp.getActive(),
@@ -3651,7 +3651,10 @@ function trainDoc_(ss, id, me, tz) {
   const doc = DocumentApp.create(t.name + ' – Level I Training Checklist – ' + today),
     b = doc.getBody(),
     H = DocumentApp.ParagraphHeading;
-  b.getParagraphs()[0].setText('Level I skill checklist').setHeading(H.HEADING1);
+  // setText() on a paragraph returns nothing, so set the heading on the paragraph itself (chaining it crashed filing)
+  const top = b.getParagraphs()[0];
+  top.setText('Level I skill checklist');
+  top.setHeading(H.HEADING1);
   b.appendParagraph(
     'Trainee: ' +
       t.name +
@@ -3668,7 +3671,7 @@ function trainDoc_(ss, id, me, tz) {
     const rows = [['Skill', 'Standard', 'Checked off by', 'Date', 'Notes']].concat(
       list.map((it) => {
         const d = t.done[it.skill];
-        return [it.skill, it.standard || '', d ? d.by : '', d ? when(d.at) : '', d ? d.note : ''];
+        return [it.skill, it.standard, d && d.by, d && when(d.at), d && d.note].map((v) => String(v == null || v === false ? '' : v)); // table cells must be text
       })
     );
     const tb = b.appendTable(rows);
@@ -3957,7 +3960,81 @@ function invBook_(ss) {
   if (!id) throw new Error('Add the inventory sheet link in Settings › Inventory sheet');
   return SpreadsheetApp.openById(id);
 }
-function inventory_(token, counts) {
+const INV_ACTIVE_COL = 13; // column M: "Active" – No = deactivated (kept in the sheet, hidden from counts and reorder)
+const invOff_ = (v) => /^(no|n|false|off|0|inactive)$/i.test(String(v == null ? '' : v).trim());
+/** Make sure a tab has its Active column (adds column M the first time an item is added or deactivated). */
+function invActiveCol_(sh) {
+  if (sh.getMaxColumns() < INV_ACTIVE_COL) sh.insertColumnsAfter(sh.getMaxColumns(), INV_ACTIVE_COL - sh.getMaxColumns());
+  const h = sh.getRange(1, INV_ACTIVE_COL);
+  if (String(h.getValue()).trim() !== 'Active') h.setValue('Active');
+}
+/** How many columns to read from a tab: through Active when it's there. */
+const invWidth_ = (sh) => Math.min(INV_ACTIVE_COL, Math.max(12, sh.getLastColumn()));
+/** Managers: add an item to the end of a tab, or deactivate / reactivate one. */
+function invManage_(ss, me, book, tabs, body) {
+  const num = (v, label, pos) => {
+    const t = String(v == null ? '' : v).replace(/[$,]/g, '').trim();
+    if (t === '') return '';
+    const n = Number(t);
+    if (!(pos ? n > 0 : n >= 0) || n >= 100000) throw new Error(label + ' should be a number');
+    return n;
+  };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    let msg;
+    if (body.add) {
+      const a = body.add,
+        name = String(a.item || '').trim().slice(0, 120),
+        t = String(a.tab || '');
+      if (!name) throw new Error('Give the item a name');
+      const sh = book.getSheetByName(t);
+      if (!sh || tabs.indexOf(t) < 0) throw new Error('Pick which tab it goes on');
+      const last = sh.getLastRow(),
+        rows = last >= 2 ? sh.getRange(2, 1, last - 1, invWidth_(sh)).getValues() : [];
+      const dupe = rows.findIndex((r) => String(r[0]).trim().toLowerCase() === name.toLowerCase());
+      if (dupe >= 0)
+        throw new Error(
+          name + ' is already on ' + t + (invOff_(rows[dupe][INV_ACTIVE_COL - 1]) && rows[dupe].length >= INV_ACTIVE_COL ? ' (deactivated) – reactivate it instead' : '')
+        );
+      const par = num(a.par, 'Par'),
+        cs = num(a.caseSize, 'Case size', true),
+        cost = num(a.cost, 'Unit cost');
+      invActiveCol_(sh);
+      // the first empty row after the last item (the Status / Order qty / cost columns are formulas in row 1 and fill in on their own)
+      let row = 2;
+      rows.forEach((r, i) => {
+        if (String(r[0]).trim()) row = i + 3;
+      });
+      if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 1);
+      if (row > 2) sh.getRange(row - 1, 1, 1, INV_ACTIVE_COL).copyTo(sh.getRange(row, 1, 1, INV_ACTIVE_COL), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+      const clip = (v) => String(v || '').trim().slice(0, 80);
+      sh.getRange(row, 1, 1, 4).setValues([[name, clip(a.cat), clip(a.vendor), clip(a.unit)]]);
+      sh.getRange(row, 6, 1, 2).setValues([[par, cs === '' ? 1 : cs]]);
+      sh.getRange(row, 11).setValue(cost);
+      sh.getRange(row, INV_ACTIVE_COL).setValue('');
+      msg = 'Added inventory item ' + name + ' (' + t + ')';
+    } else if (body.active) {
+      const a = body.active,
+        sh = book.getSheetByName(String(a.tab || '')),
+        row = Number(a.row);
+      if (!sh || tabs.indexOf(sh.getName()) < 0 || !(row >= 2) || row > sh.getLastRow()) throw new Error('That item moved – pull down to refresh');
+      if (String(sh.getRange(row, 1).getValue()).trim() !== String(a.item || '').trim()) throw new Error('That item moved – pull down to refresh');
+      invActiveCol_(sh);
+      sh.getRange(row, INV_ACTIVE_COL).setValue(a.on ? '' : 'No');
+      msg = (a.on ? 'Reactivated' : 'Deactivated') + ' inventory item ' + a.item + ' (' + sh.getName() + ')';
+    }
+    SpreadsheetApp.flush();
+    CacheService.getScriptCache().put('G:INV', String(Date.now()), 21600);
+    try {
+      ss.getSheetByName('Audit') && ss.getSheetByName('Audit').appendRow([new Date(), me.name, msg]);
+    } catch (_) {}
+    return { ok: true, msg };
+  } finally {
+    lock.releaseLock();
+  }
+}
+function inventory_(token, counts, body) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token),
     isMgr = me.role === 'Manager';
@@ -3965,6 +4042,10 @@ function inventory_(token, counts) {
   const tz = ss.getSpreadsheetTimeZone(),
     book = invBook_(ss),
     tabs = splitList_(setting_(ss, 'Inventory tabs'));
+  if (body && (body.add || body.active)) {
+    if (!isMgr) throw new Error('Only managers can add or deactivate inventory items');
+    return invManage_(ss, me, book, tabs, body);
+  }
   const cache = CacheService.getScriptCache(),
     ck = 'INV:' + (isMgr ? 'm' : 'l') + ':' + (cache.get('G:INV') || '0');
   if (counts && counts.length) {
@@ -4009,11 +4090,15 @@ function inventory_(token, counts) {
   tabs.forEach((t) => {
     const sh = book.getSheetByName(t);
     if (!sh || sh.getLastRow() < 2) return;
-    sh.getRange(2, 1, sh.getLastRow() - 1, 12)
+    const w = invWidth_(sh);
+    sh.getRange(2, 1, sh.getLastRow() - 1, w)
       .getValues()
       .forEach((r, i) => {
         if (!String(r[0]).trim()) return;
+        const off = w >= INV_ACTIVE_COL && invOff_(r[INV_ACTIVE_COL - 1]);
+        if (off && !isMgr) return; // leads and the shop iPad never see deactivated items
         items.push({
+          active: !off,
           tab: t,
           row: i + 2,
           item: String(r[0]).trim(),
@@ -4034,7 +4119,7 @@ function inventory_(token, counts) {
       delete x.cost;
       delete x.vendor;
     });
-  const out = { ok: true, tabs, items, url: isMgr ? setting_(ss, 'Inventory sheet') : '', canEditPar: isMgr };
+  const out = { ok: true, tabs, items, url: isMgr ? setting_(ss, 'Inventory sheet') : '', canEditPar: isMgr, canManage: isMgr };
   try {
     const t = JSON.stringify(out);
     if (t.length < 95000) cache.put(ck, t, 60);
@@ -4245,10 +4330,11 @@ function invNames_(ss) {
       splitList_(setting_(ss, 'Inventory tabs')).forEach((t) => {
         const sh = book.getSheetByName(t);
         if (!sh || sh.getLastRow() < 2) return;
-        sh.getRange(2, 1, sh.getLastRow() - 1, 5)
+        const w = invWidth_(sh);
+        sh.getRange(2, 1, sh.getLastRow() - 1, w)
           .getValues()
           .forEach((r, i) => {
-            if (String(r[0]).trim())
+            if (String(r[0]).trim() && !(w >= INV_ACTIVE_COL && invOff_(r[INV_ACTIVE_COL - 1])))
               out.push({
                 k: t + '|' + (i + 2),
                 tab: t,
