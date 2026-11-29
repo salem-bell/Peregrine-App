@@ -951,7 +951,9 @@ function trMenuDoc_(ss) {
     b = doc.getBody(),
     H = DocumentApp.ParagraphHeading;
   b.clear();
-  b.getParagraphs()[0].setText((setting_(ss, 'Shop name') || 'Peregrine') + ' · Drink Build Menu').setHeading(H.TITLE);
+  const top = b.getParagraphs()[0]; // setText() returns nothing: don't chain off it
+  top.setText((setting_(ss, 'Shop name') || 'Peregrine') + ' · Drink Build Menu');
+  top.setHeading(H.TITLE);
   b.appendParagraph('Kept in step with the Recipes tab in the Peregrine Team app. Updated ' + trDay_(ss, new Date()) + '. Edit recipes in the app, not here: this document is rewritten whenever a recipe changes.').setItalic(true);
   b.appendParagraph('Syrup families: clear syrups (vanilla, lavender, juniper, Honey Simple) 32g · dark syrups (mocha, brown sugar, caramel, maple, white chocolate) 40g. Same grams hot or iced unless a recipe says otherwise. Espresso: house 17.5g, single origin 18g, 20–24 sec, 1.5oz.').setItalic(false);
   let cat = '';
