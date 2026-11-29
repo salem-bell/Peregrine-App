@@ -1645,6 +1645,17 @@ table.grid {
 .invoff .row b {
   color: var(--muted);
 }
+.cfchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cfchips .pill {
+  cursor: pointer;
+  font-size: 0.78rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
 .three {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;

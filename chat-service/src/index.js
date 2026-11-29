@@ -918,6 +918,31 @@ export class Space {
     return json({ ok: true, people: b.people.length, channels: this.one('SELECT COUNT(*) AS n FROM channels').n });
   }
   /** A note from the sheet itself (e.g. "the schedule is posted") into a channel. */
+  /** A group for these people (the sheet's "system" posts, e.g. a closing follow-up): the same name and members reuse the one already made. */
+  groupFor(g) {
+    const act = this.q('SELECT id FROM people WHERE active = 1 AND COALESCE(kiosk, 0) = 0').map((r) => r.id),
+      members = [...new Set((Array.isArray(g.members) ? g.members : []).map(String))].filter((id) => act.indexOf(id) >= 0).sort();
+    if (members.length < 2) return null;
+    const name = String(g.name || 'Group').trim().slice(0, 40) || 'Group',
+      key = members.join(',');
+    const hit = this.q("SELECT * FROM channels WHERE kind = 'group' AND name = ?", name).find(
+      (c) => String(c.members || '').split(',').filter(Boolean).sort().join(',') === key
+    );
+    if (hit) return hit;
+    const id = 'c' + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+    this.sql.exec(
+      'INSERT INTO channels (id, name, kind, members, who, by, created) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id,
+      name,
+      'group',
+      key,
+      0,
+      String(g.by || 'Dashboard').slice(0, 60),
+      Date.now()
+    );
+    this.refreshLists();
+    return this.one('SELECT * FROM channels WHERE id = ?', id);
+  }
   system(b) {
     const c =
       this.one('SELECT * FROM channels WHERE id = ?', String(b.ch || '')) ||
@@ -925,7 +950,8 @@ export class Space {
         ? this.q("SELECT * FROM channels WHERE kind = 'channel'").find((x) =>
             new RegExp(String(b.match), 'i').test(x.name)
           )
-        : null);
+        : null) ||
+      (b.group && typeof b.group === 'object' ? this.groupFor(b.group) : null);
     if (!c) return json({ ok: false, error: 'no such channel' });
     const id = 'm' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
     this.sql.exec(
@@ -946,7 +972,9 @@ export class Space {
       return { t: 'msg', ch: c.id, m };
     });
     this.delivered(c.id, [...got]);
-    return json({ ok: true, id });
+    // posts into a group the sheet made notify its members like any message (channel posts – the schedule – keep their own notices)
+    if (b.group) this.ctx.waitUntil(this.relayPush({ id: String(b.uid || 'system'), name: String(b.name || 'Dashboard') }, c.id, b.text, false));
+    return json({ ok: true, id, ch: c.id });
   }
   /** Ask the sheet to send notifications (it knows everyone's settings and phones). */
   async relayPush(me, ch, text, photo) {

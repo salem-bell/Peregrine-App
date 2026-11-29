@@ -417,7 +417,7 @@ function act(action, params) {
    sections that haven't changed come back listed under "same" and are kept from the copy on this phone.
    A normal load covers this pay period and last week (data.from onward); older weeks are fetched when someone pages back. */
 const SECTION_FIELDS = {
-  lists: ['checklists', 'history'],
+  lists: ['checklists', 'history', 'closerFU'],
   news: ['announcements'],
   sched: ['shifts', 'unpublished', 'positions', 'presets', 'availability'],
   clock: ['lateAfter', 'overAfter', 'shiftTypes', 'geo', 'punches', 'open', 'floor', 'handoffs', 'handoffRequired', 'clockTypes', 'clockSets', 'onClock'],
@@ -1853,12 +1853,16 @@ function viewLists() {
         return (
           head +
           `<div class="row ${on ? 'done' : ''}">${
-            !on && isDialTask(i.task)
+            !on && isCloserTask(c.list, i.task)
+              ? `<button class="chk" data-closerfu aria-label="Flag for the closers: ${esc(i.task)}"></button>`
+              : !on && isDialTask(i.task)
               ? `<button class="chk" data-dialtask="${esc(c.list)}" aria-label="Log the dial-in: ${esc(i.task)}"></button>`
               : `<button class="chk ${on ? 'on' : ''}" data-check="${esc(i.task)}" data-on="${on ? 1 : 0}" aria-label="${on ? 'Undo' : 'Done'}: ${esc(i.task)}">${on ? '✓' : ''}</button>`
           }
         <div class="txt">${
-          !on && isDialTask(i.task)
+          !on && isCloserTask(c.list, i.task)
+            ? `<button class="linkbtn" data-closerfu style="text-align:left"><b>${esc(i.task)}</b> <span class="pill warn">Flag or skip ›</span></button>`
+            : !on && isDialTask(i.task)
             ? `<button class="linkbtn" data-dialtask="${esc(c.list)}" style="text-align:left"><b>${esc(i.task)}</b> <span class="pill">Log it ›</span></button>`
             : ((r) => (r ? `<button class="prep-rec" data-recipe="${esc(r.id)}" data-recfrom="${esc(c.list)}" data-rectask="${esc(i.task)}"><b>${esc(i.task)}</b> <span class="pill">Recipe ›</span></button>` : `<b>${esc(i.task)}</b>`))(recipeForTask(i.task))
         }${i.notes ? `<div class="sub">${esc(i.notes)}</div>` : ''}${i.by ? `<div class="sub">${esc(i.by)} · ${timeOf(i.at)}</div>` : ''}</div></div>`
@@ -4652,7 +4656,7 @@ document.addEventListener('click', (e) => {
   window.scrollTo(0, 0);
   render();
 });
-const CK = { open: false, pass: false, list: '', skip: {}, note: '' };
+const CK = { open: false, pass: false, list: '', why: '', note: '' };
 /** No shift handoff for Training or Admin shifts, or anything under an hour on the clock. */
 function skipHandoff() {
   const o = data && data.open;
@@ -4661,18 +4665,20 @@ function skipHandoff() {
   if (/training|admin/i.test((o.as || '') + ' ' + ((s && s.position) || ''))) return true;
   return Date.now() - new Date(o.in) < 36e5;
 }
-/** Open tasks on the checklist for this person's shift today. Empty when there's nothing to hold them to. */
+/** Open tasks on the checklist(s) for the shift this person is scheduled for today (each item knows its list). Empty when there's nothing to hold them to. */
 function clockOutOpen() {
   if (!on('lists') || !data.open) return [];
-  if (/meeting|training/i.test(data.open.as || '')) return [];
-  const L = shiftList();
-  if (!L) return [];
-  const c = (data.checklists || []).find((x) => x.list === L);
-  if (!c) return [];
-  CK.list = L;
-  return (c.items || []).filter((i) => {
-    const k = 'c|' + L + '|' + i.task;
-    return !(busy[k] !== undefined ? busy[k] : !!i.by);
+  if (/meeting|training|admin/i.test(data.open.as || '')) return [];
+  const Ls = shiftLists();
+  CK.list = Ls.join(' & ');
+  return Ls.flatMap((L) => {
+    const c = (data.checklists || []).find((x) => x.list === L);
+    return ((c && c.items) || [])
+      .filter((i) => {
+        const k = 'c|' + L + '|' + i.task;
+        return !(busy[k] !== undefined ? busy[k] : !!i.by);
+      })
+      .map((i) => Object.assign({ list: L }, i));
   });
 }
 function viewClockOutCheck() {
@@ -4683,17 +4689,13 @@ function viewClockOutCheck() {
     return viewToday();
   }
   return `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-ckcancel>‹ Back</button></div><h1>Before you clock out</h1>
-    <p class="sub" style="margin:-4px 4px 10px">${open.length} left on the ${esc(CK.list)} checklist. Finish ${open.length > 1 ? 'them' : 'it'}, or say why you can't${ho ? ' – that goes in your handoff' : ''}.</p>
-    <div class="card">${open
-      .map(
-        (i) => `<div class="row"><div class="txt"><b>${esc(i.task)}</b>
-      <input class="ckwhy" data-ckwhy="${esc(i.task)}" placeholder="Can't finish? Why…" value="${esc(CK.skip[i.task] || '')}" aria-label="Why ${esc(i.task)} isn't done" style="margin-top:6px;width:100%"></div></div>`
-      )
-      .join('')}</div>
-    <div class="btns" style="margin-top:12px"><button class="btn go" data-ckgo>Go finish them</button><button class="btn" data-ckskip>Clock out with reasons</button></div>`;
+    <p class="sub" style="margin:-4px 4px 10px">${open.length} left on the ${esc(CK.list)} checklist. Finish ${open.length > 1 ? 'them' : 'it'}, or say in one line why you can't${ho ? ' – that goes in your handoff' : ''}.</p>
+    <div class="card">${open.map((i) => `<div class="row"><div class="txt"><b>${esc(i.task)}</b>${CK.list.indexOf('&') > 0 ? `<div class="sub">${esc(i.list)}</div>` : ''}</div></div>`).join('')}</div>
+    <label class="f" style="margin-top:12px">Why couldn't ${open.length > 1 ? 'these' : 'it'} get done?<textarea class="ckwhy" data-ckwhy rows="2" maxlength="500" placeholder="e.g. Slammed with a rush until close" aria-label="Why the checklist isn't finished">${esc(CK.why)}</textarea></label>
+    <div class="btns" style="margin-top:12px"><button class="btn go" data-ckgo>Go finish them</button><button class="btn" data-ckskip>Clock out with this reason</button></div>`;
 }
 document.addEventListener('input', (e) => {
-  if (e.target.dataset && e.target.dataset.ckwhy !== undefined) CK.skip[e.target.dataset.ckwhy] = e.target.value;
+  if (e.target.dataset && e.target.dataset.ckwhy !== undefined) CK.why = e.target.value;
 });
 document.addEventListener(
   'click',
@@ -4720,7 +4722,7 @@ document.addEventListener(
     }
     if (d.ckgo !== undefined) {
       CK.open = false;
-      listTab = CK.list;
+      listTab = (clockOutOpen()[0] || {}).list || shiftList();
       tab = 'lists';
       save('pt-tab', tab);
       window.scrollTo(0, 0);
@@ -4728,9 +4730,9 @@ document.addEventListener(
     }
     if (d.ckskip !== undefined) {
       const open = clockOutOpen(),
-        miss = open.filter((i) => !String(CK.skip[i.task] || '').trim());
-      if (miss.length) return toast('Say why for each one, or go finish ' + (miss.length > 1 ? 'them' : 'it'));
-      CK.note = open.length ? 'Not finished (' + CK.list + '):\n' + open.map((i) => '• ' + i.task + ' – ' + String(CK.skip[i.task]).trim()).join('\n') : '';
+        why = String(CK.why || '').trim();
+      if (open.length && !why) return toast('Say why in one line, or go finish ' + (open.length > 1 ? 'them' : 'it'));
+      CK.note = open.length ? 'Not finished (' + CK.list + '):\n' + open.map((i) => '• ' + i.task).join('\n') + '\nWhy: ' + why : '';
       CK.open = false;
       CK.pass = true;
       if (CK.note && on('handoff') && !skipHandoff()) {
@@ -4968,15 +4970,29 @@ document.addEventListener(
 /* ===== Drop 2: bar mode, open shifts, clock in to your checklist ===== */
 document.documentElement.classList.toggle('barmode', barMode);
 /** The checklist that goes with today's shift: Opening for early starts, Closing for late finishes, Mid otherwise. */
-function shiftList() {
-  const s = (data.shifts || []).find((x) => x.name === data.me.name && x.date === T() && x.status !== 'removed');
-  const names = (data.checklists || []).map((c) => c.list);
-  const pick = (re) => names.find((n) => re.test(n));
-  if (!s) return '';
-  if (mins(s.start) <= 8 * 60) return pick(/^open/i) || '';
-  if (mins(s.end) >= 17 * 60) return pick(/^clos/i) || '';
-  return pick(/^mid/i) || '';
+/** The shift this person is working now: the one their clock-in matched, else today's shift nearest the time. */
+function myShiftNow() {
+  const mine = (data.shifts || []).filter((x) => x.name === data.me.name && x.date === T() && x.status !== 'removed' && x.status !== 'draft');
+  if (!mine.length) return null;
+  const o = data.open,
+    hit = o && o.shift && mine.find((x) => x.id === o.shift);
+  if (hit) return hit;
+  const at = mins(new Date().toTimeString().slice(0, 5)),
+    gap = (x) => (at >= mins(x.start) && at <= mins(x.end) ? 0 : Math.min(Math.abs(at - mins(x.start)), Math.abs(at - mins(x.end))));
+  return mine.slice().sort((a, b) => gap(a) - gap(b))[0];
 }
+/** The checklist(s) this person's shift is held to – only those. The server works it out from the shift presets (Open → Opening, Mid → Mid, Close → Closing). */
+function shiftLists() {
+  const s = myShiftNow(),
+    names = (data.checklists || []).map((c) => c.list);
+  if (!s) return [];
+  if (Array.isArray(s.lists)) return s.lists.filter((l) => names.indexOf(l) >= 0);
+  // an older server: the old rule by the clock
+  const pick = (re) => names.find((n) => re.test(n));
+  const one = mins(s.start) <= 8 * 60 ? pick(/^open/i) : mins(s.end) >= 17 * 60 ? pick(/^clos/i) : pick(/^mid/i);
+  return one ? [one] : [];
+}
+const shiftList = () => shiftLists()[0] || '';
 document.addEventListener('change', (e) => {
   const f = e.target.closest && e.target.closest('form[data-form="request"]');
   if (f && e.target.name === 'type') {
@@ -5369,7 +5385,7 @@ document.addEventListener(
       HO.busy = false;
       if (r) {
         Object.assign(HO, { open: false, low: '', prepped: '', issues: '', note: '', nothing: false });
-        Object.assign(CK, { skip: {}, note: '' });
+        Object.assign(CK, { why: '', note: '' });
         toast('Handoff saved · clocked out · have a good one');
       }
       render();
@@ -6518,6 +6534,111 @@ document.addEventListener('change', (e) => {
   sheet.relink = !sheet.pick; // picked an item: show it like a linked one
   render();
 });
+/* ---------- openers: "anything the closers didn't finish?" → a message group with last night's closers, leads and managers ---------- */
+const isCloserTask = (list, task) => !!(data && data.closerFU && data.closerFU.list === list && data.closerFU.task === task);
+const closerFuDone = () => {
+  const f = data && data.closerFU;
+  if (!f) return true;
+  const k = 'c|' + f.list + '|' + f.task;
+  if (busy[k] !== undefined) return busy[k];
+  const c = (data.checklists || []).find((x) => x.list === f.list),
+    it = c && (c.items || []).find((i) => i.task === f.task);
+  return !it || !!it.by;
+};
+let cfSnooze = 0;
+/** Shop iPad: an hour after the opening shift starts, ask until someone answers (or snoozes it for 15 minutes). */
+const closerFuDue = () =>
+  shop() && on('lists') && data && data.closerFU && data.closerFU.due && Date.now() >= Date.parse(data.closerFU.due) && Date.now() >= cfSnooze && !closerFuDone();
+function openCloserFu(auto) {
+  sheet = { kind: 'closerfu', auto: !!auto, text: '', who: shop() ? whoNow() : '', err: '', busy: false };
+  render();
+}
+function closerFuSheet() {
+  const f = data.closerFU || {},
+    S = sheet,
+    who = f.closers.length ? f.closers.map(first).join(', ') : '';
+  const people = shop() ? shopPeople() : null;
+  const pickWho = shop()
+    ? `<label class="f">Who's answering?<select name="who"><option value="">Pick your name…</option>${people.today
+        .concat(people.rest)
+        .map((p) => `<option ${p.name === S.who ? 'selected' : ''}>${esc(p.name)}</option>`)
+        .join('')}</select></label>`
+    : '';
+  return `<div class="sheet" role="dialog" aria-label="Anything the closers didn't finish?"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1 style="margin:0">Anything the closers didn't finish?</h1><button class="btn sm" data-closesheet>${S.auto ? 'Later' : 'Close'}</button></div>
+    <p class="sub" style="margin:4px 0 10px">${f.date ? esc(dayName(f.date)) + ' close' + (who ? ' · ' + esc(who) : '') : 'Last close'}. What you write goes to a message group with ${who ? 'them' : 'the closers'}, the leads and the managers.</p>
+    <form class="stack" data-form="closerfu" style="padding:0" onsubmit="return false">
+      ${pickWho}
+      ${f.left && f.left.length ? `<div><div class="sub" style="margin-bottom:6px">Left unticked on the closing checklist – tap to add:</div><div class="cfchips">${f.left.map((t) => `<button type="button" class="pill" data-cfadd="${esc(t)}">＋ ${esc(t)}</button>`).join('')}</div></div>` : ''}
+      <label class="f">What wasn't done<textarea name="text" rows="4" maxlength="1500" placeholder="e.g. Syrups left out, group 2 not cleaned, trash still full">${esc(S.text)}</textarea></label>
+      ${S.err ? `<p class="kerr" role="alert">${esc(S.err)}</p>` : ''}
+      <div class="btns"><button type="button" class="btn go" data-cfsend ${S.busy ? 'disabled' : ''}>${S.busy ? 'Sending…' : 'Send to closers'}</button><button type="button" class="btn" data-cfnone ${S.busy ? 'disabled' : ''}>Nothing to flag</button></div></form></div></div>`;
+}
+document.addEventListener(
+  'click',
+  (e) => {
+    const b = e.target.closest && e.target.closest('[data-closerfu], [data-cfadd], [data-cfsend], [data-cfnone], [data-closesheet]');
+    if (!b || !data) return;
+    const d = b.dataset;
+    if (d.closerfu !== undefined) {
+      e.stopImmediatePropagation();
+      return openCloserFu(false);
+    }
+    if (!sheet || sheet.kind !== 'closerfu') return;
+    if (d.closesheet !== undefined) {
+      if (sheet.auto) cfSnooze = Date.now() + 15 * 60000; // "Later": ask again in 15 minutes
+      return; // the normal handler closes it
+    }
+    e.stopImmediatePropagation();
+    const f = $('form[data-form=closerfu]'),
+      ta = f && f.elements.namedItem('text'),
+      wsel = f && f.elements.namedItem('who');
+    if (ta) sheet.text = ta.value;
+    if (wsel) sheet.who = wsel.value;
+    if (d.cfadd) {
+      if (ta) {
+        ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + '• ' + d.cfadd;
+        sheet.text = ta.value;
+        b.remove();
+      }
+      return;
+    }
+    const nothing = d.cfnone !== undefined,
+      text = String(sheet.text || '').trim();
+    if (shop() && !sheet.who) {
+      sheet.err = 'Pick your name first';
+      return render();
+    }
+    if (!nothing && !text) {
+      sheet.err = "Say what wasn't finished, or tap Nothing to flag";
+      return render();
+    }
+    const fu = data.closerFU,
+      who = sheet.who;
+    if (shop()) setWho(who);
+    sheet.busy = true;
+    sheet.err = '';
+    render();
+    post({ fn: 'api', token: TOKEN, p: Object.assign({ action: 'closerFollowup', text: nothing ? '' : text, nothing: nothing ? '1' : '' }, shop() ? { as: who } : {}) })
+      .then((got) => {
+        wrote(got); // a fast-loading copy older than this save is ignored
+        busy['c|' + fu.list + '|' + fu.task] = true;
+        sheet = null;
+        render();
+        toast(nothing ? 'Ticked off · nothing to flag' : 'Sent to ' + (fu.closers.length ? fu.closers.map(first).join(', ') + ', ' : '') + 'leads and managers');
+        refresh();
+      })
+      .catch((err) => {
+        if (!sheet || sheet.kind !== 'closerfu') return;
+        sheet.busy = false;
+        sheet.err = String(err.message || err);
+        render();
+      });
+  },
+  true
+);
+setInterval(() => {
+  if (!sheet && !document.hidden && closerFuDue()) openCloserFu(true);
+}, 30000);
 /** Shop iPad: pick your name, then the keypad. */
 function kpickSheet() {
   const { today, rest } = shopPeople(),
@@ -7224,6 +7345,7 @@ function render() {
     }
   }
   if (!sheet && !viewer && !runner && !joined && prepPopItems().length) sheet = { kind: 'preppop' };
+  if (!sheet && !viewer && !runner && !joined && closerFuDue()) sheet = { kind: 'closerfu', auto: true, text: '', who: whoNow(), err: '', busy: false };
   const ovHtml = runner
     ? viewRunner()
     : viewer
@@ -7267,6 +7389,8 @@ function render() {
                                         ? prepCountSheet()
                                         : sheet.kind === 'invadd'
                                         ? invAddSheet()
+                                        : sheet.kind === 'closerfu'
+                                        ? closerFuSheet()
                                         : sheet.kind === 'who'
                                           ? whoSheet()
                                           : pickSheet(sheet.kind)

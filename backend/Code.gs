@@ -11,10 +11,10 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.11';
+const VERSION = '5.12';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
-const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn'];
+const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
 const isShop_ = (r) => role_(r[1]) === 'Shop'; // a Users row
 const REMIND_ = ['Night before', 'Before shift', 'Both', 'Morning of', 'Morning and before', 'Off'];
 
@@ -194,6 +194,11 @@ const SETTINGS = [
     'Names of the shift checklists, in order, separated by commas. Tasks go on the Checklists tab.',
   ],
   ['Positions', 'Bar, Register, Lead', 'Positions for the schedule, separated by commas.'],
+  [
+    'Closer follow-up task',
+    "Flag anything the closers didn't finish",
+    'The Opening checklist task that asks openers what the last closers left undone. What they write goes to a message group with those closers, leads and managers. The shop iPad asks for it if it is not done an hour after the opening shift starts.',
+  ],
   ['Ask for the code again every', '60', 'Days before a phone asks for the name and code again (0 = never).'],
   [
     'Managers sign in again every',
@@ -1078,7 +1083,7 @@ function api_(token, p) {
    (it sends them as "have"), that section is neither built nor sent: the reply lists it under "same".
    A schedule edit (slim) skips the sections it can't have changed. */
 const SECTIONS_ = {
-  lists: ['Checklists', 'Checklist log', 'Settings'],
+  lists: ['Checklists', 'Checklist log', 'Settings', 'Shifts'],
   news: ['Announcements', 'Reads', 'Users'],
   sched: ['Shifts', 'Availability', 'Settings', 'Users'],
   clock: ['Time clock', 'Users', 'Shifts', 'Settings', 'Handoffs'],
@@ -1232,6 +1237,33 @@ function state_(ss, me, slim, have) {
         })
         .filter((x) => x.total);
     out.checklists = dayLists(today);
+    // Openers: what did the last closers leave undone? (the task, last night's closers and their unticked tasks, and when the iPad starts asking)
+    try {
+      const fuTask = String(setting_(ss, 'Closer follow-up task') || CLOSER_TASK_).trim(),
+        fuList = out.checklists.find((c) => c.items.some((i) => i.task === fuTask));
+      if (fuList) {
+        const classify = shiftClassifier_(ss, tz),
+          pc = prevClose_(ss, tz, today, classify, tasks, log),
+          L = shiftListNames_(ss);
+        const openStarts = rv_(ss, 'Shifts')
+          .filter((r) => !truthy_(r[8]))
+          .map((r) => pubObj_(r, tz))
+          .filter((x) => x && x.date === today && classify(x).indexOf(L.open || fuList.list) >= 0)
+          .map((x) => x.start)
+          .sort();
+        out.closerFU = {
+          list: fuList.list,
+          task: fuTask,
+          date: pc ? pc.date : '',
+          closers: pc ? pc.closers : [],
+          left: pc ? pc.left : [],
+          due: openStarts.length ? new Date(atLocal_(today, openStarts[0], tz).getTime() + 36e5).toISOString() : '',
+        };
+      } else out.closerFU = null;
+    } catch (e) {
+      console.log('Closer follow-up: ' + e.message);
+      out.closerFU = null;
+    }
     const firstLog = log.reduce((m, x) => (x.date && (!m || x.date < m) ? x.date : m), ''); // don't count days before anyone used the app
     if (isLead)
       out.history = [1, 2, 3, 4, 5, 6, 7]
@@ -1610,6 +1642,12 @@ function shiftsFor_(ss, me, first, last, tz) {
   )
     .filter((s) => s.date && s.name && s.date >= first && s.date <= last)
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  try {
+    const classify = shiftClassifier_(ss, tz);
+    list.forEach((s) => (s.lists = classify(s))); // the checklist(s) this shift is held to at clock-out
+  } catch (e) {
+    console.log('Shift checklists: ' + e.message);
+  }
   if (!isLead && me.role !== 'Shop') {
     // baristas see their own shifts and the people working with them – not the whole schedule (the shop iPad shows everyone's)
     const mine = list.filter((s) => s.name === me.name);
@@ -1723,6 +1761,8 @@ function act_(ss, me, p, touched) {
       }
       return;
     }
+    case 'closerFollowup':
+      return closerFollowup_(ss, me, p, tab, asWho(), tz, today);
     case 'setFeatures':
       return setFeatures_(ss, me, p);
     case 'dialIn':
@@ -4259,6 +4299,144 @@ function samePub_(a, b) {
     (a.notes || '') === (b.notes || '')
   );
 }
+/* ----- which shift checklist a shift is held to ----- */
+const hmMin_ = (t) => {
+  const m = String(t || '').match(/(\d{1,2}):(\d{2})/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+};
+const CLOSER_TASK_ = "Flag anything the closers didn't finish";
+/** Opening / Mid / Closing list names from Settings › Checklist lists (matched by their first letters). */
+function shiftListNames_(ss) {
+  const lists = splitList_(setting_(ss, 'Checklist lists')),
+    by = (stem) => lists.find((l) => l.trim().toLowerCase().slice(0, 3) === stem) || '';
+  return { open: by('ope'), mid: by('mid'), close: by('clo'), by };
+}
+/**
+ * A function: shift → the checklists that shift is held to.
+ * 1. The shift preset it matches (Open 05:30–12:30 → Opening, Mid → Mid, Close / Close Help → Closing), allowing 90 minutes of drift.
+ * 2. Otherwise its place in that day: earliest start → Opening, latest finish → Closing (both for an open-to-close shift), else Mid.
+ * Admin, meeting and training shifts aren't held to a checklist.
+ */
+function shiftClassifier_(ss, tz) {
+  const L = shiftListNames_(ss),
+    skip = (x) => /admin|meeting|training/i.test(String(x.position || ''));
+  const presets = presets_(ss, tz)
+    .map((p) => ({ list: L.by(p.name.trim().toLowerCase().slice(0, 3)), s: hmMin_(p.start), e: hmMin_(p.end) }))
+    .filter((p) => p.list);
+  const days = {};
+  rv_(ss, 'Shifts').forEach((r) => {
+    const x = pubObj_(r, tz);
+    if (!x || !x.name || !x.date || truthy_(r[8]) || skip(x)) return;
+    const d = days[x.date] || (days[x.date] = { min: 1e9, max: -1 });
+    d.min = Math.min(d.min, hmMin_(x.start));
+    d.max = Math.max(d.max, hmMin_(x.end));
+  });
+  return (x) => {
+    if (!x || skip(x)) return [];
+    const s = hmMin_(x.start),
+      e = hmMin_(x.end);
+    let best = null,
+      gap = Infinity,
+      tie = false;
+    presets.forEach((p) => {
+      const g = Math.abs(p.s - s) + Math.abs(p.e - e);
+      if (g < gap) {
+        gap = g;
+        best = p;
+        tie = false;
+      } else if (g === gap && best && p.list !== best.list) tie = true;
+    });
+    if (best && !tie && gap <= 90) return [best.list];
+    const d = days[x.date],
+      out = [];
+    if (d && L.open && s <= d.min + 30) out.push(L.open);
+    if (d && L.close && e >= d.max - 30) out.push(L.close);
+    if (!out.length && L.mid) out.push(L.mid);
+    return out;
+  };
+}
+/** The last night with a closing shift before today: who closed (scheduled, plus anyone who ticked Closing tasks) and what was left unticked. */
+function prevClose_(ss, tz, today, classify, tasks, log) {
+  const L = shiftListNames_(ss);
+  if (!L.close) return null;
+  const shifts = rv_(ss, 'Shifts')
+    .filter((r) => !truthy_(r[8]))
+    .map((r) => pubObj_(r, tz))
+    .filter((x) => x && x.name && x.date < today && x.date >= addDays_(today, -7) && classify(x).indexOf(L.close) >= 0);
+  const date = shifts.reduce((m, x) => (x.date > m ? x.date : m), '');
+  if (!date) return null;
+  const did = log.filter((x) => x.date === date && x.list === L.close);
+  const closers = [...new Set(shifts.filter((x) => x.date === date).map((x) => x.name).concat(did.map((x) => x.by)))].filter(
+    (n) => n && n !== 'Shop'
+  );
+  const dow = weekday_(date),
+    left = tasks
+      .filter((t) => t.list === L.close && (!t.days || t.days.indexOf(dow) >= 0))
+      .sort((a, b) => a.order - b.order)
+      .map((t) => t.task)
+      .filter((t) => !did.some((x) => x.task === t));
+  return { date, closers, left, list: L.close };
+}
+/**
+ * An opener answers "anything the closers didn't finish?": ticks the task off and, unless there was nothing,
+ * posts it to a message group with last night's closers, the leads, the managers and the opener (made once, reused for the same people).
+ */
+function closerFollowup_(ss, me, p, tab, who, tz, today) {
+  const task = String(setting_(ss, 'Closer follow-up task') || CLOSER_TASK_).trim(),
+    row = vals_(tab('Checklists')).find(
+      (r) => String(r[1]).trim() === task && truthy_(r[3]) && (!dayset_(r[5]) || dayset_(r[5]).indexOf(weekday_(today)) >= 0)
+    );
+  if (!row) throw new Error('That task changed – pull down to refresh');
+  const list = String(row[0]).trim(),
+    text = clean_(p.text, 1500),
+    nothing = !!p.nothing && !text;
+  if (!nothing && !text) throw new Error("Say what wasn't finished, or tap Nothing to flag");
+  const lsh = tab('Checklist log'),
+    lv = vals_(lsh);
+  if (!lv.some((r) => ymd_(r[0], tz) === today && String(r[1]) === list && String(r[2]) === task))
+    lsh.appendRow([today, list, task, who, new Date()]);
+  if (nothing) return { ok: true, sent: [] };
+
+  const tasks = rv_(ss, 'Checklists')
+      .filter((r) => r[0] && r[1] && truthy_(r[3]))
+      .map((r) => ({ list: String(r[0]).trim(), task: String(r[1]).trim(), order: Number(r[2]) || 0, days: dayset_(r[5]) })),
+    log = rv_(ss, 'Checklist log', 2500).map((r) => ({ date: ymd_(r[0], tz), list: String(r[1]), task: String(r[2]), by: String(r[3] || '') })),
+    pc = prevClose_(ss, tz, today, shiftClassifier_(ss, tz), tasks, log) || { closers: [], left: [], date: '' };
+  const users = vals_(ss.getSheetByName('Users')).filter((u) => String(u[0]).trim() && truthy_(u[3]) && u[6] && !isShop_(u)),
+    byName = (n) => users.find((u) => String(u[0]).trim() === n),
+    picked = users.filter((u) => /^(Lead|Manager)$/.test(role_(u[1])) || pc.closers.indexOf(String(u[0]).trim()) >= 0 || String(u[0]).trim() === who);
+  const ids = [...new Set(picked.map((u) => String(u[6])))],
+    whoU = byName(who),
+    closersTxt = pc.closers.map(first_).join(', ');
+  const msg =
+    '☀️ Closing follow-up from ' + first_(who) + (pc.date ? ' (' + longDay_(pc.date) + ' close' + (closersTxt ? ': ' + closersTxt : '') + ')' : '') + '\n' + text +
+    (pc.left.length ? '\n\nLeft unticked on the ' + (pc.list || 'Closing') + ' checklist: ' + pc.left.join(', ') : '');
+  let how = 'push';
+  if (chatLive_(ss)) {
+    const name = ('Close follow-up' + (closersTxt ? ' · ' + closersTxt : '')).slice(0, 40);
+    const r = chatSystem_(ss, {
+      group: { name, members: ids, by: who },
+      uid: whoU ? String(whoU[6]) : me.id,
+      name: who,
+      text: msg,
+    });
+    if (r && r.ok) how = 'chat';
+  }
+  if (how === 'push')
+    try {
+      // no live chat (or an older chat service): a notification to each of them instead
+      push_(
+        ss,
+        picked
+          .filter((u) => String(u[0]).trim() !== who)
+          .map((u) => ({ uid: String(u[6]), kind: 'news', title: 'Closing follow-up from ' + first_(who), body: text.slice(0, 180), url: '?go=today', tag: 'closerfu' }))
+      );
+    } catch (e) {}
+  try {
+    tab('Audit').appendRow([new Date(), who, 'Closing follow-up (' + how + ') to ' + picked.map((u) => String(u[0]).trim()).join(', ')]);
+  } catch (e) {}
+  return { ok: true, sent: picked.map((u) => String(u[0]).trim()), how };
+}
 function presets_(ss, tz) {
   return splitList_(setting_(ss, 'Shift presets'))
     .map((x) => {
@@ -6495,7 +6673,7 @@ const ACTION_FEATURE_ = {
   addAvail: 'availability', editAvail: 'availability', delAvail: 'availability',
   request: 'requests', cancelRequest: 'requests', editRequest: 'requests', decide: 'requests', takeShift: 'requests',
   clockIn: 'timeclock', clockOut: 'timeclock', kioskClock: 'timeclock', savePunch: 'timeclock', deletePunch: 'timeclock',
-  check: 'lists', addPrep: 'prep', donePrep: 'prep', delPrep: 'prep', readHandoff: 'handoff',
+  check: 'lists', closerFollowup: 'lists', addPrep: 'prep', donePrep: 'prep', delPrep: 'prep', readHandoff: 'handoff',
   announce: 'news', unannounce: 'news', read: 'news',
   newChannel: 'chat', editChannel: 'chat', deleteMessage: 'chat', pinChat: 'chat',
   saveRecipe: 'recipes', showRecipe: 'recipes', delRecipe: 'recipes',
