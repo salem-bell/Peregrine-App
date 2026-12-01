@@ -926,7 +926,7 @@ const wageOf = (n) => {
   return u ? Number(u.wage) || 0 : data.myPay && n === data.me.name ? Number(data.myPay.wage) || 0 : 0;
 };
 const money = (x, cents) => '$' + (cents ? (Math.round(x * 100) / 100).toFixed(2) : Math.round(x).toLocaleString());
-/** items: [{key, name, date, sort, h}] within one Mon–Sun week. Overtime past the weekly threshold, in time order, at the overtime rate. */
+/** items: [{key, name, date, sort, h}] within one Mon–Sun week. Overtime past the daily threshold (where the state has one, e.g. 12 h in Colorado), then past the weekly threshold on the remaining hours, in time order, at the overtime rate. */
 function labor(items, o) {
   const P = data.pay || data.myPay || { ot: 40, otRate: 1.5, extra: 0 },
     k = o && o.noExtra ? 1 : 1 + (Number(P.extra) || 0) / 100;
@@ -936,12 +936,19 @@ function labor(items, o) {
   Object.keys(groups).forEach((n) => {
     const w = wageOf(n);
     if (!w) out.missing.push(n);
-    let acc = 0;
+    let acc = 0,
+      regAcc = 0;
+    const day = {};
     groups[n]
       .sort((a, b) => a.sort.localeCompare(b.sort))
       .forEach((i) => {
-        const reg = Math.max(0, Math.min(i.h, P.ot - acc)),
+        const dAcc = day[i.date] || 0,
+          dOver = P.otDay ? Math.max(0, Math.min(i.h, dAcc + i.h - P.otDay)) : 0, // daily overtime first
+          rest = i.h - dOver,
+          reg = Math.max(0, Math.min(rest, P.ot - regAcc)), // weekly overtime only on hours that weren't already overtime
           over = i.h - reg;
+        day[i.date] = dAcc + i.h;
+        regAcc += reg;
         acc += i.h;
         const c = (reg * w + over * w * P.otRate) * k;
         out.byKey[i.key] = c;
@@ -973,7 +980,7 @@ const punchItems = (list) =>
       name: p.name,
       date: p.date,
       sort: p.in,
-      h: Math.max(0, new Date(p.out) - new Date(p.in)) / 36e5,
+      h: Math.max(0, new Date(p.out) - new Date(p.in)) / 36e5 + ((Number(p.missed) || 0) * ((data.law && data.law.rest) || 10)) / 60, // a missed paid rest break is paid as extra time
     }));
 const weekShifts = (wk) => (data.shifts || []).filter((s) => notGone(s) && s.date >= wk && s.date <= plus(wk, 6));
 /** Punches with any open one counted up to right now (older than 16h = a missed clock-out, left out). */
@@ -1013,15 +1020,38 @@ function costIn(items, from, to, o) {
   });
   return out;
 }
-/** The pay period a date falls in: Weekly, Every 2 weeks (from the "Pay period starts on" date) or Twice a month (1st–15th, 16th–end). */
+/** The pay period a date falls in (same rules as payPeriod_ on the server): Weekly, Every 2 weeks or Custom (every N days from
+ * "Pay period starts on"), Twice a month (split on the split day) or Monthly (from the day of the month in "Pay period starts on"). */
 function periodOf(d) {
-  const P = data.period || { kind: 'biweek', start: '' };
+  const P = data.period || { kind: 'biweek', start: '' },
+    [y, m, dd] = d.split('-').map(Number),
+    last = (yy, mm) => new Date(yy, mm, 0).getDate(),
+    iso = (yy, mm, x) => {
+      const t = new Date(Date.UTC(yy, mm - 1, x));
+      return t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+    };
   if (P.kind === 'semi') {
     const ym = d.slice(0, 8),
-      [y, m, dd] = d.split('-').map(Number);
-    return dd <= 15 ? [ym + '01', ym + '15'] : [ym + '16', ym + pad(new Date(y, m, 0).getDate())];
+      sp = Number(P.split) || 15;
+    return dd <= sp ? [ym + '01', ym + pad(sp)] : [ym + pad(sp + 1), ym + pad(last(y, m))];
   }
-  const len = P.kind === 'week' ? 7 : 14,
+  if (P.kind === 'month') {
+    const want = P.start ? Number(P.start.slice(8, 10)) : 1,
+      dayIn = (yy, mm) => Math.min(want, last(yy, mm));
+    let sy = y,
+      sm = m;
+    if (dd < dayIn(y, m)) {
+      sm = m - 1;
+      if (sm < 1) {
+        sm = 12;
+        sy = y - 1;
+      }
+    }
+    const ny = sm === 12 ? sy + 1 : sy,
+      nm = sm === 12 ? 1 : sm + 1;
+    return [iso(sy, sm, dayIn(sy, sm)), plus(iso(ny, nm, dayIn(ny, nm)), -1)];
+  }
+  const len = P.kind === 'week' ? 7 : P.kind === 'days' ? Number(P.len) || 14 : 14,
     anchor = P.start || '2026-01-05',
     off = ((Math.round((pd(d) - pd(anchor)) / 864e5) % len) + len) % len,
     from = plus(d, -off);
@@ -1283,6 +1313,78 @@ function clockTypeSheet() {
     <p class="sub">Pick the kind of shift you're working.</p>
     ${ctPicker(data.clockTypes || [], (t) => `data-clock="in" data-ctype="${esc(t)}"`)}</div></div>`;
 }
+/* ----- breaks (state law: Shop setup › Wages & pay) ----- */
+const mealCan = () => !shop() && Number(data && data.version) >= 5.15 && !!(data.law && data.law.meal);
+/** My punch today that ended in a meal break, when I haven't clocked back in yet. */
+function mealNow() {
+  if (data.open || !mealCan()) return null;
+  const mine = (data.punches || []).filter((p) => p.name === data.me.name && p.date === T());
+  const lastP = mine[mine.length - 1];
+  return lastP && lastP.out && /clocked out for meal/i.test(lastP.meal || '') && Date.now() - new Date(lastP.out) < 3 * 36e5 ? lastP : null;
+}
+/** What breaks today's hours earn: { hours, rest, mealDue, mealTaken }. Rest: one per 4 hours or major fraction (over 2 h = 1, over 6 h = 2…). */
+function breaksOwed() {
+  const L = data.law || {},
+    mine = punchesNow(data.me.name).filter((p) => p.date === T()),
+    hours = mine.reduce((a, p) => a + Math.max(0, new Date(p.out) - new Date(p.in)) / 36e5, 0);
+  const rest = L.rest ? (hours > 2 ? Math.floor((hours - 2) / 4) + 1 : 0) : 0;
+  return { hours, rest, mealDue: !!L.meal && hours > L.meal, mealTaken: mine.some((p) => /clocked out for meal/i.test(p.meal || '')) };
+}
+const BR = { asked: false, missed: 0, meal: '' };
+/** The break questions at clock-out (inside the handoff, or on their own). */
+function breaksForm() {
+  const o = breaksOwed();
+  if (!o.rest && !(o.mealDue && !o.mealTaken)) return '';
+  return `<div class="card"><div class="row"><div class="txt"><b>Your breaks today</b><div class="sub">${o.hours.toFixed(1)} hours worked${o.rest ? ` · ${o.rest} paid ${(data.law.rest || 10)}-minute rest break${o.rest > 1 ? 's' : ''} owed` : ''}${o.mealDue ? ` · a ${(data.law.mealMin || 30)}-minute meal break ${o.mealTaken ? 'taken' : 'owed'}` : ''}</div></div></div>
+    <form class="stack" onsubmit="return false">
+    ${o.rest ? `<label class="f">Rest breaks you missed<select data-brmissed>${Array.from({ length: o.rest + 1 }, (_, i) => `<option value="${i}" ${Number(BR.missed) === i ? 'selected' : ''}>${i === 0 ? 'None – I got them all' : i}</option>`).join('')}</select></label>` : ''}
+    ${o.mealDue && !o.mealTaken ? `<label class="f">Your meal break<select data-brmeal><option value="">Pick one</option>${['On-duty meal (paid)', 'Missed'].map((x) => `<option ${BR.meal === x ? 'selected' : ''}>${x}</option>`).join('')}</select><span class="sub" style="font-size:.76rem">You didn't clock out for a meal. If you ate while working, it's an on-duty meal and it's paid.</span></label>` : ''}
+    <p class="sub" style="margin:0">A missed rest break is paid as extra time. Your manager sees this.</p></form></div>`;
+}
+const breaksAsk = () => Number(data && data.version) >= 5.15 && !shop() && !!breaksForm();
+const breaksPayload = () => (breaksAsk() ? { breaks: { missed: String(BR.missed || 0), meal: BR.meal || '' } } : {});
+function breaksSheet() {
+  return `<div class="sheet" role="dialog" aria-label="Your breaks"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">Before you clock out</h1><button class="btn sm" data-closesheet>Cancel</button></div>
+    ${breaksForm()}<button class="btn warn" data-brgo style="width:100%">Clock out</button></div></div>`;
+}
+document.addEventListener('change', (e) => {
+  if (e.target.matches && e.target.matches('[data-brmissed]')) BR.missed = Number(e.target.value) || 0;
+  if (e.target.matches && e.target.matches('[data-brmeal]')) BR.meal = e.target.value;
+});
+document.addEventListener(
+  'click',
+  async (e) => {
+    const b = e.target.closest && e.target.closest('[data-meal], [data-brgo], [data-clock="out"]');
+    if (!b || !data) return;
+    const d = b.dataset;
+    if (d.meal !== undefined) {
+      e.preventDefault();
+      if (!confirm('Start your meal break? You\'ll be clocked out (unpaid). Tap End meal break when you\'re back.')) return;
+      b.disabled = true;
+      const r = await act('clockOut', Object.assign({ meal: '1' }, await getPos()));
+      if (r) toast('Meal break started · ' + timeOf(new Date().toISOString()));
+      return render();
+    }
+    if (d.brgo !== undefined) {
+      e.preventDefault();
+      if (breaksOwed().mealDue && !breaksOwed().mealTaken && !BR.meal) return toast('Say what happened with your meal break');
+      BR.asked = true;
+      sheet = null;
+      render();
+      const cb = $('[data-clock="out"]');
+      if (cb) cb.click();
+      return;
+    }
+    // the generic clock-out (no handoff screen): ask about breaks first
+    if (d.clock === 'out' && !BR.asked && breaksAsk() && !(data.handoffRequired && on('handoff') && !skipHandoff())) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      sheet = { kind: 'breaks' };
+      return render();
+    }
+  },
+  true
+);
 function clockCard() {
   const o = data.open,
     next = myNextShift();
@@ -1290,10 +1392,13 @@ function clockCard() {
     const s = (data.shifts || []).find((x) => x.id === o.shift);
     const w = wageOf(data.me.name),
       h = (Date.now() - new Date(o.in)) / 36e5;
-    return `<div class="card clock on"><div class="row"><div class="txt"><b>Clocked in${o.as ? ' as ' + esc(o.as) : ''} · ${timeOf(o.in)}</b><div class="sub">${s ? 'Shift ' + t12(s.start) + '–' + t12(s.end) : 'Not on the schedule'}${o.inPlace && o.inPlace !== 'at the shop' ? ' · ' + esc(o.inPlace) : ''}</div></div><button class="btn warn" data-clock="out">Clock out</button></div>
+    return `<div class="card clock on"><div class="row"><div class="txt"><b>Clocked in${o.as ? ' as ' + esc(o.as) : ''} · ${timeOf(o.in)}</b><div class="sub">${s ? 'Shift ' + t12(s.start) + '–' + t12(s.end) : 'Not on the schedule'}${o.inPlace && o.inPlace !== 'at the shop' ? ' · ' + esc(o.inPlace) : ''}</div></div><button class="btn warn" data-clock="out">Clock out</button></div>${mealCan() ? `<div class="row"><div class="txt sub">Taking your ${(data.law && data.law.mealMin) || 30}-minute meal break? Clock out for it so it's unpaid and on record.</div><button class="btn sm" data-meal>Meal break</button></div>` : ''}
       <div class="row clockrun"><div class="txt"><span class="runclock" data-clocksince="${esc(o.in)}">${elapsed(o.in)}</span><div class="sub">on the clock${w ? ` · about <span data-paysince="${esc(o.in)}" data-pw="${w}">${money(h * w, true)}</span> so far` : ''}</div></div><button class="btn sm" data-more="time">My time ›</button></div></div>`;
   }
-  const soon = next && next.date === T();
+  const soon = next && next.date === T(),
+    onMeal = mealNow();
+  if (onMeal)
+    return `<div class="card clock"><div class="row"><div class="txt"><b>On your meal break · since ${timeOf(onMeal.out)}</b><div class="sub"><span class="runclock" data-clocksince="${esc(onMeal.out)}">${elapsed(onMeal.out)}</span> · unpaid, take the full ${(data.law && data.law.mealMin) || 30} minutes</div></div><button class="btn go" data-clock="in" data-ctype="${esc(onMeal.as || (data.clockTypes || [])[0] || '')}">End meal break</button></div></div>`;
   return `<div class="card clock"><div class="row"><div class="txt"><b>${soon ? 'Your shift today · ' + t12(next.start) + '–' + t12(next.end) : 'Not clocked in'}</b><div class="sub">${soon ? esc(next.position || '') : next ? 'Next: ' + dayName(next.date) + ' ' + t12(next.start) : 'No shifts coming up'}</div></div><button class="btn go" data-clock="in">Clock in</button></div></div>`;
 }
 
@@ -5026,7 +5131,7 @@ async function setupLoad() {
 function setupField(x) {
   const k = x.kind,
     v = x.value || '',
-    a = `data-label="${esc(x.label)}"`;
+    a = `data-label="${esc(x.label)}"${x.locked ? ' disabled' : ''}`;
   let inner;
   if (k === 'onoff')
     inner = `<select ${a}><option ${/^on$/i.test(v) ? 'selected' : ''}>On</option><option ${/^off$/i.test(v) ? 'selected' : ''}>Off</option></select>`;
@@ -5069,7 +5174,7 @@ function viewSetup() {
     .map((g, i) => {
       const open = SETUP.open === g.name;
       return `<div class="card">${rowBtn(`data-setup="open" data-g="${esc(g.name)}" aria-expanded="${open}"`, `<div class="txt"><b>${esc(g.name)}</b>${g.desc ? `<div class="sub">${esc(g.desc)}</div>` : ''}</div><span>${open ? '▾' : '›'}</span>`)}
-        ${open ? `<form class="stack" data-form="setup-${i}" onsubmit="return false">${g.fields.map(setupField).join('')}<button class="btn go" data-setup="saveg" data-g="${esc(g.name)}" ${SETUP.busy ? 'disabled' : ''}>Save ${esc(g.name.toLowerCase())}</button></form>` : ''}</div>`;
+      ${open ? `<form class="stack" data-form="setup-${i}" onsubmit="return false">${g.fields.map(setupField).join('')}<button class="btn go" data-setup="saveg" data-g="${esc(g.name)}" ${SETUP.busy ? 'disabled' : ''}>Save ${esc(g.name.toLowerCase())}</button></form>` : ''}</div>`;
     })
     .join('');
   const content = `<h2>Manual, SOPs & lists</h2><div class="card">${(D.tabs || [])
@@ -5181,7 +5286,7 @@ document.addEventListener('click', async (e) => {
     const r = await setupCall('saveSettings', { values });
     if (r) {
       SETUP.d = r;
-      toast('Saved ' + (r.changed || []).length + ' setting' + ((r.changed || []).length === 1 ? '' : 's'));
+      toast('Saved ' + (r.changed || []).length + ' setting' + ((r.changed || []).length === 1 ? '' : 's') + (r.law && r.law.place ? ' · ' + r.law.place + ' rules applied' + (r.law.changed.length ? ' (' + r.law.changed.length + ' changed)' : '') : ''));
       refresh();
     }
     return render();
@@ -5199,7 +5304,7 @@ document.addEventListener('click', async (e) => {
     const r = await setupCall('docs', D.newLoc ? {} : { force: '1' });
     if (r) {
       SETUP.d = r;
-      toast('Copied ' + r.copied.length + (r.kept.length ? ' · ' + r.kept.length + " already this shop's" : '') + (r.failed.length ? ' · ' + r.failed.length + " couldn't be copied" : ''));
+      toast('Copied ' + r.copied.length + (r.kept.length ? ' · ' + r.kept.length + ' already this shop\'s' : '') + (r.failed.length ? ' · ' + r.failed.length + " couldn't be copied" : ''));
       refresh();
     }
     return render();
@@ -5207,7 +5312,7 @@ document.addEventListener('click', async (e) => {
   if (d.setup === 'go') {
     const go = d.go;
     if (go === 'docs') return document.querySelector('[data-setup="docs"]').click();
-    if (go === 'folders') return document.querySelector('[data-setup="folders"]').click();
+    if (go === 'folders') return b.ownerDocument.querySelector('[data-setup="folders"]').click();
     if (go === 'team' || go === 'recipes') {
       moreView = go;
       window.scrollTo(0, 0);
@@ -5278,6 +5383,7 @@ document.addEventListener('click', async (e) => {
     return render();
   }
 });
+
 /** Master Admin: turn parts of the app on or off for this shop. */
 function viewMaster() {
   if (!data.master) return viewMoreList();
@@ -5574,6 +5680,7 @@ function viewHandoff() {
       ${f('hoprepped', 'Prepped', 'e.g. chai concentrate, 2 iced teas, matcha')}
       ${f('hoissues', 'Equipment or issues', 'e.g. group 3 dripping, dish machine slow to drain')}
       ${f('honote', 'Anything else the next shift should know', '', 3)}
+      </form></div>${breaksForm()}<div class="card"><form class="stack" onsubmit="return false">
       <label class="trcheck"><input type="checkbox" id="honothing" ${HO.nothing && !hoFilled() ? 'checked' : ''} ${hoFilled() ? 'disabled' : ''}> Nothing to hand off</label>
       <p class="sub" id="honothint" style="margin:-6px 4px 0;${hoFilled() ? '' : 'display:none'}">You've written something above, so this isn't needed.</p>
       <button class="btn go" data-hosubmit ${HO.busy ? 'disabled' : ''}>${HO.busy ? 'Clocking out…' : 'Save handoff and clock out'}</button></form></div>`;
@@ -5813,11 +5920,13 @@ document.addEventListener(
     }
     if (d.hosubmit !== undefined) {
       if (!(HO.low || HO.prepped || HO.issues || HO.note || CK.note).trim() && !HO.nothing) return toast('Fill in at least one part, or tick "Nothing to hand off"');
+      if (breaksAsk() && breaksOwed().mealDue && !breaksOwed().mealTaken && !BR.meal) return toast('Say what happened with your meal break');
       const note = [CK.note, HO.note].filter((x) => String(x || '').trim()).join('\n\n');
       HO.busy = true;
       render();
       const pos = await getPos();
-      const r = await act('clockOut', Object.assign({ handoff: { low: HO.low, prepped: HO.prepped, issues: HO.issues, note, nothing: HO.nothing && !hoFilled() && !CK.note } }, pos));
+      const r = await act('clockOut', Object.assign({ handoff: { low: HO.low, prepped: HO.prepped, issues: HO.issues, note, nothing: HO.nothing && !hoFilled() && !CK.note } }, pos, breaksPayload()));
+      Object.assign(BR, { asked: false, missed: 0, meal: '' });
       HO.busy = false;
       if (r) {
         Object.assign(HO, { open: false, low: '', prepped: '', issues: '', note: '', nothing: false });
@@ -7795,6 +7904,8 @@ function render() {
             ? publishSheet()
             : sheet.kind === 'clocktype'
               ? clockTypeSheet()
+              : sheet.kind === 'breaks'
+                ? breaksSheet()
               : sheet.kind === 'punch'
                 ? punchSheet()
                 : sheet.kind === 'sendlater'
@@ -8469,7 +8580,9 @@ document.addEventListener('click', async (e) => {
     cb.disabled = true;
     cb.textContent = d.clock === 'in' ? 'Clocking in…' : 'Clocking out…';
     const pos = await getPos();
-    act(d.clock === 'in' ? 'clockIn' : 'clockOut', type ? Object.assign({ type }, pos) : pos).then((r) => {
+    const brk = d.clock === 'out' && BR.asked ? breaksPayload() : {};
+    act(d.clock === 'in' ? 'clockIn' : 'clockOut', Object.assign(type ? { type } : {}, pos, brk)).then((r) => {
+      if (d.clock === 'out') Object.assign(BR, { asked: false, missed: 0, meal: '' });
       if (r && d.clock === 'in' && on('dialin') && !/meeting/i.test(type) && !sheet) sheet = { kind: 'dialpop' };
       if (r && d.clock === 'in' && tab === 'today') {
         const L = shiftList();

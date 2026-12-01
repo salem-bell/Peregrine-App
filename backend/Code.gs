@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.15';
+const VERSION = '5.16';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -66,6 +66,8 @@ const TABS = {
     'Edited by',
     'Shift type (blank = Regular Shift)',
     'Clocked in as',
+    'Missed rest breaks',
+    'Meal break',
   ],
   Channels: ['ID', 'Name', 'Kind', 'Members (user IDs; blank = everyone)', 'Who sees it', 'Created by', 'Created'],
   Messages: [
@@ -276,7 +278,7 @@ const SETTINGS = [
   [
     'Pay period',
     'Every 2 weeks',
-    'Weekly, Every 2 weeks or Twice a month (1st–15th, 16th–end). Each person sees their hours and estimated pay for the current pay period under More › My time.',
+    'Weekly, Every 2 weeks, Twice a month (split on Pay period split day), Monthly (from the day of the month in Pay period starts on) or Custom (Pay period length (days), counted from Pay period starts on). Each person sees their hours and estimated pay for the current pay period under More › My time.',
   ],
   [
     'Shift types',
@@ -1366,6 +1368,7 @@ function state_(ss, me, slim, have) {
     }
     out.geo = /\d/.test(setting_(ss, 'Shop location (lat, lng)'));
     out.punches = punchesFor_(rv_(ss, 'Time clock', 2500), me, first, '9999', tz); // only the newest rows of the Time clock are read
+    out.law = breakRules_(ss); // meal and rest break rules for this location (Shop setup › Wages & pay)
     out.handoffRequired = feat_('handoff') && !isShop && !/^off$/i.test(setting_(ss, 'Require shift handoff to clock out') || 'On');
     try {
       out.handoffs = feat_('handoff') ? handoffsFor_(ss, me) : [];
@@ -1505,20 +1508,13 @@ function state_(ss, me, slim, have) {
         extra: splitList_(r[15]),
       }));
     // Pay period + each person's own wage, so everyone can see their hours and estimated pay (never anyone else's wage)
-    out.period = {
-      kind: /twice|semi/i.test(setting_(ss, 'Pay period'))
-        ? 'semi'
-        : /week/i.test(setting_(ss, 'Pay period')) && !/2|two|bi/i.test(setting_(ss, 'Pay period'))
-          ? 'week'
-          : 'biweek',
-      start: ymd_((rv_(ss, 'Settings').find((x) => String(x[0]).trim() === 'Pay period starts on') || [])[1], tz) || '',
-    };
-    if (!/^\d{4}-\d\d-\d\d$/.test(out.period.start)) out.period.start = '';
+    out.period = payRule_(ss);
     {
       const mine = users.find((r) => String(r[0]).trim() === me.name);
       out.myPay = {
         wage: mine ? Number(mine[10]) || 0 : 0,
         ot: Number(setting_(ss, 'Overtime after (hours a week)')) || 40,
+        otDay: Number(setting_(ss, 'Overtime after (hours a day)')) || 0,
         otRate: Number(setting_(ss, 'Overtime rate')) || 1.5,
       };
     }
@@ -1532,6 +1528,7 @@ function state_(ss, me, slim, have) {
     if (isMgr)
       out.pay = {
         ot: Number(setting_(ss, 'Overtime after (hours a week)')) || 40,
+        otDay: Number(setting_(ss, 'Overtime after (hours a day)')) || 0,
         otRate: Number(setting_(ss, 'Overtime rate')) || 1.5,
         extra: Number(setting_(ss, 'Labor cost extra (%)')) || 0,
       };
@@ -1688,6 +1685,8 @@ function punchesFor_(rows, me, first, last, tz) {
       edited: String(r[9] || ''),
       type: String(r[10] || ''),
       as: String(r[11] || ''), // what they clocked in as (Barista, Lead, Training…)
+      missed: Number(r[12]) || 0, // paid rest breaks they said they missed (each paid as extra time)
+      meal: String(r[13] || ''), // Taken / On-duty (paid) / Missed, asked at clock-out
     }))
     .filter((x) => x.date >= first && x.date <= last)
     .sort((a, b) => String(a.in).localeCompare(String(b.in)));
@@ -2832,8 +2831,9 @@ function act_(ss, me, p, touched) {
         v = vals_(sh),
         i = v.findIndex((r) => String(r[1]).trim() === me.name && openPunch_(r));
       if (i < 0) throw new Error("You aren't clocked in");
-      const ho = p.handoff && typeof p.handoff === 'object' ? p.handoff : null,
-        need = !p.kiosk && !/^off$/i.test(setting_(ss, 'Require shift handoff to clock out') || 'On');
+      const meal = String(p.meal || '') === '1', // clocking out for an unpaid meal break: no handoff, back in after
+        ho = p.handoff && typeof p.handoff === 'object' && !meal ? p.handoff : null,
+        need = !p.kiosk && !meal && !/^off$/i.test(setting_(ss, 'Require shift handoff to clock out') || 'On');
       if (need && !ho) throw new Error('Leave a shift handoff before you clock out');
       if (ho) {
         const f = (k, n) => clean_(ho[k], n || 500);
@@ -2858,6 +2858,28 @@ function act_(ss, me, p, touched) {
       }
       sh.getRange(i + 2, 5).setValue(new Date());
       sh.getRange(i + 2, 8).setValue(place_(ss, p.lat, p.lng));
+      if (meal || (p.breaks && typeof p.breaks === 'object')) {
+        if (sh.getLastColumn() < TABS['Time clock'].length) buildTab_(ss, 'Time clock');
+        const note = String(v[i][8] || ''),
+          add = [];
+        if (meal) {
+          sh.getRange(i + 2, 14).setValue('Clocked out for meal');
+          add.push('Meal break (clocked out)');
+        } else {
+          const B = p.breaks,
+            missed = Math.max(0, Math.min(6, Math.round(Number(B.missed) || 0))),
+            m = clean_(B.meal, 40);
+          if (missed) {
+            sh.getRange(i + 2, 13).setValue(missed);
+            add.push('Missed ' + missed + ' rest break' + (missed > 1 ? 's' : '') + ' (paid as extra time)');
+          }
+          if (m) {
+            sh.getRange(i + 2, 14).setValue(m);
+            if (!/taken|clocked/i.test(m)) add.push('Meal: ' + m);
+          }
+        }
+        if (add.length) sh.getRange(i + 2, 9).setValue((note ? note + ' · ' : '') + add.join(' · '));
+      }
       return;
     }
     case 'savePunch': {
@@ -4700,6 +4722,9 @@ function sendShiftReminders() {
     cleanPhotos_(ss);
   } catch (e) {}
   try {
+    if (typeof setupLawTick_ === 'function') setupLawTick_(ss); // wage and break rules that change on a known date (once a day)
+  } catch (e) {}
+  try {
     clockTick_(ss);
   } catch (e) {
     console.warn('clock: ' + e);
@@ -6078,23 +6103,68 @@ function punchType_(ss, v) {
     k = String(v || '').trim();
   return !k || k === t[0] ? '' : t.find((x) => x.toLowerCase() === k.toLowerCase()) || '';
 }
+/** Meal and rest break rules (Settings, kept to state law by Setup.gs): hours before a meal, its minutes, paid rest minutes per 4 hours. */
+function breakRules_(ss) {
+  if (MEMO_.breaks) return MEMO_.breaks;
+  const n = (l) => Number(String(setting_(ss, l) || '').replace(/[^\d.]/g, '')) || 0;
+  return (MEMO_.breaks = { meal: n('Meal break after (hours)'), mealMin: n('Meal break length (minutes)') || 30, rest: n('Paid rest break (minutes per 4 hours)') });
+}
+/** This shop's pay period rule: { kind: week | biweek | days | semi | month, start, len, split }. */
+function payRule_(ss) {
+  const v = String(setting_(ss, 'Pay period') || ''),
+    tz = ss.getSpreadsheetTimeZone(),
+    start = ymd_((rv_(ss, 'Settings').find((x) => String(x[0]).trim() === 'Pay period starts on') || [])[1], tz) || '';
+  const kind = /custom|days/i.test(v)
+    ? 'days'
+    : /month/i.test(v) && !/twice|semi/i.test(v)
+      ? 'month'
+      : /twice|semi/i.test(v)
+        ? 'semi'
+        : /week/i.test(v) && !/2|two|bi/i.test(v)
+          ? 'week'
+          : 'biweek';
+  return {
+    kind,
+    start: /^\d{4}-\d\d-\d\d$/.test(start) ? start : '',
+    len: Math.min(62, Math.max(1, Math.round(Number(setting_(ss, 'Pay period length (days)')) || 14))),
+    split: Math.min(27, Math.max(1, Math.round(Number(setting_(ss, 'Pay period split day')) || 15))),
+  };
+}
+/** [first day, last day] of the pay period ymd falls in. The app has the same rules in periodOf(). */
 function payPeriod_(ss, ymd) {
-  const kind = /twice|semi/i.test(setting_(ss, 'Pay period'))
-    ? 'semi'
-    : /week/i.test(setting_(ss, 'Pay period')) && !/2|two|bi/i.test(setting_(ss, 'Pay period'))
-      ? 'week'
-      : 'biweek';
-  if (kind === 'semi') {
-    const [y, m, d] = ymd.split('-').map(Number),
-      last = new Date(y, m, 0).getDate(),
-      ym = ymd.slice(0, 8);
-    return d <= 15 ? [ym + '01', ym + '15'] : [ym + '16', ym + pad_(last)];
+  return ppRange_(payRule_(ss), ymd);
+}
+function ppRange_(P, ymd) {
+  const [y, m, d] = ymd.split('-').map(Number),
+    last = (yy, mm) => new Date(yy, mm, 0).getDate(),
+    iso = (yy, mm, dd) => {
+      const t = new Date(Date.UTC(yy, mm - 1, dd));
+      return t.getUTCFullYear() + '-' + pad_(t.getUTCMonth() + 1) + '-' + pad_(t.getUTCDate());
+    };
+  if (P.kind === 'semi') {
+    const ym = ymd.slice(0, 8);
+    return d <= P.split ? [ym + '01', ym + pad_(P.split)] : [ym + pad_(P.split + 1), ym + pad_(last(y, m))];
   }
-  const tz = ss.getSpreadsheetTimeZone(),
-    anchor =
-      ymd_((rv_(ss, 'Settings').find((x) => String(x[0]).trim() === 'Pay period starts on') || [])[1], tz) ||
-      '2026-01-05';
-  const len = kind === 'week' ? 7 : 14,
+  if (P.kind === 'month') {
+    // starts on the same day of the month as "Pay period starts on" (the 1st when blank); short months use their last day
+    const want = P.start ? Number(P.start.slice(8, 10)) : 1,
+      dayIn = (yy, mm) => Math.min(want, last(yy, mm));
+    let sy = y,
+      sm = m;
+    if (d < dayIn(y, m)) {
+      sm = m - 1;
+      if (sm < 1) {
+        sm = 12;
+        sy = y - 1;
+      }
+    }
+    const from = iso(sy, sm, dayIn(sy, sm)),
+      ny = sm === 12 ? sy + 1 : sy,
+      nm = sm === 12 ? 1 : sm + 1;
+    return [from, addDays_(iso(ny, nm, dayIn(ny, nm)), -1)];
+  }
+  const len = P.kind === 'week' ? 7 : P.kind === 'days' ? P.len : 14,
+    anchor = P.start || '2026-01-05',
     off = ((daysBetween_(anchor, ymd) % len) + len) % len,
     from = addDays_(ymd, -off);
   return [from, addDays_(from, len - 1)];
@@ -6166,7 +6236,9 @@ function payrollRows_(ss, from, to) {
       open.push(String(r[1]).trim() + ' ' + date);
       return;
     }
-    const mins = Math.max(0, Math.round((tOut - tIn) / 6e4)),
+    const missed = Math.max(0, Number(r[12]) || 0),
+      restMin = breakRules_(ss).rest || 10,
+      mins = Math.max(0, Math.round((tOut - tIn) / 6e4)) + missed * restMin, // a missed paid rest break is paid as extra time
       sh = shifts[String(r[5] || '')];
     const type =
       String(r[10] || '').trim() ||
@@ -6182,7 +6254,7 @@ function payrollRows_(ss, from, to) {
       hours: Math.round(mins / 6) / 10,
       tIn,
       tOut,
-      note: String(r[8] || ''),
+      note: String(r[8] || '') + (missed ? (r[8] ? ' · ' : '') + 'Includes ' + missed * restMin + ' min for missed rest breaks' : ''),
     });
   });
   rows.sort((a, b) => (a.date + a.name + a.tIn.getTime()).localeCompare(b.date + b.name + b.tIn.getTime()));

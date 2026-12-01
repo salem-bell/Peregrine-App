@@ -26,6 +26,15 @@ const SETUP_SETTINGS_ = [
   ['Tipped minimum wage ($/hr)', '', 'The lowest cash wage allowed when a tip credit is used. Blank if tip credits are not used. {{tipped wage}} in the Manual.'],
   ['Food handler requirement', '', 'What each team member needs, e.g. "an accredited Texas food handler certificate". Blank = none required. {{food handler}} in the Manual.'],
   ['Food handler law', '', 'What the law says, e.g. "State law allows 60 days from hire." {{food handler law}} in the Manual.'],
+  ['Follow state law', 'On', 'On: minimum wage, tipped wage, overtime and break rules follow State (and City or county) and change by themselves on the dates the law changes. Off: set them yourself.'],
+  ['City or county', '', 'Only where a city or county has its own minimum wage, e.g. Denver. Blank = state rules.'],
+  ['Overtime after (hours a day)', '', 'Hours worked in one day past which overtime is paid (Colorado: 12). Blank = no daily overtime.'],
+  ['Meal break after (hours)', '', 'Shifts longer than this get an unpaid, duty-free meal break; staff clock out for it (Colorado: 5). Blank = no meal break rule.'],
+  ['Meal break length (minutes)', '30', 'How long the meal break is.'],
+  ['Paid rest break (minutes per 4 hours)', '', 'Paid rest minutes owed for each 4 hours worked or major fraction (Colorado: 10). Blank = none. A missed one is paid as extra time on payroll.'],
+  ['Pay period length (days)', '', 'For Pay period = Custom: how many days each pay period lasts, counted from Pay period starts on.'],
+  ['Pay period split day', '15', 'For Twice a month: the last day of the first half (15 = 1st–15th and 16th–end of the month).'],
+  ['State rules last applied', '', 'Filled in by the app when it applies the state rules.'],
   ['Drive folder', '', "This shop's folder in Drive. HR records, Training records, Payroll and Documents are made inside it the first time something is filed (Shop setup can make it for you)."],
 ];
 
@@ -57,7 +66,7 @@ function setupFill_(text) {
   const s = String(text == null ? '' : text);
   if (s.indexOf('{{') < 0) return s;
   const ss = SpreadsheetApp.getActive();
-  return s.replace(/\{\{\s*([a-z][a-z -]*?)\s*\}\}/gi, (all, k) => {
+  return s.replace(/\{\{\s*([a-z][a-z \-]*?)\s*\}\}/gi, (all, k) => {
     const key = k.toLowerCase().replace(/\s+/g, ' ');
     if (!SETUP_TOKENS_[key]) return all;
     let v = String(setting_(ss, SETUP_TOKENS_[key]) || '').trim();
@@ -80,6 +89,7 @@ const SETUP_GROUPS_ = [
       ['Phone', 'text'],
       ['Hours', 'text'],
       ['State', 'text'],
+      ['City or county', 'text'],
       ['Instagram', 'text'],
       ['Website', 'text'],
       ['Guest Wi-Fi network', 'text'],
@@ -89,14 +99,21 @@ const SETUP_GROUPS_ = [
   },
   {
     name: 'Wages & pay',
-    desc: "This location's wage rules. Check them against your state and city each January.",
+    desc: 'With Follow state law On, the wage, overtime and break lines are set from State and City or county and grey out. Pay period: Monthly starts on the day of the month in Pay period starts on; Custom repeats every Pay period length (days) from that date.',
     fields: [
+      ['Follow state law', 'onoff'],
       ['Minimum wage ($/hr)', 'money'],
       ['Tipped minimum wage ($/hr)', 'money'],
-      ['Pay period', 'select:Weekly|Every 2 weeks|Twice a month'],
-      ['Pay period starts on', 'date'],
       ['Overtime after (hours a week)', 'number'],
+      ['Overtime after (hours a day)', 'number'],
       ['Overtime rate', 'number'],
+      ['Meal break after (hours)', 'number'],
+      ['Meal break length (minutes)', 'number'],
+      ['Paid rest break (minutes per 4 hours)', 'number'],
+      ['Pay period', 'select:Weekly|Every 2 weeks|Twice a month|Monthly|Custom'],
+      ['Pay period starts on', 'date'],
+      ['Pay period split day', 'number'],
+      ['Pay period length (days)', 'number'],
       ['Labor cost extra (%)', 'number'],
       ['Drawer starting cash', 'money'],
     ],
@@ -280,6 +297,8 @@ function setupApi_(token, call, a) {
       return setupDeleteRow_(ss, me, a);
     case 'folders':
       return setupFolders_(ss, me);
+    case 'law':
+      return Object.assign({ law: setupApplyLaw_(ss, me) }, setupLoad_(ss, me, master));
     case 'docs':
       if (!setupIsNew_() && !(master && String(a.force) === '1'))
         throw new Error("This shop's documents are its originals. Only a Master Admin can copy them, and only on purpose");
@@ -291,7 +310,10 @@ function setupApi_(token, call, a) {
 function setupLoad_(ss, me, master) {
   setupEnsureSettings_(ss);
   const rows = vals_(ss.getSheetByName('Settings')),
-    find = (l) => rows.find((r) => String(r[0]).trim() === l) || [l, '', ''];
+    find = (l) => rows.find((r) => String(r[0]).trim() === l) || [l, '', ''],
+    L = lawFor_(ss),
+    lawOn = !!L.rules,
+    lawName = L.place;
   const groups = SETUP_GROUPS_.filter((g) => !g.master || master).map((g) => ({
     name: g.name,
     desc: g.desc,
@@ -300,7 +322,8 @@ function setupLoad_(ss, me, master) {
         secret = kind === 'secret';
       let v = r[1] instanceof Date ? Utilities.formatDate(r[1], ss.getSpreadsheetTimeZone(), label === 'Manual version' ? 'yyyy-MM' : 'yyyy-MM-dd') : String(r[1] == null ? '' : r[1]);
       if (secret) v = setting_(ss, label) ? '(set)' : '';
-      return { label, kind, value: v, help: String(r[2] || '') };
+      const law = lawOn && LAW_LABELS_.indexOf(label) >= 0;
+      return { label, kind, value: v, help: (law ? 'Set by ' + lawName + ' law. ' : '') + String(r[2] || ''), locked: law };
     }),
   }));
   return {
@@ -346,6 +369,8 @@ function setupSaveSettings_(ss, me, master, values) {
   Object.keys(values).forEach((label) => {
     const kind = setupFieldKind_(label, master);
     if (!kind) throw new Error(label + ' can only be changed by a Master Admin');
+    if (LAW_LABELS_.indexOf(label) >= 0 && lawFor_(ss).rules && !('Follow state law' in values && /^off$/i.test(values['Follow state law'])))
+      throw new Error(label + ' is set by state law. Turn Follow state law Off to set it yourself');
     let v = String(values[label] == null ? '' : values[label]).trim();
     if (kind === 'secret') {
       if (!v || v === '(set)') return; // left as it was
@@ -376,12 +401,14 @@ function setupSaveSettings_(ss, me, master, values) {
     cell.setNumberFormat('@').setValue(v);
     changed.push(label);
   });
+  let law = null;
   if (changed.length) {
     dirty_('Settings');
     MEMO_ = {};
     setupAudit_(ss, me, 'Shop setup: changed ' + changed.join(', '));
+    if (changed.some((l) => ['State', 'City or county', 'Follow state law'].indexOf(l) >= 0)) law = setupApplyLaw_(ss, me);
   }
-  return Object.assign(setupLoad_(ss, me, master), { changed });
+  return Object.assign(setupLoad_(ss, me, master), { changed, law });
 }
 
 /* ---------------- content tabs ---------------- */
@@ -554,6 +581,11 @@ function setupProgress_(ss) {
   const prof = ['Address', 'Phone', 'Hours', 'State'].filter((l) => !s(l));
   add(!prof.length, 'Shop profile', 'Missing: ' + prof.join(', '), 'Shop profile');
   add(s('Minimum wage ($/hr)'), 'Minimum wage', 'Add the minimum wage for this location', 'Wages & pay');
+  {
+    const L = lawFor_(ss);
+    if (!/^off$/i.test(s('Follow state law') || 'On'))
+      add(L.rules && !L.warn.length, 'State law rules', !s('State') ? 'Add the State in Shop profile' : !L.rules ? s('State') + " rules aren't built into the app yet – set wages and breaks by hand, or turn Follow state law Off" : L.warn.join(' '), L.rules ? 'Wages & pay' : 'Shop profile');
+  }
   if (feat_('foodhandler')) add(s('Food handler requirement'), 'Food handler rule', 'Say what certificate is needed, or turn the Food handler tracker off (Master admin)', 'Food handler & training');
   const users = vals_(ss.getSheetByName('Users')).filter((r) => String(r[0]).trim() && truthy_(r[3]) && !isShop_(r));
   add(users.filter((r) => role_(r[1]) !== 'Manager').length >= 2, 'Team', 'Add your staff and leads (More › Team)', 'team');
@@ -584,7 +616,7 @@ function setupProgress_(ss) {
   add(!blank.length, 'Manual blanks', 'Used in the Manual but not filled in: ' + blank.map((k) => SETUP_TOKENS_[k]).join(', '), 'Shop profile');
   const here = s('State').toLowerCase(),
     others = US_STATES_.filter((st) => st.toLowerCase() !== here && new RegExp('(^|[^A-Za-z])' + (st === 'Virginia' ? '(?<!West )' : '') + st + '(?![A-Za-z])').test(text));
-  add(!others.length, 'Other states in the Manual', 'Mentions ' + others.join(', ') + " – change it to {{state}} or this shop's rule", 'content');
+  add(!others.length, 'Other states in the Manual', 'Mentions ' + others.join(', ') + ' – change it to {{state}} or this shop\'s rule', 'content');
   return out;
 }
 function setupContentText_(ss) {
@@ -706,4 +738,114 @@ function setupNewLocation_(ss) {
     'Made "' + (setting_(ss, 'Shop name') || name) + ' – Team app files" next to this sheet with its own copies of ' + out.copied.length + ' documents.' + (out.failed.length ? '\n\nCould not copy: ' + out.failed.join(', ') : '') + '\n\nNext: open the app as a manager › More › Shop setup.',
     ui.ButtonSet.OK
   );
+}
+
+/* ---------------- state and local labor law ---------------- */
+/**
+ * Wage, overtime and break rules by state (and city or county), with the dates they take effect. With Settings ›
+ * Follow state law On, these settings are kept to the rules and change by themselves on each effective date (checked
+ * once a day). Update this table each December when states publish next year's rates; Setup progress warns when a
+ * shop's state has no rate for the current year. Not legal advice – check the posters each year.
+ */
+const LAW_LABELS_ = [
+  'Minimum wage ($/hr)',
+  'Tipped minimum wage ($/hr)',
+  'Overtime after (hours a week)',
+  'Overtime after (hours a day)',
+  'Overtime rate',
+  'Meal break after (hours)',
+  'Meal break length (minutes)',
+  'Paid rest break (minutes per 4 hours)',
+];
+const LAWS_ = {
+  // min: [[effective date, $/hr]…]; tipCash: fixed cash wage, or tipCredit: amount below the minimum
+  federal: { name: 'federal', min: [['2009-07-24', 7.25]], tipCash: 2.13, otWeek: 40, otDay: '', otRate: 1.5, meal: '', mealMin: '', rest: '' },
+  texas: { name: 'Texas', min: [['2009-07-24', 7.25]], tipCash: 2.13, otWeek: 40, otDay: '', otRate: 1.5, meal: '', mealMin: '', rest: '', through: 9999, source: 'Texas follows the federal minimum wage; no state meal or rest break law' },
+  colorado: {
+    name: 'Colorado',
+    min: [
+      ['2026-01-01', 15.16],
+      ['2027-01-01', 15.71],
+    ],
+    tipCredit: 3.02,
+    otWeek: 40,
+    otDay: 12,
+    otRate: 1.5,
+    meal: 5,
+    mealMin: 30,
+    rest: 10,
+    through: 2027,
+    source: 'COMPS Order #40 (2026); 2027 minimum from CDLE',
+    local: {
+      denver: { name: 'Denver', min: [['2026-01-01', 19.84]], through: 2026 },
+      boulder: { name: 'Boulder', min: [['2026-01-01', 18.17]], through: 2026 },
+      'boulder county': { name: 'Boulder County', min: [['2026-01-01', 17.43]], through: 2026 },
+    },
+  },
+};
+/** The rules for this shop on a date: { rules, place, values: {setting: value}, warn: [] }. rules is null when off or unknown. */
+function lawFor_(ss, day) {
+  const st = String(setting_(ss, 'State') || '').trim().toLowerCase(),
+    city = String(setting_(ss, 'City or county') || '').trim().toLowerCase().replace(/\s+/g, ' '),
+    on = !/^off$/i.test(String(setting_(ss, 'Follow state law') || 'On').trim()),
+    today = day || Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
+    out = { rules: null, place: '', values: {}, warn: [] };
+  const R = on && st ? LAWS_[st] : null;
+  if (!R) return out;
+  const loc = (R.local || {})[city] || null,
+    pick = (list) => (list.filter((x) => x[0] <= today).pop() || [])[1],
+    year = Number(today.slice(0, 4));
+  let min = pick(R.min);
+  out.place = R.name;
+  if (loc) {
+    const lm = pick(loc.min);
+    if (lm && lm > min) min = lm; // the higher of state and local wins
+    out.place = loc.name + ', ' + R.name;
+    if ((loc.through || 0) < year) out.warn.push(loc.name + "'s " + year + ' minimum wage isn\'t in the app yet – check the city\'s rate and tell Claude to add it.');
+  } else if (city) out.warn.push(String(setting_(ss, 'City or county')).trim() + " doesn't have its own minimum wage in the app, so the state rate is used. If it has one, add it to the app.");
+  if ((R.through || 0) < year) out.warn.push(R.name + "'s " + year + ' rates aren\'t in the app yet – check the new state poster and tell Claude to add them.');
+  const tipped = R.tipCash != null ? R.tipCash : min - (R.tipCredit || 0);
+  const v = out.values;
+  v['Minimum wage ($/hr)'] = min.toFixed(2);
+  v['Tipped minimum wage ($/hr)'] = tipped.toFixed(2);
+  v['Overtime after (hours a week)'] = String(R.otWeek);
+  v['Overtime after (hours a day)'] = String(R.otDay);
+  v['Overtime rate'] = String(R.otRate);
+  v['Meal break after (hours)'] = String(R.meal);
+  v['Meal break length (minutes)'] = String(R.mealMin || 30);
+  v['Paid rest break (minutes per 4 hours)'] = String(R.rest);
+  out.rules = R;
+  out.source = R.source || '';
+  return out;
+}
+/** Writes the rules into Settings (only lines that differ). Returns what changed. */
+function setupApplyLaw_(ss, me) {
+  const L = lawFor_(ss);
+  if (!L.rules) return { place: '', changed: [], warn: L.warn };
+  const changed = [];
+  Object.keys(L.values).forEach((label) => {
+    const want = L.values[label],
+      cur = String(setting_(ss, label) || '').replace(/[$,\s]/g, '');
+    if (Number(cur) === Number(want) && (cur === '') === (want === '')) return;
+    setupWriteSetting_(ss, label, want);
+    changed.push(label + ' → ' + (want === '' ? 'none' : want));
+  });
+  setupWriteSetting_(ss, 'State rules last applied', Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd') + ' · ' + L.place + (L.source ? ' · ' + L.source : ''));
+  if (changed.length) setupAudit_(ss, me || { name: 'State law' }, 'State law (' + L.place + '): ' + changed.join(', '));
+  return { place: L.place, changed, warn: L.warn };
+}
+/** Once a day from the 15-minute trigger: a new minimum wage (or other rule) takes effect on its date by itself. */
+function setupLawTick_(ss) {
+  const tz = ss.getSpreadsheetTimeZone(),
+    day = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+    pr = PropertiesService.getScriptProperties();
+  if (pr.getProperty('LAW_DAY') === day) return;
+  pr.setProperty('LAW_DAY', day);
+  const r = setupApplyLaw_(ss, null);
+  if (r.changed.length) {
+    try {
+      const us = vals_(ss.getSheetByName('Users')).filter((u) => truthy_(u[3]) && u[6] && role_(u[1]) === 'Manager');
+      push_(ss, us.map((u) => ({ uid: String(u[6]), kind: 'news', title: r.place + ' rules changed today', body: r.changed.join(', ').slice(0, 180), url: '?go=more', tag: 'law' })));
+    } catch (e) {}
+  }
 }
