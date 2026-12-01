@@ -274,7 +274,7 @@ function trLog_(ss, type, about, by, status, link, id) {
   return id;
 }
 function trHrFolder_(ss, person) {
-  const id = driveId_2(setting_(ss, 'HR folder'));
+  const id = driveId_2(setting_(ss, 'HR folder')) || (typeof shopFolder_ === 'function' ? shopFolder_(ss, 'HR folder', 'HR records') : '');
   if (!id) throw new Error('A manager needs to add the Drive folder in Settings › HR folder first');
   const root = DriveApp.getFolderById(id),
     it = root.getFoldersByName(person);
@@ -436,6 +436,8 @@ function trMyFood_(ss, me) {
     due: due ? trDay_(ss, due) : '',
     overdue: !r && !!due && due < new Date(),
     max: Number(setting_(ss, 'Food handler reimbursement (max $)')) || 15,
+    req: trFill_(setting_(ss, 'Food handler requirement') || ''),
+    law: trFill_(setting_(ss, 'Food handler law') || ''),
   };
 }
 function trFood_(ss, me, a) {
@@ -880,6 +882,8 @@ function trSeedContent_(ss) {
     );
   trSeedTab_(ss, 'Resource pages', pages);
 }
+/** {{address}}, {{minimum wage}}… → this shop's settings (Setup.gs). Without Setup.gs the text shows as typed. */
+const trFill_ = (t) => (typeof setupFill_ === 'function' ? setupFill_(t) : String(t == null ? '' : t));
 const trOn_ = (v) => v === '' || v === null || v === undefined || truthy_(v);
 /** The manual as the app shows it: from the Manual and Manual checks tabs (filled from the code the first time). */
 function trManualLive_() {
@@ -895,14 +899,14 @@ function trManualLive_() {
     const t = String(r[0]).trim();
     let c = chapters.find((x) => x.title === t);
     if (!c) chapters.push((c = { title: t, intro: '', sections: [], check: [] }));
-    if (String(r[1]).trim()) c.intro = String(r[1]).trim();
-    c.sections.push({ title: String(r[2]).trim(), b: trMd_(r[3]) });
+    if (String(r[1]).trim()) c.intro = trFill_(String(r[1]).trim());
+    c.sections.push({ title: String(r[2]).trim(), b: trMd_(trFill_(r[3])) });
   });
   rv_(ss, 'Manual checks')
     .filter((r) => String(r[0]).trim() && String(r[1]).trim() && String(r[2]).trim() && trOn_(r[7]))
     .forEach((r) => {
       const c = chapters.find((x) => x.title === String(r[0]).trim());
-      if (c) c.check.push([String(r[1]).trim(), [r[2], r[3], r[4], r[5]].map((x) => String(x).trim()).filter(Boolean), String(r[6] || '')]);
+      if (c) c.check.push([trFill_(String(r[1]).trim()), [r[2], r[3], r[4], r[5]].map((x) => trFill_(String(x).trim())).filter(Boolean), trFill_(String(r[6] || ''))]);
     });
   return (MEMO_.trManual = chapters);
 }
@@ -931,11 +935,11 @@ function trResourcesLive_() {
             title: t,
             who: /lead|manager/i.test(String(r[1])) ? 'lead' : 'all',
             icon: String(r[2] || '❏').trim() || '❏',
-            blurb: String(r[3] || ''),
+            blurb: trFill_(String(r[3] || '')),
             sections: [],
           })
         );
-      p.sections.push({ title: String(r[4]).trim(), b: trMd_(r[5]) });
+      p.sections.push({ title: String(r[4]).trim(), b: trMd_(trFill_(r[5])) });
     });
   return fixed.concat(pages);
 }

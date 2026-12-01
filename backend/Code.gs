@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.14';
+const VERSION = '5.15';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -465,6 +465,14 @@ function setup() {
   if (isCopy) props.setProperties({ SHEET_ID: ss.getId(), SECRET: newId_(40) });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', newId_(40));
   fixUsers_(ss, isCopy);
+  if (isCopy && typeof setupNewLocation_ === 'function') {
+    try {
+      buildSettings_(ss);
+      setupNewLocation_(ss); // a copied sheet is a new location: its own name, Drive folder and documents
+    } catch (e) {
+      console.warn('new location: ' + e);
+    }
+  }
   if (!hadShifts) props.setProperty('DRAFTS_V', '1');
   dirty_('*');
   ['Start Here', 'Settings', 'Users'].forEach((n, i) => move_(ss, n, i + 1));
@@ -501,7 +509,7 @@ function buildSettings_(ss) {
     sh.getRange(1, 1, 1, 3).setValues([['Setting', 'Your choice', 'What it means']]);
   }
   const have = sh.getLastRow() ? sh.getRange(1, 1, sh.getLastRow(), 1).getValues().flat().map(String) : [];
-  SETTINGS.forEach(([l, d, h]) => {
+  SETTINGS.concat(typeof SETUP_SETTINGS_ !== 'undefined' ? SETUP_SETTINGS_ : []).forEach(([l, d, h]) => {
     if (have.indexOf(l) < 0) sh.appendRow([l, d, h]);
   });
   head_(sh, 3);
@@ -880,6 +888,10 @@ function doPost(e) {
     if (body.fn === 'hr') {
       if (typeof hr_ !== 'function') throw new Error('The Training files are missing on the server: add Training.gs and TrainingContent.gs in Apps Script');
       return json_(hr_(body.token, body.call, body.args || {}));
+    }
+    if (body.fn === 'setup') {
+      if (typeof setupApi_ !== 'function') throw new Error('Shop setup is missing on the server: add Setup.gs in Apps Script');
+      return json_(setupApi_(body.token, body.call, body.args || {}));
     }
     if (body.fn === 'chatPush') return json_(chatPush_(body.args && body.args[0], body.args && body.args[1]));
     if (body.fn === 'chat') return json_(chat_(body.token, body.channel, body.text, body.photo, body));
@@ -3505,7 +3517,8 @@ function photoFolder_() {
       if (!f.isTrashed()) return f;
     } catch (e) {}
   }
-  const f = DriveApp.createFolder('Peregrine Team photos');
+  const shopDir = typeof shopRoot_ === 'function' ? shopRoot_(SpreadsheetApp.getActive(), false) : null; // the shop's own folder, when it has one
+  const f = shopDir ? shopDir.createFolder('Chat photos') : DriveApp.createFolder('Peregrine Team photos');
   f.setDescription(
     'Photos sent in the Peregrine Team app. Deleted automatically (Settings › Delete chat photos after).'
   );
@@ -3691,7 +3704,10 @@ function level1For_(L1, name) {
 /** A finished checklist as a Google Doc in Settings › Training records folder. */
 function trainDoc_(ss, id, me, tz) {
   const url = setting_(ss, 'Training records folder'),
-    fid = (String(url).match(/folders\/([\w-]{20,})/) || [])[1] || driveId_(url);
+    fid =
+      (String(url).match(/folders\/([\w-]{20,})/) || [])[1] ||
+      driveId_(url) ||
+      (typeof shopFolder_ === 'function' ? shopFolder_(ss, 'Training records folder', 'Training records') : '');
   if (!fid) throw new Error('Add a Drive folder in Settings › Training records folder first');
   const T = training_(ss, tz, true),
     t = T.active.find((x) => x.id === id);
@@ -6220,7 +6236,9 @@ function payrollMake_(ss, from, to, again) {
     key = 'PAYROLL_' + from,
     had = props.getProperty(key);
   const tplId = driveId_2(setting_(ss, 'Payroll template')),
-    folderId = driveId_2(setting_(ss, 'Payroll folder'));
+    folderId =
+      driveId_2(setting_(ss, 'Payroll folder')) ||
+      (tplId && typeof shopFolder_ === 'function' ? shopFolder_(ss, 'Payroll folder', 'Payroll') : '');
   if (!tplId || !folderId) throw new Error('Fill in Settings › Payroll template and Payroll folder first.');
   const tz = ss.getSpreadsheetTimeZone(),
     P = payrollRows_(ss, from, to),

@@ -4999,6 +4999,285 @@ function drawerMath() {
     o.innerHTML = `<b>Counted $${t.toFixed(2)}</b> · deposit <b>$${dep}</b> · $${(t - dep).toFixed(2)} stays in the drawer${diff == null ? '' : `<br>${Math.abs(diff) < 0.005 ? 'Matches the POS.' : (diff < 0 ? 'Short' : 'Over') + ' $' + Math.abs(diff).toFixed(2) + (Math.abs(diff) > 5 ? ' — recount. If it stands, the manager is told the same day.' : ' — note it with the deposit.')}`}`;
   return { t, exp };
 }
+/* ---------- shop setup (managers set the shop up from the app; Setup.gs writes it into the sheet) ---------- */
+const SETUP = { d: null, busy: false, err: '', open: '', tab: null, edit: null, q: '' };
+const setupCan = () => mgr() && Number(data && data.version) >= 5.15;
+async function setupCall(call, args) {
+  SETUP.busy = true;
+  render();
+  try {
+    const r = await post({ fn: 'setup', token: TOKEN, call, args: args || {} });
+    SETUP.err = '';
+    return r;
+  } catch (e) {
+    toast(String(e.message || e));
+    if (call === 'load') SETUP.err = String(e.message || e);
+    return null;
+  } finally {
+    SETUP.busy = false;
+  }
+}
+async function setupLoad() {
+  const r = await setupCall('load');
+  if (r) SETUP.d = r;
+  render();
+}
+/** One setting as a form field; data-label carries the setting's name back to the save. */
+function setupField(x) {
+  const k = x.kind,
+    v = x.value || '',
+    a = `data-label="${esc(x.label)}"`;
+  let inner;
+  if (k === 'onoff')
+    inner = `<select ${a}><option ${/^on$/i.test(v) ? 'selected' : ''}>On</option><option ${/^off$/i.test(v) ? 'selected' : ''}>Off</option></select>`;
+  else if (k.indexOf('select:') === 0) {
+    const opts = k.slice(7).split('|');
+    inner = `<select ${a}>${opts.indexOf(v) < 0 ? `<option selected value="${esc(v)}">${esc(v || '–')}</option>` : ''}${opts.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  } else if (k === 'list') inner = `<textarea ${a} rows="2">${esc(v)}</textarea>`;
+  else if (k === 'secret') inner = `<input ${a} type="password" autocomplete="off" placeholder="${v ? 'Set – type to replace' : 'Not set'}">`;
+  else {
+    const type = k === 'date' ? 'date' : k === 'time' ? 'time' : k === 'link' || k === 'folder' ? 'url' : 'text',
+      mode = k === 'money' || k === 'number' ? ' inputmode="decimal"' : '';
+    inner = `<input ${a} type="${type}"${mode} value="${esc(v)}"${k === 'money' ? ' placeholder="$"' : ''}>`;
+  }
+  return `<label class="f">${esc(x.label)}${inner}${x.help ? `<span class="sub" style="font-size:.76rem">${esc(x.help)}</span>` : ''}</label>`;
+}
+function viewSetup() {
+  if (!setupCan()) return viewMoreList();
+  if (SETUP.tab) return viewSetupTab();
+  const D = SETUP.d;
+  if (!D) {
+    if (!SETUP.busy && !SETUP.err) setTimeout(setupLoad, 0);
+    return `${back()}<h1>Shop setup</h1><div class="card"><div class="empty">${SETUP.err ? esc(SETUP.err) : 'Loading…'}</div></div>${SETUP.err ? '<button class="btn" data-setup="reload">Try again</button>' : ''}`;
+  }
+  const P = D.progress || [],
+    left = P.filter((p) => !p.ok);
+  const prog = `<h2>Setup progress</h2><div class="card">
+    <div class="row"><div class="txt"><b>${P.length - left.length} of ${P.length} ready</b><div class="sub">${left.length ? 'Tap anything below to fix it.' : 'This shop is set up.'}</div></div>${left.length ? '' : '<span class="pill ok">Ready</span>'}</div>
+    ${P.map((p) =>
+      p.ok
+        ? `<div class="row"><div class="txt">${esc(p.label)}</div><span class="pill ok">Done</span></div>`
+        : rowBtn(`data-setup="go" data-go="${esc(p.go)}"`, `<div class="txt"><b>${esc(p.label)}</b><div class="sub">${esc(p.hint)}</div></div><span class="pill warn">To do</span>`)
+    ).join('')}</div>`;
+  const drive = `<h2>Drive</h2><div class="card">${
+    D.folder
+      ? `<div class="row"><div class="txt"><b>Shop folder</b><div class="sub">Forms, trainee records and payroll file here, each in its own folder.</div></div><a class="btn sm" href="${esc(D.folder)}" target="_blank" rel="noopener">Open</a></div>`
+      : `<div class="row"><div class="txt"><b>No shop folder yet</b><div class="sub">Makes “${esc(data.name || 'Shop')} – Team app files” next to this shop's sheet, with HR records, Training records, Payroll and Documents inside.</div></div></div>`
+  }<div class="stack" style="padding:0 14px 14px"><button class="btn${D.folder ? '' : ' go'}" data-setup="folders" ${SETUP.busy ? 'disabled' : ''}>${D.folder ? 'Check folders' : 'Make the Drive folders'}</button>
+    ${D.newLoc || D.master ? `<button class="btn" data-setup="docs" ${SETUP.busy ? 'disabled' : ''}>Make this shop's own documents</button><div class="sub" style="font-size:.76rem">Copies each document on the Documents list into this shop's folder and points the link at the copy. The originals are never changed.${D.newLoc ? '' : " This shop's documents count as originals, so this is for Master Admins only."}</div>` : ''}</div></div>`;
+  const groups = (D.groups || [])
+    .map((g, i) => {
+      const open = SETUP.open === g.name;
+      return `<div class="card">${rowBtn(`data-setup="open" data-g="${esc(g.name)}" aria-expanded="${open}"`, `<div class="txt"><b>${esc(g.name)}</b>${g.desc ? `<div class="sub">${esc(g.desc)}</div>` : ''}</div><span>${open ? '▾' : '›'}</span>`)}
+        ${open ? `<form class="stack" data-form="setup-${i}" onsubmit="return false">${g.fields.map(setupField).join('')}<button class="btn go" data-setup="saveg" data-g="${esc(g.name)}" ${SETUP.busy ? 'disabled' : ''}>Save ${esc(g.name.toLowerCase())}</button></form>` : ''}</div>`;
+    })
+    .join('');
+  const content = `<h2>Manual, SOPs & lists</h2><div class="card">${(D.tabs || [])
+    .map((t) => rowBtn(`data-setup="tab" data-t="${esc(t.tab)}"`, `<div class="txt"><b>${esc(t.name)}</b><div class="sub">${esc(t.desc)}</div></div><span class="pill mute" style="margin-right:8px">${t.count}</span><span>›</span>`))
+    .join('')}
+    ${on('recipes') ? rowBtn('data-more="recipes"', '<div class="txt"><b>Recipes</b><div class="sub">Drinks and prep – edit them in the recipe book.</div></div><span>›</span>') : ''}
+    ${rowBtn('data-more="team"', '<div class="txt"><b>Team, roles & wages</b><div class="sub">People, sign-in codes and hourly wages.</div></div><span>›</span>')}</div>`;
+  return `${back()}<h1>Shop setup</h1><p class="sub" style="margin:-4px 4px 10px">Everything here is written into ${esc(data.name || 'this shop')}'s sheet. Changes reach the team within a few minutes.</p>
+    ${prog}${drive}<h2>Settings</h2>${groups}${content}`;
+}
+/** A content tab (Manual, Checklists…): rows grouped by their first column, then one row's edit form. */
+function viewSetupTab() {
+  const T = SETUP.tab;
+  if (!T.rows) return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button><h1>${esc(T.name)}</h1><div class="card"><div class="empty">Loading…</div></div>`;
+  if (SETUP.edit) return viewSetupRow();
+  const q = SETUP.q.trim().toLowerCase(),
+    rows = T.rows.filter((r) => !q || r.v.join(' ').toLowerCase().indexOf(q) >= 0),
+    activeAt = T.cols.findIndex((c) => c[0] === 'Active'),
+    gi = T.group >= 0 ? T.group : -1,
+    groups = [...new Set(rows.map((r) => (gi >= 0 ? r.v[gi] : '') || ''))];
+  const row = (r) => {
+    const off = activeAt >= 0 && r.v[activeAt] === 'FALSE',
+      title = r.v[T.title] || r.v[0],
+      sub = T.cols
+        .map((c, i) => (c[1] === 'md' || c[1] === 'long' ? String(r.v[i] || '').replace(/\s+/g, ' ').slice(0, 90) : ''))
+        .filter(Boolean)[0];
+    return rowBtn(`data-setup="row" data-r="${r.r}"`, `<div class="txt"><b>${esc(title)}</b>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${off ? '<span class="pill mute" style="margin-right:8px">Off</span>' : ''}<span>›</span>`);
+  };
+  return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button><h1>${esc(T.name)}</h1><p class="sub" style="margin:-4px 4px 10px">${esc(T.desc)}</p>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;padding:0 0 10px"><input type="search" data-setupq placeholder="Search ${esc(T.name.toLowerCase())}" value="${esc(SETUP.q)}"><button class="btn go" data-setup="row" data-r="new">Add</button></div>
+    ${
+      rows.length
+        ? groups.map((g) => `${gi >= 0 ? `<h2>${esc(g || '(none)')}</h2>` : ''}<div class="card">${rows.filter((r) => gi < 0 || (r.v[gi] || '') === g).map(row).join('')}</div>`).join('')
+        : `<div class="card"><div class="empty">${q ? 'Nothing matches.' : 'Nothing here yet.'}</div></div>`
+    }`;
+}
+function viewSetupRow() {
+  const T = SETUP.tab,
+    E = SETUP.edit,
+    v = E.v || [];
+  const fld = (c, i) => {
+    const [name, k] = c,
+      val = v[i] == null ? '' : v[i],
+      a = `data-col="${i}"`;
+    let inner;
+    if (k === 'onoff') return `<label class="f" style="grid-template-columns:auto 1fr;align-items:center;gap:10px"><input type="checkbox" ${a} ${val !== 'FALSE' ? 'checked' : ''} style="width:22px;min-height:22px">${esc(name)}</label>`;
+    if (k.indexOf('select:') === 0) {
+      const opts = k.slice(7).split('|');
+      inner = `<select ${a}>${opts.indexOf(val) < 0 && val ? `<option selected>${esc(val)}</option>` : ''}${opts.map((o) => `<option ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    } else if (k === 'md') inner = `<textarea ${a} rows="14" style="font-family:ui-monospace,Menlo,monospace;font-size:14px">${esc(val)}</textarea>`;
+    else if (k === 'long') inner = `<textarea ${a} rows="3">${esc(val)}</textarea>`;
+    else if (k === 'key') {
+      const known = [...new Set(T.rows.map((r) => r.v[i]).filter(Boolean))];
+      inner = `<input ${a} list="setup-keys" value="${esc(val)}"><datalist id="setup-keys">${known.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
+    } else inner = `<input ${a} ${k === 'number' ? 'inputmode="decimal"' : ''} value="${esc(val)}">`;
+    return `<label class="f">${esc(name)}${inner}</label>`;
+  };
+  const help = T.md
+    ? `<details class="more"><summary>Formatting and shop details</summary><div class="sub" style="padding:6px 0;line-height:1.6">
+      ## Heading · - bullet · 1. numbered step · [ ] tap-to-check · **bold** · *italic*<br>Note: … / Tip: … / Warning: … makes a box · | a | b | is a table row · ?? Question | Answer is tap-to-reveal<br>
+      {{deposit}} drawer calculator · {{list Drawer close}} opens a checklist<br><b>Shop details</b> (filled in from Settings, so this text works at every location): ${(T.tokens || []).map((t) => '{{' + esc(t) + '}}').join(' · ')}</div></details>`
+    : '';
+  return `<button class="btn sm" data-setup="back" style="margin-bottom:6px">‹ ${esc(T.name)}</button><h1>${E.r === 'new' ? 'Add to ' + esc(T.name) : 'Edit'}</h1>
+    <div class="card"><form class="stack" data-form="setup-row" onsubmit="return false">${T.cols.map(fld).join('')}${help}
+    ${T.tab === 'Manual' ? '<label class="f" style="grid-template-columns:auto 1fr;align-items:center;gap:10px"><input type="checkbox" data-resign style="width:22px;min-height:22px">Ask everyone to read and sign the Manual again</label>' : ''}
+    <button class="btn go" data-setup="saverow" ${SETUP.busy ? 'disabled' : ''}>Save</button>
+    ${E.r !== 'new' ? `<button class="btn" data-setup="delrow" ${SETUP.busy ? 'disabled' : ''}>Delete</button>` : ''}</form></div>`;
+}
+document.addEventListener('input', (e) => {
+  if (e.target.matches && e.target.matches('[data-setupq]')) {
+    SETUP.q = e.target.value;
+    const at = e.target.selectionStart;
+    render();
+    const n = $('[data-setupq]');
+    if (n) {
+      n.focus();
+      try {
+        n.setSelectionRange(at, at);
+      } catch (_) {}
+    }
+  }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-setup]');
+  if (!b || !data) return;
+  const d = b.dataset,
+    D = SETUP.d;
+  e.preventDefault();
+  if (d.setup === 'reload') {
+    SETUP.err = '';
+    return setupLoad();
+  }
+  if (d.setup === 'open') {
+    SETUP.open = SETUP.open === d.g ? '' : d.g;
+    return render();
+  }
+  if (d.setup === 'saveg') {
+    const g = (D.groups || []).find((x) => x.name === d.g),
+      form = b.closest('form'),
+      values = {};
+    form.querySelectorAll('[data-label]').forEach((n) => {
+      const f = g.fields.find((x) => x.label === n.dataset.label);
+      if (!f) return;
+      if (f.kind === 'secret') {
+        if (n.value.trim()) values[f.label] = n.value.trim();
+      } else if (n.value.trim() !== String(f.value || '').trim()) values[f.label] = n.value.trim();
+    });
+    if (!Object.keys(values).length) return toast('Nothing changed');
+    const r = await setupCall('saveSettings', { values });
+    if (r) {
+      SETUP.d = r;
+      toast('Saved ' + (r.changed || []).length + ' setting' + ((r.changed || []).length === 1 ? '' : 's'));
+      refresh();
+    }
+    return render();
+  }
+  if (d.setup === 'folders') {
+    const r = await setupCall('folders');
+    if (r) {
+      SETUP.d = r;
+      toast('Drive folders ready');
+    }
+    return render();
+  }
+  if (d.setup === 'docs') {
+    if (!D.newLoc && !confirm("This shop's documents are its originals. Copy every linked document into this shop's folder and point the links at the copies? The originals won't change.")) return;
+    const r = await setupCall('docs', D.newLoc ? {} : { force: '1' });
+    if (r) {
+      SETUP.d = r;
+      toast('Copied ' + r.copied.length + (r.kept.length ? ' · ' + r.kept.length + " already this shop's" : '') + (r.failed.length ? ' · ' + r.failed.length + " couldn't be copied" : ''));
+      refresh();
+    }
+    return render();
+  }
+  if (d.setup === 'go') {
+    const go = d.go;
+    if (go === 'docs') return document.querySelector('[data-setup="docs"]').click();
+    if (go === 'folders') return document.querySelector('[data-setup="folders"]').click();
+    if (go === 'team' || go === 'recipes') {
+      moreView = go;
+      window.scrollTo(0, 0);
+      return render();
+    }
+    if (go === 'schedule') {
+      tab = 'schedule';
+      window.scrollTo(0, 0);
+      return render();
+    }
+    if (go === 'content') {
+      SETUP.tab = { tab: 'Manual', name: 'Employee Manual' };
+      render();
+      const r = await setupCall('rows', { tab: 'Manual' });
+      SETUP.tab = r || null;
+      return render();
+    }
+    SETUP.open = go;
+    render();
+    const h = [...document.querySelectorAll('[data-setup="open"]')].find((x) => x.dataset.g === go);
+    if (h) h.scrollIntoView({ block: 'start' });
+    return;
+  }
+  if (d.setup === 'tab') {
+    SETUP.q = '';
+    SETUP.tab = { tab: d.t, name: ((D.tabs || []).find((t) => t.tab === d.t) || {}).name || d.t };
+    window.scrollTo(0, 0);
+    render();
+    const r = await setupCall('rows', { tab: d.t });
+    SETUP.tab = r || null;
+    return render();
+  }
+  if (d.setup === 'tabs') {
+    SETUP.tab = null;
+    SETUP.edit = null;
+    window.scrollTo(0, 0);
+    setupLoad(); // fresh counts and progress
+    return render();
+  }
+  if (d.setup === 'back') {
+    SETUP.edit = null;
+    return render();
+  }
+  if (d.setup === 'row') {
+    const T = SETUP.tab;
+    SETUP.edit = d.r === 'new' ? { r: 'new', v: T.cols.map((c) => (c[1] === 'onoff' ? 'TRUE' : '')) } : Object.assign({}, T.rows.find((x) => String(x.r) === d.r));
+    if (d.r === 'new' && SETUP.q === '' && T.group >= 0 && T.rows.length) SETUP.edit.v[T.group] = T.rows[T.rows.length - 1].v[T.group];
+    window.scrollTo(0, 0);
+    return render();
+  }
+  if (d.setup === 'saverow' || d.setup === 'delrow') {
+    const T = SETUP.tab,
+      E = SETUP.edit,
+      form = b.closest('form');
+    if (d.setup === 'delrow' && !confirm('Delete this from ' + T.name + "? It can't be undone here (turn it Off to hide it instead).")) return;
+    const v = T.cols.map((c, i) => {
+      const n = form.querySelector(`[data-col="${i}"]`);
+      return !n ? '' : n.type === 'checkbox' ? (n.checked ? 'TRUE' : 'FALSE') : n.value;
+    });
+    const args = { tab: T.tab, r: E.r, was: E.r === 'new' ? null : E.v, v };
+    if (form.querySelector('[data-resign]') && form.querySelector('[data-resign]').checked) args.resign = '1';
+    const r = await setupCall(d.setup === 'saverow' ? 'saveRow' : 'deleteRow', args);
+    if (r) {
+      SETUP.tab = r;
+      SETUP.edit = null;
+      toast(r.note || (d.setup === 'saverow' ? 'Saved' : 'Deleted'));
+    }
+    return render();
+  }
+});
 /** Master Admin: turn parts of the app on or off for this shop. */
 function viewMaster() {
   if (!data.master) return viewMoreList();
@@ -5861,7 +6140,7 @@ function trFormsView() {
   h += '<h2>Food handler certificate</h2><div class="card">';
   h += F.onFile
     ? `<div class="row"><div class="txt"><b>Certificate on file</b><div class="sub">Uploaded ${trEsc(F.onFile.uploaded)}${F.onFile.expires ? ' · expires ' + trEsc(F.onFile.expires) : ''}</div></div><span class="pill ok">Done</span></div>`
-    : `<div class="row"><div class="txt"><b>Upload your certificate</b><div class="sub">An accredited Texas food handler certificate. We pay back the course (up to $${F.max}) on your next paycheck.</div></div><span class="pill ${F.overdue ? 'warn' : 'mute'}">${F.overdue ? 'Overdue' : 'Due ' + trEsc(F.due || 'week 2')}</span></div>
+    : `<div class="row"><div class="txt"><b>Upload your certificate</b><div class="sub">${F.req ? trEsc(F.req.charAt(0).toUpperCase() + F.req.slice(1)) + '.' : 'Your food handler certificate.'}${F.law ? ' ' + trEsc(F.law) : ''} We pay back the course (up to $${F.max}) on your next paycheck.</div></div><span class="pill ${F.overdue ? 'warn' : 'mute'}">${F.overdue ? 'Overdue' : 'Due ' + trEsc(F.due || 'week 2')}</span></div>
       <form class="stack" onsubmit="return false">${f('Certificate (photo or PDF)', '<input type="file" id="trfc" accept="image/*,application/pdf">')}${f('Receipt (optional)', '<input type="file" id="trfr" accept="image/*,application/pdf">')}
       <div class="trtwo">${f('Expiration date', '<input id="trfe" placeholder="MM/DD/YYYY">')}${f('What you paid ($)', '<input id="trfp" type="number" step="0.01" inputmode="decimal" placeholder="7.00">')}</div>
       <button class="btn go" data-tr="food">Upload</button></form>`;
@@ -6363,6 +6642,7 @@ function viewMore() {
     handoffs: () => (hoCan() ? viewHandoffs() : viewMoreList()),
     drawer: () => (on('drawer') ? viewDrawer() : viewMoreList()),
     master: viewMaster,
+    setup: viewSetup,
     team: () => (mgr() ? viewTeam() : viewMoreList()),
   };
   if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin'].indexOf(moreView) < 0) moreView = wide() ? 'news' : '';
@@ -6397,6 +6677,7 @@ function viewMoreList() {
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
       ${mgr() ? item('team', 'Team & sign-in codes') : ''}
+      ${setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : ''}
       ${data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : ''}</div>
     <div class="card">${item('settings', 'Settings', 'Notifications, reminders, look, sign out')}</div>
     <p class="sub" style="text-align:center">Peregrine Team · server ${esc(data.version || '')}</p>`;
@@ -7140,7 +7421,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${setupCan() ? it('setup', 'Shop setup', '✎') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {

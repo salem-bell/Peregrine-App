@@ -155,14 +155,14 @@ function trManualChapters_() {
           {
             title: 'Certificates, handwashing, illness and allergies',
             b: [`
-<ul><li>Every team member needs an accredited <b>Texas food handler certificate</b>. State law allows 60 days from hire; Peregrine requires it <b>by the end of your second week</b>. Give the Manager a copy.</li>
+<ul><li>Every team member needs {{food handler}}. {{food handler law}} We require it <b>within {{food handler days}} days of starting</b>. Upload it in the app (Training › Forms).</li>
 <li><b>Wash your hands</b> when you arrive, after breaks, after handling trash or cash, and whenever you switch tasks.</li>
 <li><b>Don't work</b> if you're vomiting, have diarrhea, a fever with sore throat, or jaundice. Tell the Manager before your shift.</li>
 <li><b>Allergies:</b> guests are responsible for telling us about allergies. Our milks are whole, half &amp; half, oat, almond, coconut, banana and pistachio; <b>almond and pistachio are tree nuts</b>. We use shared pitchers and steam wands, so if a guest asks, tell them exactly what's in the drink and that our equipment is shared.</li></ul>`]
           }
         ],
         check: [
-          ['When is your food handler certificate due at Peregrine?', ['By the end of your second week', 'Within 60 days', 'Before your first shift', 'Within a year'], 'State law allows 60 days; we require two weeks.'],
+          ['When is your food handler certificate due?', ['Within {{food handler days}} days of starting', 'Whenever you get to it', 'Before your first shift', 'Within a year'], '{{food handler law}} We require it sooner.'],
           ['You woke up with a fever and sore throat. What do you do?', ['Don\'t work; tell the Manager before your shift', 'Work but wear gloves', 'Work the register only', 'Text a coworker'], 'Those symptoms keep you off shift.']
         ]
       },
@@ -192,12 +192,12 @@ function trManualChapters_() {
             title: 'Fact sheet',
             b: [`
 <table>
-<tr><td><b>Address</b></td><td>514 Lockwood Dr, Ste 1, Richardson, TX 75080</td></tr>
-<tr><td><b>Phone</b></td><td>(682) 480-5080</td></tr>
-<tr><td><b>Hours</b></td><td>Mon–Fri 6am–6pm · Sat 7am–6pm · Sun 7am–3pm</td></tr>
-<tr><td><b>Instagram</b></td><td>@peregrineroasterstx</td></tr>
-<tr><td><b>Website</b></td><td>peregrineroasters.com</td></tr>
-<tr><td><b>Guest Wi-Fi</b></td><td>Network: Peregrine Guest Wifi · Password: raisedintexas</td></tr></table>`]
+<tr><td><b>Address</b></td><td>{{address}}</td></tr>
+<tr><td><b>Phone</b></td><td>{{phone}}</td></tr>
+<tr><td><b>Hours</b></td><td>{{hours}}</td></tr>
+<tr><td><b>Instagram</b></td><td>{{instagram}}</td></tr>
+<tr><td><b>Website</b></td><td>{{website}}</td></tr>
+<tr><td><b>Guest Wi-Fi</b></td><td>Network: {{wifi}} · Password: {{wifi password}}</td></tr></table>`]
           }
         ]
       }
@@ -263,17 +263,17 @@ function trResources_() {
       id: 'drawer', title: 'Drawer Closing Guide', icon: '$', who: 'all',
       blurb: 'Counting and closing the drawer, discrepancies, the deposit and cash tips. Includes a deposit calculator.',
       sections: [
-        { title: 'Before you start', b: [`<p>The drawer always starts the day at <b>$200</b>. Log into the POS on the Cashier's profile (upper right corner of the main screen). Ask your Lead for the code.</p>`] },
+        { title: 'Before you start', b: [`<p>The drawer always starts the day at <b>{{drawer}}</b>. Log into the POS on the Cashier's profile (upper right corner of the main screen). Ask your Lead for the code.</p>`] },
         { title: '1. Close open tickets', b: [`
 <p>Open tickets mean something went wrong or a tab wasn't settled.</p>
-<ul class="tick"><li>If an open ticket is for <b>Amy, Tim or Kahles</b>, write each ticket's amount on a separate sheet of paper labeled <b>"Kahles Tab"</b> with the date. This sheet goes in with the deposit.</li>
+<ul class="tick"><li>If an open ticket is on a house tab (Policy 11), write each ticket's amount on a separate sheet of paper labeled with the tab's name and the date. This sheet goes in with the deposit.</li>
 <li>Void every other open ticket and choose the most relevant void reason.</li></ul>`] },
         { title: '2. Close out pending tips', b: [`<p>Zero out all pending tips for the day.</p>`] },
         { title: '3. Count and close the drawer', b: [`
 <ul class="tick"><li>Select <b>Count and Close</b>, then <b>Count Bills</b>.</li>
 <li>Enter the number of bills in each denomination (four $20s → enter 4 in the $20 field; thirty $1s → enter 30).</li>
-<li>Round the drawer total to the nearest dollar. Everything above $200 is the deposit.</li>
-<li>With the drawer at $200 and the deposit set aside, select <b>Print Summary</b>.</li></ul>`, { live: 'deposit' }] },
+<li>Round the drawer total to the nearest dollar. Everything above {{drawer}} is the deposit.</li>
+<li>With the drawer at {{drawer}} and the deposit set aside, select <b>Print Summary</b>.</li></ul>`, { live: 'deposit' }] },
         { title: '4. If the count doesn\'t match', b: [`
 <ol class="steps"><li><b>Recount</b> before doing anything else.</li>
 <li>Still off by <b>$5 or less</b>: write the amount, date, shift and cashier on a piece of paper attached to the deposit.</li>
@@ -281,7 +281,7 @@ function trResources_() {
 <li>If the same register or cashier is off again, the Manager is told even if it's under $5.</li></ol>
 <div class="warn">Never cover a shortage with tips or your own money. Report it first.</div>`] },
         { title: '5. Wrap the deposit', b: [`
-<ul class="tick"><li>Wrap the deposit cash in the printed summary receipt, with the Kahles Tab sheet if there is one.</li>
+<ul class="tick"><li>Wrap the deposit cash in the printed summary receipt, with any house tab sheets.</li>
 <li>Pull more receipt paper from the printer and wrap the whole deposit.</li>
 <li>Write clearly on the outside: today's date, your name and the deposit amount.</li>
 <li>Put the deposit in the bank bag in the milk storage room.</li></ul>`] },
@@ -316,8 +316,8 @@ function trResources_() {
 <tr><td>Level I</td><td>$0</td><td></td></tr>
 <tr><td>Level II</td><td>$0.50/hr</td><td>Only when the barista has passed the Level II test <b>and</b> the Coffee Knowledge test, <b>and</b> a Lead or Manager acknowledges their proficiency</td></tr>
 <tr><td>Level III (Lead)</td><td>$1.50/hr</td><td>On promotion</td></tr></table>
-<p>Training shifts 1–4 are untipped, so they must be paid at least the full $7.25 minimum wage if a tip credit is otherwise used.</p>`] },
-        { title: 'Policy 11 · Kahles house tab', b: [`<p>Open tickets for Amy, Tim or Kahles are not voided at close. The closer writes each ticket's amount on a separate dated sheet labeled "Kahles Tab" and includes it with the deposit. All other open tickets are voided with the closest reason.</p>`] },
+<p>Training shifts 1–4 are untipped, so they must be paid at least the full minimum wage ({{minimum wage}}/hr in {{state}}) even where a tip credit is otherwise used.</p>`] },
+        { title: 'Policy 11 · House tabs', b: [`<p>If the shop keeps house tabs, open tickets on them are not voided at close. The closer writes each ticket's amount on a separate dated sheet labeled with the tab's name and includes it with the deposit. All other open tickets are voided with the closest reason.</p>`] },
         { title: 'Policy 12 · Guest reviews', b: [`<ul><li>When a guest has had a great experience, team members may invite them to leave a review.</li>
 <li>No team member may ask a guest to mention them or any teammate by name, offer anything in exchange for a review, or review Peregrine themselves.</li>
 <li>A Lead who sees a review asked for by name, or in exchange for something, coaches it in the moment and reports it to the Manager (Policy 3).</li></ul>`] },

@@ -1,0 +1,709 @@
+/**
+ * Peregrine Team – Shop setup (More › Shop setup in the app). Lives next to Code.gs and Training.gs in every
+ * location's Apps Script project.
+ *
+ * A manager (or Master Admin) sets the whole shop up from the app, and it is written into this sheet:
+ *  - Shop profile, wages and rules: the Settings tab. The profile fills {{tokens}} in the Manual, its quiz and the
+ *    Resource pages ({{address}}, {{minimum wage}}, {{food handler}}…), so the same wording works in every state.
+ *  - Content: Manual, Manual checks, Resource pages, Checklists, Training items, Links and Tests, row by row.
+ *  - Drive: one folder for this shop next to this sheet, with HR records, Training records, Payroll and Documents
+ *    inside. Anything the app files goes there unless a manager picked another folder in Settings.
+ *  - Setup progress: what is still missing before the shop is ready.
+ * Managers edit shop settings and content; only a Master Admin edits server addresses and secrets.
+ */
+
+/** Settings this file adds (Team › Set up and the first save both create the rows). */
+const SETUP_SETTINGS_ = [
+  ['Address', '', 'Street, city, state and ZIP. Shows wherever the Manual says {{address}}.'],
+  ['Phone', '', "The shop's phone number. {{phone}} in the Manual."],
+  ['Hours', '', 'Opening hours, e.g. Mon–Fri 6am–6pm · Sat 7am–6pm · Sun 7am–3pm. {{hours}} in the Manual.'],
+  ['Instagram', '', 'e.g. @peregrine. {{instagram}} in the Manual.'],
+  ['Website', '', '{{website}} in the Manual.'],
+  ['Guest Wi-Fi network', '', '{{wifi}} in the Manual.'],
+  ['Guest Wi-Fi password', '', '{{wifi password}} in the Manual.'],
+  ['State', '', 'The state the shop is in, e.g. Colorado. {{state}} in the Manual. Setup progress flags other states named in the Manual.'],
+  ['Minimum wage ($/hr)', '', 'The minimum hourly wage where this shop is (state or city, whichever is higher). {{minimum wage}} in the Manual.'],
+  ['Tipped minimum wage ($/hr)', '', 'The lowest cash wage allowed when a tip credit is used. Blank if tip credits are not used. {{tipped wage}} in the Manual.'],
+  ['Food handler requirement', '', 'What each team member needs, e.g. "an accredited Texas food handler certificate". Blank = none required. {{food handler}} in the Manual.'],
+  ['Food handler law', '', 'What the law says, e.g. "State law allows 60 days from hire." {{food handler law}} in the Manual.'],
+  ['Drive folder', '', "This shop's folder in Drive. HR records, Training records, Payroll and Documents are made inside it the first time something is filed (Shop setup can make it for you)."],
+];
+
+/** {{token}} → the setting it shows. Money settings get a $; blank settings show a dash. */
+const SETUP_TOKENS_ = {
+  shop: 'Shop name',
+  address: 'Address',
+  phone: 'Phone',
+  hours: 'Hours',
+  instagram: 'Instagram',
+  website: 'Website',
+  wifi: 'Guest Wi-Fi network',
+  'wifi password': 'Guest Wi-Fi password',
+  state: 'State',
+  'minimum wage': 'Minimum wage ($/hr)',
+  'tipped wage': 'Tipped minimum wage ($/hr)',
+  'food handler': 'Food handler requirement',
+  'food handler law': 'Food handler law',
+  'food handler days': 'Food handler due (days after added)',
+  'food handler max': 'Food handler reimbursement (max $)',
+  drawer: 'Drawer starting cash',
+  owner: 'Owner contact',
+  overtime: 'Overtime after (hours a week)',
+};
+const SETUP_MONEY_ = ['minimum wage', 'tipped wage', 'food handler max', 'drawer'];
+
+/** Fills {{tokens}} with this shop's settings. Unknown tokens ({{deposit}}, {{list …}}) are left for the Manual renderer. */
+function setupFill_(text) {
+  const s = String(text == null ? '' : text);
+  if (s.indexOf('{{') < 0) return s;
+  const ss = SpreadsheetApp.getActive();
+  return s.replace(/\{\{\s*([a-z][a-z -]*?)\s*\}\}/gi, (all, k) => {
+    const key = k.toLowerCase().replace(/\s+/g, ' ');
+    if (!SETUP_TOKENS_[key]) return all;
+    let v = String(setting_(ss, SETUP_TOKENS_[key]) || '').trim();
+    if (key === 'owner') v = v.split(',')[0].trim();
+    if (v && SETUP_MONEY_.indexOf(key) >= 0 && !isNaN(Number(v.replace(/[$,]/g, ''))))
+      v = '$' + Number(v.replace(/[$,]/g, '')).toFixed(2).replace(/\.00$/, '');
+    return v || '—';
+  });
+}
+
+/* ---------------- what the setup screen edits ---------------- */
+// kinds: text, long, money, number, onoff, select:<a|b|c>, date, time, link, folder, list, master, secret
+const SETUP_GROUPS_ = [
+  {
+    name: 'Shop profile',
+    desc: 'Shown in the Manual wherever it says {{address}}, {{hours}} and so on.',
+    fields: [
+      ['Shop name', 'text'],
+      ['Address', 'text'],
+      ['Phone', 'text'],
+      ['Hours', 'text'],
+      ['State', 'text'],
+      ['Instagram', 'text'],
+      ['Website', 'text'],
+      ['Guest Wi-Fi network', 'text'],
+      ['Guest Wi-Fi password', 'text'],
+      ['Owner contact', 'text'],
+    ],
+  },
+  {
+    name: 'Wages & pay',
+    desc: "This location's wage rules. Check them against your state and city each January.",
+    fields: [
+      ['Minimum wage ($/hr)', 'money'],
+      ['Tipped minimum wage ($/hr)', 'money'],
+      ['Pay period', 'select:Weekly|Every 2 weeks|Twice a month'],
+      ['Pay period starts on', 'date'],
+      ['Overtime after (hours a week)', 'number'],
+      ['Overtime rate', 'number'],
+      ['Labor cost extra (%)', 'number'],
+      ['Drawer starting cash', 'money'],
+    ],
+  },
+  {
+    name: 'Food handler & training',
+    desc: '',
+    fields: [
+      ['Food handler requirement', 'text'],
+      ['Food handler law', 'text'],
+      ['Food handler due (days after added)', 'number'],
+      ['Food handler reimbursement (max $)', 'money'],
+      ['Manual version', 'text'],
+      ['Lock tests until the manual is signed', 'onoff'],
+    ],
+  },
+  {
+    name: 'Schedule & time clock',
+    desc: '',
+    fields: [
+      ['Positions', 'list'],
+      ['Shift presets', 'list'],
+      ['Schedule days shown', 'number'],
+      ['Late after (minutes)', 'number'],
+      ['Flag shifts over by (minutes)', 'text'],
+      ['Auto clock-out at', 'text'],
+      ['Require shift handoff to clock out', 'onoff'],
+      ['Shift types', 'list'],
+      ['Clock-in types for staff', 'list'],
+      ['Clock-in types for leads', 'list'],
+      ['Clock-in types for managers', 'list'],
+      ['Clock-in types for payroll', 'list'],
+      ['Shop location (lat, lng)', 'text'],
+      ['Clock-in distance (meters)', 'number'],
+    ],
+  },
+  {
+    name: 'Checklists & prep',
+    desc: '',
+    fields: [
+      ['Checklist lists', 'list'],
+      ['Closer follow-up task', 'text'],
+      ['Prep options (not recipes)', 'list'],
+    ],
+  },
+  {
+    name: 'Reminders',
+    desc: '',
+    fields: [
+      ['Shift reminders by', 'select:Push|Push or email|Push and email'],
+      ['Shift reminder emails', 'onoff'],
+      ['Night-before reminder at', 'time'],
+      ['Hours-before reminder', 'number'],
+      ['Default reminders', 'select:Night before|Before shift|Both|Off'],
+      ['Email schedule changes', 'onoff'],
+    ],
+  },
+  {
+    name: 'Drive, sheets & docs',
+    desc: 'Paste a link to a Google Sheet, Doc or Drive folder.',
+    fields: [
+      ['Drive folder', 'folder'],
+      ['HR folder', 'folder'],
+      ['Training records folder', 'folder'],
+      ['Payroll folder', 'folder'],
+      ['Payroll template', 'link'],
+      ['Inventory sheet', 'link'],
+      ['Inventory tabs', 'list'],
+      ['Menu COGS sheet', 'link'],
+      ['Prep COGS sheet', 'link'],
+      ['Drink Build Menu doc', 'link'],
+      ['Test portal', 'link'],
+      ['Test results sheet', 'link'],
+      ['Sales report search', 'text'],
+    ],
+  },
+  {
+    name: 'Server & services',
+    desc: 'Master Admin only. Changing these can sign everyone out or stop Messages – check twice.',
+    master: true,
+    fields: [
+      ['Server address', 'link'],
+      ['App address', 'link'],
+      ['Location key', 'text'],
+      ['Data service address', 'link'],
+      ['Data service secret', 'secret'],
+      ['Chat service address', 'link'],
+      ['Chat service secret', 'secret'],
+      ['Push service address', 'link'],
+      ['Push service secret', 'secret'],
+      ['Push public key', 'text'],
+      ['Training service secret', 'secret'],
+      ['Ask for the code again every', 'number'],
+      ['Managers sign in again every', 'number'],
+      ['Delete chat photos after (days)', 'number'],
+    ],
+  },
+];
+
+/** Content tabs edited row by row. cols: [header, kind]; kind as above plus 'md' (Manual formatting) and 'key'. */
+const SETUP_TABS_ = [
+  {
+    tab: 'Manual',
+    name: 'Employee Manual',
+    desc: 'Chapters and sections everyone reads and signs. Use {{address}}, {{minimum wage}}… for anything that differs by location.',
+    group: 0,
+    title: 2,
+    md: true,
+    cols: [['Chapter', 'key'], ['Chapter intro (first row of a chapter)', 'text'], ['Section', 'text'], ['Text', 'md'], ['Order', 'number'], ['Active', 'onoff']],
+  },
+  {
+    tab: 'Manual checks',
+    name: 'Manual quiz',
+    desc: 'One question per row, matched to a chapter by name. The right answer goes first; the app shuffles them.',
+    group: 0,
+    title: 1,
+    cols: [['Chapter', 'key'], ['Question', 'text'], ['Right answer', 'text'], ['Wrong answer 1', 'text'], ['Wrong answer 2', 'text'], ['Wrong answer 3', 'text'], ['Why (shown after a right answer)', 'text'], ['Active', 'onoff']],
+  },
+  {
+    tab: 'Resource pages',
+    name: 'Guides & policies',
+    desc: 'Resource pages such as the Drawer Closing Guide and the Policy Booklet, one row per section.',
+    group: 0,
+    title: 4,
+    md: true,
+    cols: [['Page', 'key'], ['Who sees it', 'select:Everyone|Leads and managers'], ['Icon', 'text'], ['Summary', 'text'], ['Section', 'text'], ['Text', 'md'], ['Order', 'number'], ['Active', 'onoff']],
+  },
+  {
+    tab: 'Checklists',
+    name: 'Shift checklists',
+    desc: 'Opening, Mid, Closing and Side work tasks. Days: blank = every day, or e.g. Mon, Thu.',
+    group: 0,
+    title: 1,
+    cols: [['List', 'key'], ['Task', 'text'], ['Order', 'number'], ['Active', 'onoff'], ['Notes', 'long'], ['Days (blank = every day)', 'text'], ['Section', 'text']],
+  },
+  {
+    tab: 'Training items',
+    name: 'Skill checklist',
+    desc: 'What trainers check off for each new hire.',
+    group: 0,
+    title: 1,
+    cols: [['Section', 'key'], ['Skill', 'text'], ['Standard', 'long'], ['Order', 'number']],
+  },
+  {
+    tab: 'Links',
+    name: 'Documents',
+    desc: 'Links to Google Docs, Drive files and websites, shown under Resources.',
+    group: 5,
+    title: 0,
+    cols: [['Name', 'key'], ['Link', 'text'], ['Who sees it', 'select:Everyone|Leads and managers|Managers'], ['Order', 'number'], ['Opens in (blank = the app, or Drive)', 'text'], ['Group (shop iPad tab)', 'text']],
+  },
+  {
+    tab: 'Tests',
+    name: 'Tests',
+    desc: 'Certification tests from the test portal.',
+    group: -1,
+    title: 0,
+    cols: [['Test', 'key'], ['Link', 'text'], ['Results tab', 'text'], ['Must have passed first', 'text'], ['Who sees it', 'select:Everyone|Leads and managers|Managers'], ['Order', 'number'], ['Also allowed', 'text'], ['Not allowed', 'text']],
+  },
+];
+
+const US_STATES_ = ['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
+
+/* ---------------- entry point: post({ fn: 'setup', token, call, args }) ---------------- */
+function setupApi_(token, call, a) {
+  const ss = SpreadsheetApp.getActive(),
+    me = who_(ss, token);
+  a = a || {};
+  const master = isMaster_(me);
+  if (me.role !== 'Manager' && !master) throw new Error('Only managers can set up the shop');
+  switch (String(call)) {
+    case 'load':
+      return setupLoad_(ss, me, master);
+    case 'saveSettings':
+      return setupSaveSettings_(ss, me, master, a.values || {});
+    case 'rows':
+      return setupRows_(ss, String(a.tab || ''));
+    case 'saveRow':
+      return setupSaveRow_(ss, me, a);
+    case 'deleteRow':
+      return setupDeleteRow_(ss, me, a);
+    case 'folders':
+      return setupFolders_(ss, me);
+    case 'docs':
+      if (!setupIsNew_() && !(master && String(a.force) === '1'))
+        throw new Error("This shop's documents are its originals. Only a Master Admin can copy them, and only on purpose");
+      return Object.assign(setupDocs_(ss, me), setupLoad_(ss, me, master));
+  }
+  throw new Error('Unknown request');
+}
+
+function setupLoad_(ss, me, master) {
+  setupEnsureSettings_(ss);
+  const rows = vals_(ss.getSheetByName('Settings')),
+    find = (l) => rows.find((r) => String(r[0]).trim() === l) || [l, '', ''];
+  const groups = SETUP_GROUPS_.filter((g) => !g.master || master).map((g) => ({
+    name: g.name,
+    desc: g.desc,
+    fields: g.fields.map(([label, kind]) => {
+      const r = find(label),
+        secret = kind === 'secret';
+      let v = r[1] instanceof Date ? Utilities.formatDate(r[1], ss.getSpreadsheetTimeZone(), label === 'Manual version' ? 'yyyy-MM' : 'yyyy-MM-dd') : String(r[1] == null ? '' : r[1]);
+      if (secret) v = setting_(ss, label) ? '(set)' : '';
+      return { label, kind, value: v, help: String(r[2] || '') };
+    }),
+  }));
+  return {
+    ok: true,
+    master,
+    groups,
+    tabs: SETUP_TABS_.map((t) => ({ tab: t.tab, name: t.name, desc: t.desc, count: setupCount_(ss, t) })),
+    progress: setupProgress_(ss),
+    folder: setupFolderUrl_(ss),
+    newLoc: setupIsNew_(),
+    tokens: Object.keys(SETUP_TOKENS_),
+  };
+}
+function setupCount_(ss, t) {
+  const sh = ss.getSheetByName(t.tab);
+  if (!sh) return 0;
+  return vals_(sh).filter((r) => String(r[0]).trim() && (t.cols.findIndex((c) => c[1] === 'onoff') < 0 || trOn_(r[t.cols.findIndex((c) => c[1] === 'onoff')]))).length;
+}
+/** Settings rows this file needs, added at the bottom of the Settings tab the first time. */
+function setupEnsureSettings_(ss) {
+  const sh = ss.getSheetByName('Settings');
+  const have = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 1).getValues().flat().map((x) => String(x).trim());
+  const add = SETUP_SETTINGS_.filter((s) => have.indexOf(s[0]) < 0);
+  if (add.length) {
+    sh.getRange(sh.getLastRow() + 1, 1, add.length, 3).setValues(add);
+    sh.getRange(sh.getLastRow() - add.length + 1, 2, add.length, 1).setBackground('#fff8e1');
+    dirty_('Settings');
+  }
+}
+function setupFieldKind_(label, master) {
+  for (const g of SETUP_GROUPS_) {
+    if (g.master && !master) continue;
+    const f = g.fields.find((x) => x[0] === label);
+    if (f) return f[1];
+  }
+  return null;
+}
+function setupSaveSettings_(ss, me, master, values) {
+  setupEnsureSettings_(ss);
+  const sh = ss.getSheetByName('Settings'),
+    labels = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().flat().map((x) => String(x).trim()),
+    changed = [];
+  Object.keys(values).forEach((label) => {
+    const kind = setupFieldKind_(label, master);
+    if (!kind) throw new Error(label + ' can only be changed by a Master Admin');
+    let v = String(values[label] == null ? '' : values[label]).trim();
+    if (kind === 'secret') {
+      if (!v || v === '(set)') return; // left as it was
+      PropertiesService.getScriptProperties().setProperty(label, v.slice(0, 500));
+      const i = labels.indexOf(label);
+      if (i >= 0) sh.getRange(i + 1, 2).setValue(SECRET_NOTE_);
+      changed.push(label);
+      return;
+    }
+    if (kind === 'money' || kind === 'number') {
+      const n = v.replace(/[$,%\s]/g, '');
+      if (n !== '' && isNaN(Number(n))) throw new Error(label + ' needs a number');
+      v = n;
+    }
+    if (kind === 'onoff' && v && !/^(on|off)$/i.test(v)) throw new Error(label + ' is On or Off');
+    if (kind === 'date' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error(label + ' needs a date');
+    if (kind === 'time' && v && !/^\d{1,2}:\d{2}$/.test(v)) throw new Error(label + ' needs a time like 19:00');
+    v = clean_(v, kind === 'list' || kind === 'text' ? 2000 : 500);
+    let i = labels.indexOf(label);
+    if (i < 0) {
+      sh.appendRow([label, '', '']);
+      labels.push(label);
+      i = labels.length - 1;
+    }
+    const cell = sh.getRange(i + 1, 2);
+    const old = cell.getValue() instanceof Date ? null : String(cell.getValue());
+    if (old === v) return;
+    cell.setNumberFormat('@').setValue(v);
+    changed.push(label);
+  });
+  if (changed.length) {
+    dirty_('Settings');
+    MEMO_ = {};
+    setupAudit_(ss, me, 'Shop setup: changed ' + changed.join(', '));
+  }
+  return Object.assign(setupLoad_(ss, me, master), { changed });
+}
+
+/* ---------------- content tabs ---------------- */
+function setupTab_(name) {
+  const t = SETUP_TABS_.find((x) => x.tab === name);
+  if (!t) throw new Error("That part can't be edited here");
+  return t;
+}
+const setupStr_ = (x) => (x instanceof Date ? x.toISOString() : x === true ? 'TRUE' : x === false ? 'FALSE' : String(x == null ? '' : x));
+function setupRows_(ss, name) {
+  const t = setupTab_(name);
+  if (!ss.getSheetByName(t.tab)) buildTab_(ss, t.tab);
+  const sh = ss.getSheetByName(t.tab),
+    n = t.cols.length,
+    last = sh.getLastRow(),
+    v = last > 1 ? sh.getRange(2, 1, last - 1, n).getValues() : [];
+  const rows = [];
+  v.forEach((r, i) => {
+    if (!r.some((x) => String(x).trim() && x !== false)) return; // blank or only "FALSE"
+    rows.push({ r: i + 2, v: r.map(setupStr_) });
+  });
+  return { ok: true, tab: t.tab, name: t.name, desc: t.desc, cols: t.cols, group: t.group, title: t.title, md: !!t.md, rows, tokens: Object.keys(SETUP_TOKENS_) };
+}
+function setupCell_(kind, x) {
+  if (kind === 'onoff') return x === true || /^(true|on|yes|1)$/i.test(String(x));
+  if (kind === 'number') return String(x).trim() === '' ? '' : Number(x) || 0;
+  return clean_(x, kind === 'md' || kind === 'long' ? 40000 : 2000);
+}
+function setupSaveRow_(ss, me, a) {
+  const t = setupTab_(String(a.tab || '')),
+    sh = ss.getSheetByName(t.tab) || (buildTab_(ss, t.tab), ss.getSheetByName(t.tab)),
+    n = t.cols.length,
+    vals = (a.v || []).slice(0, n);
+  if (!String(vals[0] || '').trim()) throw new Error(t.cols[0][0] + ' is needed');
+  const out = t.cols.map((c, i) => setupCell_(c[1], vals[i] == null ? '' : vals[i]));
+  let row = Number(a.r) || 0;
+  if (row >= 2) {
+    const cur = sh.getRange(row, 1, 1, n).getValues()[0].map(setupStr_);
+    if (a.was && cur.join('\u0001') !== (a.was || []).map(String).join('\u0001'))
+      throw new Error('Someone changed this row while you were editing. Reload and try again.');
+  } else {
+    // the first empty row (the tabs keep spare rows marked FALSE), else a new row at the bottom
+    const last = sh.getLastRow(),
+      v = last > 1 ? sh.getRange(2, 1, last - 1, n).getValues() : [];
+    const i = v.findIndex((r) => !r.some((x) => String(x).trim() && x !== false));
+    row = i >= 0 ? i + 2 : last + 1;
+    if (t.cols.some((c) => c[0] === 'Order') && out[t.cols.findIndex((c) => c[0] === 'Order')] === '') {
+      const oi = t.cols.findIndex((c) => c[0] === 'Order');
+      out[oi] = v.reduce((m, r) => Math.max(m, Number(r[oi]) || 0), 0) + 1;
+    }
+  }
+  sh.getRange(row, 1, 1, n).setValues([out]);
+  sh.getRange(row, 1, 1, n).setWrap(true).setVerticalAlignment('top');
+  dirty_(t.tab);
+  MEMO_ = {};
+  let note = '';
+  if (t.tab === 'Manual' && String(a.resign) === '1') note = setupBumpManual_(ss);
+  setupAudit_(ss, me, 'Shop setup: ' + t.name + ' · ' + String(out[t.title] || out[0]).slice(0, 80));
+  return Object.assign(setupRows_(ss, t.tab), { saved: row, note });
+}
+function setupDeleteRow_(ss, me, a) {
+  const t = setupTab_(String(a.tab || '')),
+    sh = ss.getSheetByName(t.tab),
+    n = t.cols.length,
+    row = Number(a.r) || 0;
+  if (!sh || row < 2 || row > sh.getLastRow()) throw new Error('That row is gone');
+  const cur = sh.getRange(row, 1, 1, n).getValues()[0].map(setupStr_);
+  if (cur.join('\u0001') !== (a.was || []).map(String).join('\u0001'))
+    throw new Error('Someone changed this row while you were editing. Reload and try again.');
+  sh.deleteRow(row);
+  dirty_(t.tab);
+  MEMO_ = {};
+  setupAudit_(ss, me, 'Shop setup: deleted from ' + t.name + ' · ' + String(cur[t.title] || cur[0]).slice(0, 80));
+  return setupRows_(ss, t.tab);
+}
+/** Everyone signs the Manual again: Manual version becomes today's date. */
+function setupBumpManual_(ss) {
+  const v = Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
+    sh = ss.getSheetByName('Settings'),
+    labels = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().flat().map((x) => String(x).trim()),
+    i = labels.indexOf('Manual version');
+  if (i < 0) sh.appendRow(['Manual version', "'" + v, '']);
+  else sh.getRange(i + 1, 2).setNumberFormat('@').setValue(v);
+  dirty_('Settings');
+  return 'Everyone will be asked to sign the Manual again (version ' + v + ').';
+}
+function setupAudit_(ss, me, what) {
+  try {
+    (ss.getSheetByName('Audit') || (buildTab_(ss, 'Audit'), ss.getSheetByName('Audit'))).appendRow([new Date(), me.name, what]);
+  } catch (e) {}
+}
+
+/* ---------------- Drive: one folder per shop, next to this sheet ---------------- */
+const SETUP_SUBFOLDERS_ = [
+  ['HR folder', 'HR records'],
+  ['Training records folder', 'Training records'],
+  ['Payroll folder', 'Payroll'],
+  ['', 'Documents'],
+];
+function setupFolderUrl_(ss) {
+  const id = driveId_2(setting_(ss, 'Drive folder'));
+  if (!id) return '';
+  try {
+    const f = DriveApp.getFolderById(id);
+    return f.isTrashed() ? '' : f.getUrl();
+  } catch (e) {
+    return '';
+  }
+}
+/** This shop's Drive folder, made next to this sheet the first time (named after Settings › Shop name). */
+function shopRoot_(ss, make) {
+  const id = driveId_2(setting_(ss, 'Drive folder'));
+  if (id) {
+    try {
+      const f = DriveApp.getFolderById(id);
+      if (!f.isTrashed()) return f;
+    } catch (e) {}
+  }
+  if (!make) return null;
+  const name = (setting_(ss, 'Shop name') || ss.getName()) + ' – Team app files';
+  const parents = DriveApp.getFileById(ss.getId()).getParents(),
+    parent = parents.hasNext() ? parents.next() : DriveApp.getRootFolder(),
+    same = parent.getFoldersByName(name),
+    f = same.hasNext() ? same.next() : parent.createFolder(name);
+  f.setDescription('Files the Peregrine Team app makes for ' + (setting_(ss, 'Shop name') || 'this shop') + '. Linked from Settings › Drive folder.');
+  setupWriteSetting_(ss, 'Drive folder', f.getUrl());
+  return f;
+}
+/**
+ * The folder for one kind of record: the folder in its own setting if a manager picked one, else a subfolder of the
+ * shop's Drive folder (made, and written into that setting, the first time). Returns a folder id.
+ */
+function shopFolder_(ss, label, sub) {
+  const own = driveId_2(setting_(ss, label));
+  if (own) return own;
+  const root = shopRoot_(ss, true),
+    it = root.getFoldersByName(sub),
+    f = it.hasNext() ? it.next() : root.createFolder(sub);
+  if (label) setupWriteSetting_(ss, label, f.getUrl());
+  return f.getId();
+}
+function setupWriteSetting_(ss, label, value) {
+  setupEnsureSettings_(ss);
+  const sh = ss.getSheetByName('Settings'),
+    labels = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().flat().map((x) => String(x).trim()),
+    i = labels.indexOf(label);
+  if (i < 0) sh.appendRow([label, value, '']);
+  else sh.getRange(i + 1, 2).setValue(value);
+  dirty_('Settings');
+  MEMO_ = {};
+}
+function setupFolders_(ss, me) {
+  const root = shopRoot_(ss, true);
+  const made = SETUP_SUBFOLDERS_.map(([label, sub]) => {
+    const had = label && driveId_2(setting_(ss, label));
+    if (had) return sub + ': kept the folder already in Settings';
+    shopFolder_(ss, label, sub);
+    return sub + ': ready';
+  });
+  setupAudit_(ss, me, 'Shop setup: Drive folders');
+  return Object.assign(setupLoad_(ss, me, isMaster_(me)), { made, folder: root.getUrl() });
+}
+
+/* ---------------- setup progress: what's still missing ---------------- */
+function setupProgress_(ss) {
+  const s = (l) => String(setting_(ss, l) || '').trim(),
+    tz = ss.getSpreadsheetTimeZone(),
+    out = [],
+    add = (ok, label, hint, go) => out.push({ ok: !!ok, label, hint: ok ? '' : hint, go: go || '' });
+  const prof = ['Address', 'Phone', 'Hours', 'State'].filter((l) => !s(l));
+  add(!prof.length, 'Shop profile', 'Missing: ' + prof.join(', '), 'Shop profile');
+  add(s('Minimum wage ($/hr)'), 'Minimum wage', 'Add the minimum wage for this location', 'Wages & pay');
+  if (feat_('foodhandler')) add(s('Food handler requirement'), 'Food handler rule', 'Say what certificate is needed, or turn the Food handler tracker off (Master admin)', 'Food handler & training');
+  const users = vals_(ss.getSheetByName('Users')).filter((r) => String(r[0]).trim() && truthy_(r[3]) && !isShop_(r));
+  add(users.filter((r) => role_(r[1]) !== 'Manager').length >= 2, 'Team', 'Add your staff and leads (More › Team)', 'team');
+  if (feat_('schedule')) {
+    const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+      soon = Utilities.formatDate(new Date(Date.now() + 14 * 864e5), tz, 'yyyy-MM-dd');
+    const n = vals_(ss.getSheetByName('Shifts')).filter((r) => {
+      const d = ymd_(r[0], tz);
+      return d && d >= today && d <= soon;
+    }).length;
+    add(n, 'Schedule', 'No shifts in the next two weeks', 'schedule');
+  }
+  add(driveId_2(s('Drive folder')), 'Drive folder', 'Make the shop folder so forms, records and payroll file in one place', 'folders');
+  if (feat_('chat')) add(s('Chat service address') && setting_(ss, 'Chat service secret'), 'Live messages', 'Messages are running from the sheet (slower). A Master Admin adds the chat service address and secret', 'Server & services');
+  if (feat_('recipes')) {
+    const n = vals_(ss.getSheetByName('Recipes')).filter((r) => String(r[0]).trim() && trOn_(r[10])).length;
+    add(n >= 5, 'Recipes', n + ' recipe' + (n === 1 ? '' : 's') + ' so far – add the rest in Recipes', 'recipes');
+  }
+  if (feat_('resources') && setupIsNew_()) {
+    const other = setupForeignLinks_(ss).length;
+    add(!other, 'Documents', other + ' document link' + (other === 1 ? '' : 's') + " still open another location's files – make this shop's own copies", 'docs');
+  }
+  if (feat_('inventory')) add(s('Inventory sheet'), 'Inventory sheet', 'Link the inventory and reorder sheet', 'Drive, sheets & docs');
+  if (feat_('payroll')) add(s('Payroll template'), 'Payroll template', 'Link the payroll workbook to copy each pay period', 'Drive, sheets & docs');
+  // the Manual and guides: tokens with nothing behind them, and other states named in the text
+  const text = setupContentText_(ss),
+    blank = Object.keys(SETUP_TOKENS_).filter((k) => new RegExp('\\{\\{\\s*' + k.replace(/ /g, '\\s+') + '\\s*\\}\\}', 'i').test(text) && !s(SETUP_TOKENS_[k]));
+  add(!blank.length, 'Manual blanks', 'Used in the Manual but not filled in: ' + blank.map((k) => SETUP_TOKENS_[k]).join(', '), 'Shop profile');
+  const here = s('State').toLowerCase(),
+    others = US_STATES_.filter((st) => st.toLowerCase() !== here && new RegExp('(^|[^A-Za-z])' + (st === 'Virginia' ? '(?<!West )' : '') + st + '(?![A-Za-z])').test(text));
+  add(!others.length, 'Other states in the Manual', 'Mentions ' + others.join(', ') + " – change it to {{state}} or this shop's rule", 'content');
+  return out;
+}
+function setupContentText_(ss) {
+  return ['Manual', 'Manual checks', 'Resource pages', 'Training items']
+    .map((n) => {
+      const sh = ss.getSheetByName(n);
+      return sh ? vals_(sh).map((r) => r.join(' ')).join('\n') : '';
+    })
+    .join('\n');
+}
+
+/* ---------------- this shop's own documents ---------------- */
+/** A location made from a copy of another location's sheet (Team › Set up marks it). The first location's documents are its originals and are never copied. */
+const setupIsNew_ = () => PropertiesService.getScriptProperties().getProperty('NEW_LOCATION') === '1';
+/** Links to files this shop shares on purpose (the test portal's results sheet), never copied. */
+function setupSharedIds_(ss) {
+  return ['Test results sheet', 'Test portal'].map((l) => driveId_2(setting_(ss, l))).filter(Boolean);
+}
+function setupOwnIds_() {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty('OWN_DOCS') || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+/** Links rows that point at a Drive file this shop hasn't made its own copy of yet. */
+function setupForeignLinks_(ss) {
+  const own = setupOwnIds_(),
+    shared = setupSharedIds_(ss),
+    sh = ss.getSheetByName('Links');
+  if (!sh) return [];
+  return vals_(sh)
+    .map((r, i) => ({ row: i + 2, name: String(r[0]).trim(), id: /google\.com/.test(String(r[1])) ? driveId_2(r[1]) : '' }))
+    .filter((x) => x.name && x.id && own.indexOf(x.id) < 0 && shared.indexOf(x.id) < 0);
+}
+/** True when a file already sits somewhere inside this shop's Drive folder. */
+function setupInsideShop_(file, rootId) {
+  let it = file.getParents(),
+    depth = 0;
+  while (it.hasNext() && depth < 4) {
+    const f = it.next();
+    if (f.getId() === rootId) return true;
+    it = f.getParents();
+    depth++;
+  }
+  return false;
+}
+/**
+ * Gives this shop its own copy of every document on the Links tab (into Drive folder › Documents, named
+ * "<name> – <Shop name>") and points the link at the copy. Files already inside this shop's folder are kept.
+ * Originals are only read, never changed. Runs from Shop setup, and by itself when a sheet copy is set up as a
+ * new location (Team › Set up).
+ */
+function setupDocs_(ss, me) {
+  const root = shopRoot_(ss, true),
+    docsId = shopFolder_(ss, '', 'Documents'),
+    docs = DriveApp.getFolderById(docsId),
+    shop = setting_(ss, 'Shop name') || ss.getName(),
+    sh = ss.getSheetByName('Links'),
+    own = setupOwnIds_(),
+    done = [],
+    kept = [],
+    failed = [];
+  SETUP_SUBFOLDERS_.forEach(([label, sub]) => label && shopFolder_(ss, label, sub));
+  setupForeignLinks_(ss).forEach((x) => {
+    try {
+      const f = DriveApp.getFileById(x.id);
+      if (setupInsideShop_(f, root.getId())) {
+        own.push(x.id);
+        kept.push(x.name);
+        return;
+      }
+      const base = f.getName().replace(/\.pdf$/i, '').replace(/\s+–\s+[^–]+$/, ''),
+        ext = /\.pdf$/i.test(f.getName()) ? '.pdf' : '',
+        copy = f.makeCopy(base + ' – ' + shop + ext, docs);
+      sh.getRange(x.row, 2).setValue(copy.getUrl());
+      own.push(copy.getId());
+      done.push(x.name);
+    } catch (e) {
+      failed.push(x.name + ' (' + String((e && e.message) || e).slice(0, 80) + ')');
+    }
+  });
+  PropertiesService.getScriptProperties().setProperty('OWN_DOCS', JSON.stringify([...new Set(own)].slice(-300)));
+  // the Drink Build Menu doc: a new one for this shop, filled from its own Recipes tab once there are recipes
+  let menu = '';
+  if (!driveId_2(setting_(ss, 'Drink Build Menu doc'))) {
+    const n = vals_(ss.getSheetByName('Recipes')).filter((r) => String(r[0]).trim() && /drink/i.test(String(r[1])) && trOn_(r[10])).length;
+    if (n >= 5) {
+      const d = DocumentApp.create('Drink Build Menu – ' + shop);
+      DriveApp.getFileById(d.getId()).moveTo(docs);
+      setupWriteSetting_(ss, 'Drink Build Menu doc', d.getUrl());
+      try {
+        trMenuDoc_(ss);
+      } catch (e) {}
+      menu = 'Drink Build Menu made from your ' + n + ' drink recipes.';
+    } else menu = 'Drink Build Menu: add at least 5 drink recipes first, then run this again.';
+  }
+  dirty_('Links');
+  MEMO_ = {};
+  if (me) setupAudit_(ss, me, 'Shop setup: own documents – copied ' + done.length + (failed.length ? ', failed ' + failed.length : ''));
+  return { ok: true, copied: done, kept, failed, menu, folder: root.getUrl() };
+}
+/** Team › Set up on a copied sheet: name the new location, then make its Drive folder and its own documents. */
+function setupNewLocation_(ss) {
+  const ui = SpreadsheetApp.getUi(),
+    cur = setting_(ss, 'Shop name');
+  const r = ui.prompt('New location', 'This sheet is a copy. What is the new shop called? (now: ' + cur + ')', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const name = r.getResponseText().trim();
+  if (name) setupWriteSetting_(ss, 'Shop name', name);
+  // folder settings copied from the other location must not be reused: clear them, then make this shop's own
+  ['Drive folder', 'HR folder', 'Training records folder', 'Payroll folder', 'Drink Build Menu doc'].forEach((l) => setupWriteSetting_(ss, l, ''));
+  PropertiesService.getScriptProperties().deleteProperty('OWN_DOCS');
+  PropertiesService.getScriptProperties().setProperty('NEW_LOCATION', '1');
+  PropertiesService.getScriptProperties().deleteProperty('PHOTO_FOLDER');
+  const out = setupDocs_(ss, null);
+  ui.alert(
+    'New location ready in Drive',
+    'Made "' + (setting_(ss, 'Shop name') || name) + ' – Team app files" next to this sheet with its own copies of ' + out.copied.length + ' documents.' + (out.failed.length ? '\n\nCould not copy: ' + out.failed.join(', ') : '') + '\n\nNext: open the app as a manager › More › Shop setup.',
+    ui.ButtonSet.OK
+  );
+}
