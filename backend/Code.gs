@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.13';
+const VERSION = '5.14';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -122,6 +122,7 @@ const TABS = {
   'Training log': ['Trainee ID', 'Skill', 'Checked off by', 'Checked off at', 'Note'],
   Audit: ['When', 'Who', 'What'],
   'Reminder log': ['Key', 'Name', 'Kind', 'Sent'],
+  'Held notifications': ['User ID', 'Kind', 'Title', 'Held at'], // Do Not Disturb: sent as one summary when it ends
   Push: ['User ID', 'Name', 'Endpoint', 'Keys (do not edit)', 'Device', 'Added', 'Last sent'],
   Prep: [
     'ID',
@@ -3132,7 +3133,16 @@ function act_(ss, me, p, touched) {
       ['schedule', 'prep', 'remind', 'news', 'active'].forEach((k) => {
         if (p[k] === '1' || p[k] === '0') P[k] = p[k] === '1';
       });
+      if (p.dnd !== undefined) {
+        // Do Not Disturb: "21:00-07:00", or blank for off
+        const d = String(p.dnd || '');
+        if (d && !/^\d\d:\d\d-\d\d:\d\d$/.test(d)) throw new Error('Pick a start and end time');
+        if (d && d.slice(0, 5) === d.slice(6)) throw new Error('The start and end need to be different times');
+        P.dndFrom = d ? d.slice(0, 5) : '';
+        P.dndTo = d ? d.slice(6) : '';
+      }
       sh.getRange(i + 2, 14).setValue(prefsCell_(P));
+      if (p.dnd !== undefined && !P.dndFrom) releaseHeld_(ss, me.id); // switched off: send what was held now
       return;
     }
     case 'pinChat': {
@@ -4688,6 +4698,11 @@ function sendShiftReminders() {
   } catch (e) {
     console.warn('recipe changes: ' + e);
   }
+  try {
+    releaseHeld_(ss);
+  } catch (e) {
+    console.warn('do not disturb: ' + e);
+  }
   if (/^off$/i.test(setting_(ss, 'Shift reminder emails'))) return;
   const tz = ss.getSpreadsheetTimeZone(),
     now = new Date(),
@@ -4826,6 +4841,8 @@ function pushPrefs_(r) {
     before: 0,
     morning: '',
     pins: [],
+    dndFrom: '',
+    dndTo: '',
   };
   String((r && r[13]) || '')
     .split(';')
@@ -4834,7 +4851,10 @@ function pushPrefs_(r) {
       if (k === 'msg' && /^(all|direct|off)$/.test(v)) P.msg = v;
       else if ((k === 'night' || k === 'morning') && /^\d\d:\d\d$/.test(v))
         P[k] = v; // this person's own reminder times
-      else if (k === 'before' && Number(v) > 0)
+      else if (k === 'dnd' && /^\d\d:\d\d-\d\d:\d\d$/.test(v)) {
+        P.dndFrom = v.slice(0, 5); // Do Not Disturb: quiet from → to (can cross midnight)
+        P.dndTo = v.slice(6);
+      } else if (k === 'before' && Number(v) > 0)
         P.before = Math.min(720, Number(v)); // minutes before a shift
       else if (k === 'pins' && v)
         P.pins = String(v)
@@ -4855,6 +4875,7 @@ function prefsCell_(P) {
     (P.night ? ';night=' + P.night : '') +
     (P.morning ? ';morning=' + P.morning : '') +
     (P.before ? ';before=' + P.before : '') +
+    (P.dndFrom && P.dndTo ? ';dnd=' + P.dndFrom + '-' + P.dndTo : '') +
     (P.pins && P.pins.length ? ';pins=' + P.pins.join(',') : '')
   );
 }
@@ -4880,7 +4901,11 @@ function push_(ss, items) {
   const subs = vals_(sh),
     users = vals_(ss.getSheetByName('Users')),
     out = [],
-    rows = [];
+    rows = [],
+    held = [],
+    tz = ss.getSpreadsheetTimeZone(),
+    at = new Date();
+  let shifts = null; // read only if someone is in their quiet hours
   items.forEach((it) => {
     const u = users.find((r) => String(r[6]) === it.uid);
     if (!u || !truthy_(u[3])) return;
@@ -4891,6 +4916,13 @@ function push_(ss, items) {
         : it.kind !== 'test' && P[it.kind] === false
     )
       return;
+    if (it.kind !== 'test' && it.kind !== 'held' && P.dndFrom && inQuiet_(P, tz, at)) {
+      if (shifts === null) shifts = dndShifts_(ss, tz);
+      if (!nearShift_(String(u[0]).trim(), shifts, tz, at)) {
+        held.push([it.uid, it.kind, String(it.title || '').slice(0, 120), at]);
+        return;
+      }
+    }
     subs.forEach((s, i) => {
       if (String(s[0]) !== it.uid) return;
       let keys;
@@ -4912,7 +4944,11 @@ function push_(ss, items) {
       rows.push(i);
     });
   });
-  if (!out.length) return { sent: 0, failed: 0, none: true };
+  if (held.length) {
+    const hs = ss.getSheetByName('Held notifications') || (buildTab_(ss, 'Held notifications'), ss.getSheetByName('Held notifications'));
+    held.forEach((r) => hs.appendRow(r));
+  }
+  if (!out.length) return { sent: 0, failed: 0, none: true, held: held.length };
   const res = UrlFetchApp.fetch(addr, {
     method: 'post',
     contentType: 'application/json',
@@ -4937,6 +4973,94 @@ function push_(ss, items) {
   dead.sort((a, b) => b - a).forEach((row) => sh.deleteRow(row + 2)); // phones that turned notifications off or reinstalled
   if (dead.length || sent) dirty_('Push');
   return { sent, failed: r.length - sent - dead.length, expired: dead.length };
+}
+/* ---------- Do Not Disturb ----------
+   Each person picks quiet hours. Notifications that land then are held in the "Held notifications" tab and sent as one
+   summary when quiet hours end. Locked for everyone (no setting turns it off): Do Not Disturb never applies from 1 hour
+   before a published shift until that shift ends, so nobody misses a message about the shift they're about to work. */
+function inQuiet_(P, tz, now) {
+  if (!P.dndFrom || !P.dndTo || P.dndFrom === P.dndTo) return false;
+  const hm = Utilities.formatDate(now, tz, 'HH:mm');
+  return P.dndFrom < P.dndTo ? hm >= P.dndFrom && hm < P.dndTo : hm >= P.dndFrom || hm < P.dndTo;
+}
+/** Published shifts from yesterday to tomorrow (yesterday for overnight shifts still running). */
+function dndShifts_(ss, tz) {
+  const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+    days = [addDays_(today, -1), today, addDays_(today, 1)];
+  return vals_(ss.getSheetByName('Shifts'))
+    .map((r) => pubObj_(r, tz))
+    .filter((x) => x && x.name && days.indexOf(x.date) >= 0);
+}
+/** From 1 hour before one of this person's shifts until it ends. */
+function nearShift_(name, shifts, tz, now) {
+  const t = now.getTime();
+  return shifts.some((x) => {
+    if (x.name !== name || !x.start || !x.end) return false;
+    const s = atLocal_(x.date, x.start, tz).getTime();
+    let e = atLocal_(x.date, x.end, tz).getTime();
+    if (e <= s) e += 864e5; // overnight
+    return t >= s - 3600e3 && t < e;
+  });
+}
+/** Is Do Not Disturb holding this person's notifications right now? */
+function dndOn_(ss, u, tz, now, shifts) {
+  const P = pushPrefs_(u);
+  if (!P.dndFrom || !inQuiet_(P, tz, now)) return false;
+  return !nearShift_(String(u[0]).trim(), shifts || dndShifts_(ss, tz), tz, now);
+}
+/** Every 15 minutes (and when someone turns it off): one summary for each person whose quiet hours are over. */
+function releaseHeld_(ss, onlyId) {
+  const sh = ss.getSheetByName('Held notifications');
+  if (!sh || sh.getLastRow() < 2) return;
+  const rows = vals_(sh),
+    users = vals_(ss.getSheetByName('Users')),
+    tz = ss.getSpreadsheetTimeZone(),
+    now = new Date(),
+    shifts = dndShifts_(ss, tz),
+    by = {};
+  rows.forEach((r, i) => {
+    const id = String(r[0]);
+    if (onlyId && id !== onlyId) return;
+    (by[id] = by[id] || []).push(i);
+  });
+  const done = [],
+    items = [],
+    WORD = {
+      msg: ['message', 'messages'],
+      news: ['announcement', 'announcements'],
+      schedule: ['schedule update', 'schedule updates'],
+      remind: ['shift reminder', 'shift reminders'],
+      prep: ['prep request', 'prep requests'],
+    };
+  Object.keys(by).forEach((id) => {
+    const u = users.find((r) => String(r[6]) === id);
+    if (u && truthy_(u[3]) && dndOn_(ss, u, tz, now, shifts)) return; // still quiet
+    by[id].forEach((i) => done.push(i));
+    if (!u || !truthy_(u[3])) return; // switched off since: just drop them
+    const n = {};
+    by[id].forEach((i) => {
+      const k = WORD[String(rows[i][1])] ? String(rows[i][1]) : 'other';
+      n[k] = (n[k] || 0) + 1;
+    });
+    const parts = Object.keys(n).map((k) =>
+      k === 'other' ? n[k] + (n[k] === 1 ? ' other notification' : ' other notifications') : n[k] + ' ' + WORD[k][n[k] === 1 ? 0 : 1]
+    );
+    items.push({
+      uid: id,
+      kind: 'held',
+      title: 'While Do Not Disturb was on',
+      body: parts.join(' · '),
+      url: '',
+      tag: 'dnd-summary',
+    });
+  });
+  done.sort((a, b) => b - a).forEach((i) => sh.deleteRow(i + 2)); // bottom up; new rows only ever land below
+  if (items.length)
+    try {
+      push_(ss, items);
+    } catch (e) {
+      console.warn('dnd summary: ' + e);
+    }
 }
 /** A chat message → everyone else who can see that conversation. */
 function pushChat_(ss, me, users, channel, text, photo) {

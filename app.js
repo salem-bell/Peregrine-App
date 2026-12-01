@@ -2636,7 +2636,7 @@ function viewConversation() {
         acks = m.acks || [];
       const meta =
         chat.meta === m.id && !chat.sel
-          ? `<div class="meta ${mine ? 'me' : ''}">${timeOf(m.at)}${v3() && real ? ` · <button class="lnk" data-reply="${esc(m.id)}">Reply</button>` : ''}${m.text ? ` · <button class="lnk" data-copymsg="${esc(m.id)}">Copy</button>` : ''}${v3() && real && !mine ? ` · <button class="lnk" data-mack="${esc(m.id)}">${m.ackMine ? 'Remove 👍' : '👍'}</button>` : ''}${mgr() && real ? ` · <button class="lnk" data-delmsg="${esc(m.id)}">Delete</button> · <button class="lnk" data-selmsg="${esc(m.id)}">Select</button>` : ''}</div>`
+          ? `<div class="meta ${mine ? 'me' : ''}">${timeOf(m.at)}${v3() && real ? ` · <button class="lnk" data-reply="${esc(m.id)}">Reply</button>` : ''}${m.text ? ` · <button class="lnk" data-copymsg="${esc(m.id)}">Copy</button>` : ''}${chat.canEdit && mine && real && liveFeat('edit') && (m.text || m.photo) ? ` · <button class="lnk" data-editmsg="${esc(m.id)}">Edit</button>` : ''}${v3() && real && !mine ? ` · <button class="lnk" data-mack="${esc(m.id)}">${m.ackMine ? 'Remove 👍' : '👍'}</button>` : ''}${mgr() && real ? ` · <button class="lnk" data-delmsg="${esc(m.id)}">Delete</button> · <button class="lnk" data-selmsg="${esc(m.id)}">Select</button>` : ''}</div>`
           : '';
       const quote = m.reply
         ? `<button type="button" class="quote" data-jump="${esc(m.reply.id)}"><b>${esc(m.reply.from ? (m.reply.from === data.me.name ? 'You' : first(m.reply.from)) : '')}</b><span>${m.reply.photo && !m.reply.text ? '📷 Photo' : esc(m.reply.text)}</span></button>`
@@ -2671,7 +2671,7 @@ function viewConversation() {
         (sep ? `<div class="daysep"><b>${dayName(ymdOf(new Date(m.at)))}</b> ${timeOf(m.at)}</div>` : '') +
         (multi && !mine && firstR ? `<div class="from">${esc(first(m.from))}</div>` : '') +
         `<div class="mrow ${mine ? 'me' : ''} ${lastR ? 'last' : ''} ${chat.sel && chat.sel.indexOf(m.id) >= 0 ? 'sel' : ''}" ${chat.sel && real ? `data-selrow="${esc(m.id)}"` : ''}>${chat.sel ? `<span class="mchk" aria-hidden="true">${chat.sel.indexOf(m.id) >= 0 ? '✓' : ''}</span>` : ''}` +
-        `<div class="bub ${mine ? 'me' : ''} ${firstR || m.reply ? 'first' : ''} ${lastR || acks.length ? 'last' : ''} ${m.photo && !m.reply ? 'photo' : ''} ${!real ? 'tmp' : ''} ${chat.flash === m.id ? 'flash' : ''}" data-bub="${esc(m.id)}" data-mine="${mine ? 1 : 0}">${quote}${pic}${m.text ? `<div class="msg">${fmtMsg(m.text)}</div>` : ''}</div><span class="swipeic" aria-hidden="true">${SVG_REPLY}</span></div>` +
+        `<div class="bub ${mine ? 'me' : ''} ${firstR || m.reply ? 'first' : ''} ${lastR || acks.length ? 'last' : ''} ${m.photo && !m.reply ? 'photo' : ''} ${!real ? 'tmp' : ''} ${chat.flash === m.id ? 'flash' : ''}" data-bub="${esc(m.id)}" data-mine="${mine ? 1 : 0}">${quote}${pic}${m.text ? `<div class="msg">${fmtMsg(m.text)}${m.edited ? '<span class="edt">edited</span>' : ''}</div>` : ''}</div><span class="swipeic" aria-hidden="true">${SVG_REPLY}</span></div>` +
         ackPill +
         meta +
         seen
@@ -2682,15 +2682,111 @@ function viewConversation() {
       <div class="who">${avatar(c, 32)}<div class="wtxt"><b>${esc(convName())}</b>${convSub(c) ? `<span>${esc(convSub(c))}</span>` : ''}</div></div>
       ${chat.open ? `<button class="iconbtn pinbtn ${myPins().indexOf(chat.open) >= 0 ? 'on' : ''}" data-pinchat="${esc(chat.open)}" aria-pressed="${myPins().indexOf(chat.open) >= 0}" aria-label="${myPins().indexOf(chat.open) >= 0 ? 'Unpin chat' : 'Pin chat to the top'}" title="${myPins().indexOf(chat.open) >= 0 ? 'Unpin' : 'Pin to the top'}">📌</button>` : ''}
       ${canEditChat() ? '<button class="lnk edit" data-editchat>Edit</button>' : '<span class="edit"></span>'}</div>
-    <div class="msgs" id="msgs">${body || `<div class="hello">${avatar(c, 64)}<b>${esc(convName())}</b><span>No messages yet. Say hello.</span></div>`}</div>
+    <div class="msgs" id="msgs">${body || (chat.schedList || []).length ? body : `<div class="hello">${avatar(c, 64)}<b>${esc(convName())}</b><span>No messages yet. Say hello.</span></div>`}${schedBlock()}</div>
     <div class="mentbox" id="ment" hidden></div>
     ${chat.reply ? `<div class="replybar"><span class="ri">${SVG_REPLY}</span><div><b>Replying to ${esc(chat.reply.from === data.me.name ? 'yourself' : first(chat.reply.from))}</b><span>${esc(chat.reply.text || '📷 Photo')}</span></div><button type="button" class="cx" data-unreply aria-label="Cancel reply">×</button></div>` : ''}
+    ${chat.editing ? `<div class="replybar editbar"><span class="ri">${SVG_PEN}</span><div><b>${chat.editing.sched ? 'Editing scheduled message' : 'Editing message'}</b><span>Change the text, then tap ✓ to save</span></div><button type="button" class="cx" data-uneditmsg aria-label="Stop editing">×</button></div>` : ''}
+    ${chat.when && !chat.editing ? `<div class="replybar whenbar"><span class="ri">${SVG_CLOCK}</span><div><b>Sends ${esc(whenLabel(chat.when))}</b><span><button type="button" class="lnk" data-sendlater>Change time</button></span></div><button type="button" class="cx" data-unwhen aria-label="Send now instead">×</button></div>` : ''}
     ${chat.file ? `<div class="pv pvf">${SVG_DOC}<span><b>${esc(chat.file.name)}</b><small>PDF · ${fileSize(chat.file.blob.size)}</small></span><button type="button" class="pvx" data-unphoto aria-label="Remove PDF">×</button></div>` : ''}
     ${chat.photo ? `<div class="pv"><img src="${chat.photo}" alt="Photo to send"><button type="button" class="pvx" data-unphoto aria-label="Remove photo">×</button></div>` : ''}
-    ${chat.sel ? `<div class="selbar"><button type="button" class="lnk" data-selcancel>Cancel</button><span class="sr">${chat.sel.length} selected</span><button type="button" class="btn warn" data-seldel ${chat.sel.length ? '' : 'disabled'}>${chat.sel.length ? 'Delete ' + chat.sel.length : 'Tap messages'}</button></div>` : `<form class="composer" data-form="send">${Number(data.version) >= 2.7 ? `<label class="picbtn" title="${LIVE ? 'Add a photo or PDF' : 'Add a photo'}" aria-label="${LIVE ? 'Add a photo or PDF' : 'Add a photo'}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2"/></svg><input type="file" accept="${LIVE ? 'image/*,application/pdf,.pdf' : 'image/*'}" data-photo hidden onchange="pickPhoto(this)"></label>` : ''}<textarea name="text" rows="1" maxlength="2000" placeholder="${chat.photo || chat.file ? 'Add a caption' : 'Message'}" aria-label="Message">${esc(chat.compose)}</textarea><button class="send" aria-label="Send" ${chat.sending ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button></form>`}</div>`;
+    ${chat.sel ? `<div class="selbar"><button type="button" class="lnk" data-selcancel>Cancel</button><span class="sr">${chat.sel.length} selected</span><button type="button" class="btn warn" data-seldel ${chat.sel.length ? '' : 'disabled'}>${chat.sel.length ? 'Delete ' + chat.sel.length : 'Tap messages'}</button></div>` : `<form class="composer" data-form="send">${Number(data.version) >= 2.7 ? `<label class="picbtn" title="${LIVE ? 'Add a photo or PDF' : 'Add a photo'}" aria-label="${LIVE ? 'Add a photo or PDF' : 'Add a photo'}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2"/></svg><input type="file" accept="${LIVE ? 'image/*,application/pdf,.pdf' : 'image/*'}" data-photo hidden onchange="pickPhoto(this)"></label>` : ''}${liveFeat('sched') && !chat.editing ? `<button type="button" class="picbtn clockbtn ${chat.when ? 'on' : ''}" data-sendlater title="Send later" aria-label="Send later">${SVG_CLOCK}</button>` : ''}<textarea name="text" rows="1" maxlength="2000" placeholder="${chat.editing ? 'Message' : chat.when ? 'Message to send later' : chat.photo || chat.file ? 'Add a caption' : 'Message'}" aria-label="Message">${esc(chat.compose)}</textarea><button class="send ${chat.when && !chat.editing ? 'later' : ''}" aria-label="${chat.editing ? 'Save' : chat.when ? 'Schedule' : 'Send'}" ${chat.sending ? 'disabled' : ''}>${chat.editing ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : chat.when ? SVG_CLOCK : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg>'}</button></form>`}</div>`;
 }
 function curChat() {
   return (data.channels || []).find((x) => x.id === chat.open);
+}
+const SVG_CLOCK =
+  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+const SVG_PEN =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+/** Live chat features the chat service says it has (an older service just doesn't offer them). */
+const liveFeat = (f) => !!LIVE && (chat.feat || []).indexOf(f) >= 0;
+/** "Today 3:30pm", "Tomorrow 7:00am", "Fri, Dec 4 7:00am" */
+function whenLabel(ms) {
+  const d = new Date(ms),
+    k = ymdOf(d),
+    day =
+      k === ymdOf(new Date())
+        ? 'Today'
+        : k === ymdOf(new Date(Date.now() + 864e5))
+          ? 'Tomorrow'
+          : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  return day + ' ' + timeOf(d.toISOString());
+}
+/** Your messages waiting to go out in this conversation (only you see them). */
+function schedBlock() {
+  const L = chat.schedList || [];
+  if (!L.length || !LIVE) return '';
+  return `<div class="schedwrap"><div class="daysep"><b>Scheduled</b> only you can see these</div>${L.map(
+    (x) =>
+      `<div class="mrow me last"><div class="bub me first last sched"><div class="msg">${fmtMsg(x.text)}</div></div></div><div class="meta me schedmeta">${SVG_CLOCK}<span>Sends ${esc(whenLabel(new Date(x.at).getTime()))}</span> · <button class="lnk" data-schedit="${esc(x.id)}">Edit</button> · <button class="lnk" data-schedtime="${esc(x.id)}">Time</button> · <button class="lnk" data-schednow="${esc(x.id)}">Send now</button> · <button class="lnk" data-schedcancel="${esc(x.id)}">Cancel</button></div>`
+  ).join('')}</div>`;
+}
+/** Puts text in the message box (editing), even if the box had the keyboard. */
+function setComposer(text) {
+  chat.compose = text;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  render();
+  const t = $('.composer textarea');
+  if (t) {
+    t.value = text;
+    t.focus();
+    try {
+      t.setSelectionRange(text.length, text.length);
+    } catch (_) {}
+  }
+}
+/** Pick when a message goes out: a few quick choices or any time in the next month. */
+function sendLaterSheet() {
+  const now = new Date(),
+    at = (days, h, m) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() + days);
+      d.setHours(h, m || 0, 0, 0);
+      return d.getTime();
+    },
+    inHour = Math.ceil((Date.now() + 3600e3) / 3e5) * 3e5,
+    picks = [
+      ['In 1 hour', inHour],
+      now.getHours() < 19 ? ['Tonight', at(0, 20)] : null,
+      ['Tomorrow morning', at(1, 7)],
+      ['Tomorrow afternoon', at(1, 14)],
+    ].filter(Boolean),
+    local = (ms) => {
+      const d = new Date(ms);
+      return ymdOf(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    },
+    cur = sheet.id ? (chat.schedList || []).find((x) => x.id === sheet.id) : null,
+    start = cur ? new Date(cur.at).getTime() : chat.when || at(1, 7);
+  return `<div class="sheet" role="dialog"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">${cur ? 'Change the time' : 'Send later'}</h1><button class="btn sm" data-closesheet>Close</button></div>
+    <div class="card">${picks.map(([l, t]) => `<button type="button" class="row later" data-whenpick="${t}"><b>${l}</b><span class="sub">${esc(whenLabel(t))}</span></button>`).join('')}</div>
+    <form class="stack" data-form="sendlater" style="padding:0"><label class="f">Pick a day and time<input type="datetime-local" name="at" value="${local(start)}" min="${local(Date.now() + 6e4)}" max="${local(Date.now() + 30 * 864e5)}" required></label>
+    <button class="btn go">${cur ? 'Save time' : 'Set time'}</button></form>
+    <p class="sub">It goes out at that time even if your phone is off. Text only – photos and PDFs send right away.</p></div></div>`;
+}
+/** A time from the Send later sheet: for the message being typed, or a new time for one already waiting. */
+function setWhen(ms) {
+  const id = sheet && sheet.id;
+  sheet = null;
+  if (!(ms > Date.now() + 30e3)) {
+    toast('Pick a time at least a minute from now');
+    render();
+    return;
+  }
+  if (id) {
+    render();
+    LIVE.ask({ t: 'schedit', id, at: ms }).then(
+      (r) => {
+        chat.schedList = r.list || [];
+        toast('Sends ' + whenLabel(ms));
+        render();
+      },
+      (e) => toast(e.message)
+    );
+    return;
+  }
+  chat.when = ms;
+  const t = $('.composer textarea');
+  setComposer(t ? t.value : chat.compose || '');
 }
 function canEditChat() {
   const c = curChat();
@@ -2732,6 +2828,9 @@ async function openChat(id, name, text, photo, opt) {
     chat.photo = '';
     chat.file = null;
     chat.reply = null;
+    chat.editing = null;
+    chat.when = null;
+    chat.schedList = [];
   }
   chat.open = id;
   chat.dmName = name || chat.dmName;
@@ -2803,6 +2902,9 @@ async function delMsgs(ids) {
 }
 function stopChat() {
   chat.sel = null;
+  if (chat.editing) chat.compose = chat.editing.prev || '';
+  chat.editing = null;
+  chat.when = null;
   const ta = $('.composer textarea');
   if (chat.open && ta) setDraft(chat.open, ta.value);
   chat.compose = '';
@@ -2976,6 +3078,8 @@ function liveOn(d) {
   if (!data) return;
   if (d.t === 'hello') {
     liveMe = chat.me = d.me;
+    chat.feat = d.feat || [];
+    chat.canEdit = !!d.canEdit;
     setLiveList(d.channels);
     liveOnline = new Set(d.online || []);
     paint();
@@ -3013,7 +3117,23 @@ function liveOn(d) {
     paint();
     return;
   }
+  if (d.t === 'sched') {
+    // your scheduled messages changed (sent, or changed on another phone)
+    if (d.ch === chat.open) {
+      chat.schedList = d.list || [];
+      paint();
+    }
+    return;
+  }
   if (!here) return;
+  if (d.t === 'edited') {
+    const i = chat.msgs.findIndex((x) => x.id === d.m.id);
+    if (i >= 0) {
+      chat.msgs[i] = liveMsg(d.m);
+      paint();
+    }
+    return;
+  }
   if (d.t === 'acks') {
     const m = chat.msgs.find((x) => x.id === d.id);
     if (m) {
@@ -3075,6 +3195,7 @@ async function liveOpen(id, text, photo, opt) {
     chat.msgs = r.messages.map(liveMsg);
     chat.seen = r.seen || [];
     chat.dlv = r.dlv || [];
+    chat.schedList = r.scheduled || [];
     chat.me = liveMe || chat.me;
     chat.loaded = id;
     const c = (liveList || []).find((x) => x.id === id);
@@ -3530,11 +3651,47 @@ function viewPush() {
       ${tog('prep', 'Prep', 'When someone asks your shift to prep something')}
       ${tog('remind', 'Shift reminders', 'At the times you picked under Shift reminders')}
       ${tog('news', 'Announcements', 'New posts from managers and leads')}</div>
-      <p class="sub">These apply to every device you've turned notifications on (${n} so far).</p>`
+      <p class="sub">These apply to every device you've turned notifications on (${n} so far).</p>
+      ${Number(data.version) >= 5.14 ? dndCard(pr) : ''}`
         : ''
     }
     <h2>Privacy</h2><div class="card">${tog('active', "Show when I'm active", 'Others see "Active now" or "Active 20 min ago" next to your name in Messages')}</div>`;
 }
+/** Do Not Disturb: quiet hours, held notifications sent as one summary, and the locked shift rule. */
+function dndCard(pr) {
+  const on = !!(pr.dndFrom && pr.dndTo);
+  return `<h2>Do Not Disturb</h2><div class="card" data-form="dnd">
+    <div class="row"><div class="txt"><b>Quiet hours</b><div class="sub">${on ? `No buzzing from ${esc(fmtHM(pr.dndFrom))} to ${esc(fmtHM(pr.dndTo))}. You get one summary when it ends.` : 'Hold notifications at night (or any time) and get one summary when it ends.'}</div></div><button class="btn sm ${on ? 'go' : ''}" data-dnd="${on ? 0 : 1}" aria-pressed="${on}">${on ? 'On' : 'Off'}</button></div>
+    ${on ? `<div class="row dndtimes"><label class="f">From<input type="time" name="dndFrom" value="${esc(pr.dndFrom)}"></label><label class="f">To<input type="time" name="dndTo" value="${esc(pr.dndTo)}"></label></div>` : ''}
+    <div class="row"><div class="txt"><b>🔒 Turns off 1 hour before your shift</b><div class="sub">Always on for everyone, so nobody misses a message about a shift they're about to work. It stays off until the shift ends.</div></div></div></div>`;
+}
+/** "21:00" → "9:00pm" */
+function fmtHM(hm) {
+  const [h, m] = String(hm || '0:0').split(':').map(Number);
+  return (h % 12 || 12) + ':' + pad(m) + (h < 12 ? 'am' : 'pm');
+}
+/** Saves quiet hours: "21:00-07:00", or blank for off. */
+function saveDnd(from, to) {
+  const P = (data.push.prefs = data.push.prefs || {});
+  P.dndFrom = from || '';
+  P.dndTo = to || '';
+  render();
+  act('pushPrefs', { dnd: from && to ? from + '-' + to : '' }).then((r) => {
+    if (r !== undefined) toast(from ? 'Quiet ' + fmtHM(from) + ' to ' + fmtHM(to) : 'Do Not Disturb is off');
+  });
+}
+document.addEventListener('change', (e) => {
+  const c = e.target.closest && e.target.closest('[data-form=dnd]');
+  if (!c || !/^dnd(From|To)$/.test(e.target.name)) return;
+  const from = c.querySelector('[name=dndFrom]').value,
+    to = c.querySelector('[name=dndTo]').value;
+  if (!from || !to) return;
+  if (from === to) {
+    toast('The start and end need to be different times');
+    return;
+  }
+  saveDnd(from, to);
+});
 /** Open the screen a notification (or a ?go= link) points at. */
 function goTo(go) {
   go = String(go || '');
@@ -7359,7 +7516,9 @@ function render() {
               ? clockTypeSheet()
               : sheet.kind === 'punch'
                 ? punchSheet()
-                : sheet.kind === 'editchat'
+                : sheet.kind === 'sendlater'
+                  ? sendLaterSheet()
+                  : sheet.kind === 'editchat'
                   ? editChatSheet()
                   : sheet.kind === 'loc'
                     ? locSheet()
@@ -8478,6 +8637,11 @@ document.addEventListener('click', async (e) => {
       );
     return;
   }
+  if (d.dnd) {
+    if (d.dnd === '1') saveDnd('21:00', '07:00');
+    else saveDnd('', '');
+    return;
+  }
   if (d.pushpref) {
     const P = (data.push.prefs = data.push.prefs || {});
     const v = d.v;
@@ -8528,6 +8692,82 @@ document.addEventListener('click', async (e) => {
     )
       return;
     delMsgs(ids);
+    return;
+  }
+  if (d.editmsg) {
+    const m = (chat.msgs || []).find((x) => x.id === d.editmsg),
+      t = $('.composer textarea');
+    if (!m) return;
+    chat.editing = { id: m.id, photo: !!m.photo, prev: chat.editing ? chat.editing.prev : t ? t.value : chat.compose || '' };
+    chat.meta = '';
+    chat.reply = null;
+    chat.when = null;
+    setComposer(m.text || '');
+    return;
+  }
+  if (d.uneditmsg !== undefined) {
+    const prev = (chat.editing && chat.editing.prev) || '';
+    chat.editing = null;
+    setComposer(prev);
+    return;
+  }
+  if (d.sendlater !== undefined) {
+    if (chat.photo || chat.file) {
+      toast('Scheduled messages are text only – remove the photo or PDF first');
+      return;
+    }
+    const t = $('.composer textarea');
+    if (t) chat.compose = t.value;
+    sheet = { kind: 'sendlater' };
+    render();
+    return;
+  }
+  if (d.whenpick) {
+    setWhen(Number(d.whenpick));
+    return;
+  }
+  if (d.unwhen !== undefined) {
+    chat.when = null;
+    const t = $('.composer textarea');
+    setComposer(t ? t.value : chat.compose || '');
+    return;
+  }
+  if (d.schedit) {
+    const x = (chat.schedList || []).find((y) => y.id === d.schedit),
+      t = $('.composer textarea');
+    if (!x) return;
+    chat.editing = { id: x.id, sched: true, prev: chat.editing ? chat.editing.prev : t ? t.value : chat.compose || '' };
+    chat.reply = null;
+    chat.when = null;
+    setComposer(x.text);
+    return;
+  }
+  if (d.schedtime) {
+    sheet = { kind: 'sendlater', id: d.schedtime };
+    render();
+    return;
+  }
+  if (d.schednow || d.schedcancel) {
+    const id = d.schednow || d.schedcancel;
+    if (d.schedcancel && !confirm('Cancel this scheduled message? It won\'t be sent.')) return;
+    chat.schedList = (chat.schedList || []).filter((x) => x.id !== id);
+    if (chat.editing && chat.editing.id === id) {
+      chat.compose = chat.editing.prev || '';
+      chat.editing = null;
+    }
+    render();
+    LIVE.ask(d.schednow ? { t: 'schedit', id, now: 1 } : { t: 'schedit', id, cancel: 1 }).then(
+      (r) => {
+        chat.schedList = r.list || [];
+        toast(d.schednow ? 'Sent' : 'Cancelled');
+        render();
+        if (d.schednow) scrollChat();
+      },
+      (e) => {
+        toast(e.message);
+        openChat(chat.open);
+      }
+    );
     return;
   }
   if (d.delmsg) {
@@ -8880,6 +9120,79 @@ document.addEventListener('submit', async (e) => {
         String(err.message || err) === 'timeout' ? 'The server took too long – try again' : String(err.message || err)
       );
     }
+    return;
+  }
+  if (kind === 'send' && chat.editing) {
+    const ed = chat.editing,
+      text = f.elements.namedItem('text').value.trim();
+    if (!text && !ed.photo) {
+      toast(ed.sched ? "A message can't be empty – cancel it instead" : "A message can't be empty – delete it instead");
+      return;
+    }
+    chat.editing = null;
+    if (ed.sched)
+      LIVE.ask({ t: 'schedit', id: ed.id, text }).then(
+        (r) => {
+          chat.schedList = r.list || [];
+          toast('Saved');
+          render();
+        },
+        (e) => toast('Not saved: ' + e.message)
+      );
+    else {
+      const m = (chat.msgs || []).find((x) => x.id === ed.id);
+      if (m) Object.assign(m, { text, edited: new Date().toISOString() });
+      LIVE.ask({ t: 'edit', id: ed.id, text }).then(
+        (r) => {
+          const i = (chat.msgs || []).findIndex((x) => x.id === r.m.id);
+          if (i >= 0) chat.msgs[i] = liveMsg(r.m);
+          render();
+        },
+        (e) => {
+          toast('Not saved: ' + e.message);
+          openChat(chat.open);
+        }
+      );
+    }
+    setComposer(ed.prev || '');
+    return;
+  }
+  if (kind === 'send' && chat.when) {
+    const text = f.elements.namedItem('text').value.trim(),
+      at = chat.when,
+      ch = chat.open,
+      reply = chat.reply;
+    if (chat.photo || chat.file) {
+      toast('Scheduled messages are text only – remove the photo, or tap × on "Sends…" to send now');
+      return;
+    }
+    if (!text) return;
+    chat.when = null;
+    chat.reply = null;
+    setDraft(ch, '');
+    setComposer('');
+    LIVE.ask({ t: 'sched', ch, text, at, reply: reply ? reply.id : '' }).then(
+      (r) => {
+        if (chat.open === ch) chat.schedList = r.list || [];
+        toast('Scheduled for ' + whenLabel(at));
+        render();
+        scrollChat();
+      },
+      (e) => {
+        if (chat.open === ch) {
+          chat.when = at;
+          chat.reply = reply;
+          setComposer(text);
+        }
+        toast('Not scheduled: ' + e.message);
+      }
+    );
+    return;
+  }
+  if (kind === 'sendlater') {
+    const v0 = f.elements.namedItem('at').value,
+      ms = v0 ? new Date(v0).getTime() : 0;
+    setWhen(ms);
     return;
   }
   if (kind === 'send') {

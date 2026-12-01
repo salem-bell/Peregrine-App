@@ -208,6 +208,11 @@ export class Space {
       this.sql.exec('ALTER TABLE messages ADD COLUMN file TEXT'); // PDFs: the file's name
     if (!this.one("SELECT 1 AS x FROM pragma_table_info('people') WHERE name = 'kiosk'"))
       this.sql.exec('ALTER TABLE people ADD COLUMN kiosk INTEGER'); // a shared shop device: team channels only, no private conversations
+    if (!this.one("SELECT 1 AS x FROM pragma_table_info('messages') WHERE name = 'edited'"))
+      this.sql.exec('ALTER TABLE messages ADD COLUMN edited INTEGER'); // when the sender last changed the text
+    // messages waiting to go out at a set time (text only: photos uploaded but unsent are cleared after a day)
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS scheduled (id TEXT PRIMARY KEY, ch TEXT, uid TEXT, name TEXT, at INTEGER, text TEXT, reply TEXT, made INTEGER);
+      CREATE INDEX IF NOT EXISTS scheduled_at ON scheduled (at);`);
   }
   /* ---------- small helpers ---------- */
   q(sql, ...a) {
@@ -233,7 +238,14 @@ export class Space {
   }
   rules() {
     return Object.assign(
-      { makeChannel: 2, editChannel: 2, deleteAny: 2, deleteOwn: true, whoLabels: { 0: 'Everyone', 2: 'Organizers' } },
+      {
+        makeChannel: 2,
+        editChannel: 2,
+        deleteAny: 2,
+        deleteOwn: true,
+        editOwn: 2, // who may change their own sent messages (managers / organizers)
+        whoLabels: { 0: 'Everyone', 2: 'Organizers' },
+      },
       this.meta('rules', {})
     );
   }
@@ -392,6 +404,7 @@ export class Space {
       photo: m.photo && m.photo !== 'expired' && !m.file ? 1 : 0,
       ...(m.file ? { file: m.file } : {}),
       expired: m.photo === 'expired' ? 1 : 0,
+      ...(m.edited ? { edited: new Date(m.edited).toISOString() } : {}),
       reply,
       acks: acks.map((u) => names[u]),
       ackIds: acks,
@@ -422,7 +435,81 @@ export class Space {
       seen: this.seen(me, ch),
       dlv: this.dlv(me, ch),
       more: total > rows.length ? 1 : 0,
+      scheduled: this.schedFor(me.id, ch),
     };
+  }
+  /** This person's messages waiting to go out in one conversation, soonest first. */
+  schedFor(uid, ch) {
+    return this.q('SELECT * FROM scheduled WHERE uid = ? AND ch = ? ORDER BY at', uid, ch).map((s) => ({
+      id: s.id,
+      at: new Date(s.at).toISOString(),
+      text: s.text || '',
+      reply: s.reply || '',
+    }));
+  }
+  /** Tell every phone this person has signed in on (their list changed on one of them). */
+  schedNotify(uid, ch) {
+    const list = this.schedFor(uid, ch);
+    this.sockets().forEach(({ ws, a }) => {
+      if (a.who.u === uid) this.send(ws, { t: 'sched', ch, list });
+    });
+  }
+  /** The next wake-up: the hourly photo clean-up or the soonest scheduled message, whichever comes first. */
+  async armAlarm() {
+    const now = Date.now(),
+      clean = this.meta('cleanAt', 0) || now + 3600e3,
+      n = this.one('SELECT MIN(at) AS at FROM scheduled'),
+      want = Math.max(now + 500, Math.min(clean, n && n.at ? n.at : Infinity));
+    const cur = await this.ctx.storage.getAlarm();
+    if (!cur || cur > want || cur < now) await this.ctx.storage.setAlarm(want);
+  }
+  /** Puts a message into a conversation and tells everyone; returns the message and the notification to send. */
+  post(me, ch, o, skipSid) {
+    const replyTo =
+      o.replyTo && this.one('SELECT 1 FROM messages WHERE id = ? AND ch = ?', String(o.replyTo), ch)
+        ? String(o.replyTo)
+        : '';
+    const id = 'm' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
+      at = Date.now();
+    this.sql.exec(
+      'INSERT INTO messages (id, ch, uid, name, at, text, photo, reply, file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      ch,
+      me.id,
+      me.name,
+      at,
+      o.text || '',
+      o.photo || '',
+      replyTo,
+      o.file || null
+    );
+    this.markRead(me, ch);
+    const m = this.shape(this.one('SELECT * FROM messages WHERE id = ?', id), this.names());
+    const got = new Set();
+    this.fanout(ch, (them, ta) => {
+      if (skipSid && ta.sid === skipSid) return null;
+      if (them.id !== me.id) got.add(them.id);
+      return { t: 'msg', ch, m };
+    });
+    this.delivered(ch, [...got]);
+    return { m, push: () => this.relayPush(me, ch, o.text || (o.file ? '📄 ' + o.file : ''), !!o.photo && !o.file) };
+  }
+  /** Sends scheduled messages that are due. Each is taken off the list first, so it can never go out twice. */
+  async sendDue() {
+    const due = this.q('SELECT * FROM scheduled WHERE at <= ? ORDER BY at LIMIT 50', Date.now() + 1000);
+    for (const s of due) {
+      this.sql.exec('DELETE FROM scheduled WHERE id = ?', s.id);
+      const p = this.person(s.uid);
+      const me = p && { id: p.id, name: p.name, tier: p.tier, ro: !!p.ro, kiosk: !!p.kiosk, active: !!p.active };
+      if (me && me.active && !me.ro && this.canSee(me, s.ch)) {
+        const { push } = this.post(me, s.ch, { text: s.text, replyTo: s.reply });
+        try {
+          await push();
+        } catch (_) {}
+      } // someone switched off, or no longer in the conversation: dropped
+      this.schedNotify(s.uid, s.ch);
+    }
+    if (due.length) this.refreshLists();
   }
   seen(me, ch) {
     return this.q(
@@ -607,7 +694,15 @@ export class Space {
       server.serializeAttachment({ who, open: '', sid: crypto.randomUUID() });
       const me = this.me(who);
       const list = me.active ? this.channelsFor(me) : [];
-      this.send(server, { t: 'hello', me: me.id, channels: list, online: this.online() });
+      const R = this.rules();
+      this.send(server, {
+        t: 'hello',
+        me: me.id,
+        channels: list,
+        online: this.online(),
+        feat: ['edit', 'sched'],
+        canEdit: me.active && !me.ro && me.tier >= (R.editOwn === undefined ? 2 : R.editOwn) ? 1 : 0,
+      });
       list.forEach((c) => {
         const d = this.one('SELECT at FROM dlv WHERE uid = ? AND ch = ?', me.id, c.id),
           n = this.one('SELECT MAX(at) AS at FROM messages WHERE ch = ? AND uid != ?', c.id, me.id);
@@ -714,35 +809,93 @@ export class Space {
                 .trim()
                 .slice(0, 120) || 'Document.pdf'
             : '';
+        const { m, push } = this.post(me, ch, { text, photo, file, replyTo: msg.reply }, a.sid);
+        reply({ t: 'sent', tmp: msg.tmp, ch, m });
+        this.ctx.waitUntil(push());
+        return;
+      }
+      case 'edit': {
+        // managers change their own sent message; everyone sees it live, marked "edited"
+        const m = this.one('SELECT * FROM messages WHERE id = ?', String(msg.id));
+        if (!m || !this.canSee(me, m.ch)) return fail('That message is gone');
+        if (me.ro || m.uid !== me.id || me.tier < (R.editOwn === undefined ? 2 : R.editOwn))
+          return fail('Only managers can edit their own messages');
+        const text = String(msg.text || '')
+          .replace(/\u0000/g, '')
+          .trim()
+          .slice(0, 2000);
+        if (!text && !(m.photo && m.photo !== 'expired')) return fail("A message can't be empty – delete it instead");
+        if (text === (m.text || '')) return reply({ t: 'edited', ch: m.ch, m: this.shape(m, this.names()) });
+        this.sql.exec('UPDATE messages SET text = ?, edited = ? WHERE id = ?', text, Date.now(), m.id);
+        const out = this.shape(this.one('SELECT * FROM messages WHERE id = ?', m.id), this.names());
+        reply({ t: 'edited', ch: m.ch, m: out });
+        this.fanout(m.ch, () => ({ t: 'edited', ch: m.ch, m: out }));
+        const last = this.one('SELECT id FROM messages WHERE ch = ? ORDER BY at DESC LIMIT 1', m.ch);
+        if (last && last.id === m.id) this.refreshLists(); // the preview in the list shows this text
+        return;
+      }
+      case 'sched': {
+        // a message to send later (text only)
+        if (me.ro) return fail('This sign-in is view-only');
+        if (!this.canSee(me, ch)) return fail("You can't see that conversation");
+        const text = String(msg.text || '')
+          .replace(/\u0000/g, '')
+          .trim()
+          .slice(0, 2000);
+        if (!text) return fail('Type the message first');
+        const at = Number(msg.at) || 0,
+          now = Date.now();
+        if (at < now + 30e3) return fail('Pick a time at least a minute from now');
+        if (at > now + 31 * 864e5) return fail('Pick a time within the next month');
+        if (this.one('SELECT COUNT(*) AS n FROM scheduled WHERE uid = ?', me.id).n >= 25)
+          return fail('You already have 25 messages waiting – send or cancel some first');
         const replyTo =
           msg.reply && this.one('SELECT 1 FROM messages WHERE id = ? AND ch = ?', String(msg.reply), ch)
             ? String(msg.reply)
             : '';
-        const id = 'm' + crypto.randomUUID().replace(/-/g, '').slice(0, 12),
-          at = Date.now();
+        const id = 's' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
         this.sql.exec(
-          'INSERT INTO messages (id, ch, uid, name, at, text, photo, reply, file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO scheduled (id, ch, uid, name, at, text, reply, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           id,
           ch,
           me.id,
           me.name,
           at,
           text,
-          photo,
           replyTo,
-          file || null
+          now
         );
-        this.markRead(me, ch);
-        const m = this.shape(this.one('SELECT * FROM messages WHERE id = ?', id), this.names());
-        reply({ t: 'sent', tmp: msg.tmp, ch, m });
-        const got = new Set();
-        this.fanout(ch, (them, ta) => {
-          if (ta.sid === a.sid) return null;
-          if (them.id !== me.id) got.add(them.id);
-          return { t: 'msg', ch, m };
-        });
-        this.delivered(ch, [...got]);
-        this.ctx.waitUntil(this.relayPush(me, ch, text || (file ? '📄 ' + file : ''), !!photo && !file));
+        await this.armAlarm();
+        reply({ t: 'ok', id, list: this.schedFor(me.id, ch) });
+        this.schedNotify(me.id, ch);
+        return;
+      }
+      case 'schedit': {
+        // change, send now, or cancel one of your own waiting messages
+        const s = this.one('SELECT * FROM scheduled WHERE id = ? AND uid = ?', String(msg.id), me.id);
+        if (!s) return fail('That message already went out or was cancelled');
+        if (msg.cancel) this.sql.exec('DELETE FROM scheduled WHERE id = ?', s.id);
+        else if (msg.now) {
+          this.sql.exec('UPDATE scheduled SET at = ? WHERE id = ?', Date.now() - 1, s.id);
+          await this.sendDue();
+          return reply({ t: 'ok', list: this.schedFor(me.id, s.ch) });
+        } else {
+          const text = String(msg.text === undefined ? s.text : msg.text)
+            .replace(/\u0000/g, '')
+            .trim()
+            .slice(0, 2000);
+          if (!text) return fail("A message can't be empty – cancel it instead");
+          let at = s.at;
+          if (msg.at !== undefined) {
+            at = Number(msg.at) || 0;
+            if (at < Date.now() + 30e3) return fail('Pick a time at least a minute from now');
+            if (at > Date.now() + 31 * 864e5) return fail('Pick a time within the next month');
+          }
+          this.sql.exec('UPDATE scheduled SET text = ?, at = ? WHERE id = ?', text, at, s.id);
+        }
+        await this.armAlarm();
+        reply({ t: 'ok', list: this.schedFor(me.id, s.ch) });
+        this.schedNotify(me.id, s.ch);
         return;
       }
       case 'ack': {
@@ -911,9 +1064,7 @@ export class Space {
         "INSERT INTO channels (id, name, kind, members, who, by, created) VALUES ('general', 'Everyone', 'channel', '', 0, 'Setup', ?)",
         Date.now()
       );
-    this.ctx.storage.getAlarm().then((t) => {
-      if (!t) this.ctx.storage.setAlarm(Date.now() + 3600e3);
-    });
+    this.armAlarm();
     this.refreshLists();
     return json({ ok: true, people: b.people.length, channels: this.one('SELECT COUNT(*) AS n FROM channels').n });
   }
@@ -1012,6 +1163,13 @@ export class Space {
   }
   /** Hourly: delete photos past the sheet's "Delete chat photos after" setting. */
   async alarm() {
+    try {
+      await this.sendDue();
+    } catch (e) {
+      console.log('scheduled: ' + e);
+    }
+    if (Date.now() < this.meta('cleanAt', 0)) return this.armAlarm(); // woke only for a scheduled message
+    this.setMeta('cleanAt', Date.now() + 3600e3);
     const days = this.meta('photoDays', 60),
       cut = Date.now() - days * 864e5;
     const old = this.q(
@@ -1030,7 +1188,7 @@ export class Space {
         "DELETE FROM photos WHERE at < ? AND substr(key, 1, instr(key || '~', '~') - 1) NOT IN (SELECT photo FROM messages)",
         Date.now() - 864e5
       );
-    this.ctx.storage.setAlarm(Date.now() + 3600e3);
+    await this.armAlarm();
   }
   async dropPhoto(key) {
     if (this.env.PHOTOS) await this.env.PHOTOS.delete(key);

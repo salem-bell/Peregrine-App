@@ -4330,3 +4330,80 @@ html.barmode .rb-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
 /* Shift handoffs: read ones fold to one line */
 .hoitem .hogist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hoitem .rb .txt { min-width: 0; }
+
+/* edited messages, scheduled messages (Send later), Do Not Disturb */
+.msg .edt {
+  font-size: 0.68rem;
+  opacity: 0.6;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.schedwrap .daysep {
+  margin-top: 10px;
+}
+.bub.sched,
+.bub.sched .msg {
+  background: transparent !important;
+  color: var(--ink) !important;
+}
+.bub.sched {
+  border: 1.5px dashed var(--accent);
+}
+.schedmeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+.schedmeta svg {
+  width: 13px;
+  height: 13px;
+}
+.clockbtn {
+  all: unset;
+  flex: none;
+  width: 34px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--muted);
+}
+.clockbtn.on {
+  color: var(--accent);
+}
+.send.later svg {
+  width: 20px;
+  height: 20px;
+}
+.whenbar .lnk {
+  padding: 0;
+  font-size: 0.82rem;
+}
+button.row.later {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--soft);
+}
+button.row.later:last-child {
+  border-bottom: 0;
+}
+button.row.later .sub {
+  margin: 0;
+}
+.dndtimes {
+  display: flex;
+  gap: 10px;
+}
+.dndtimes .f {
+  flex: 1;
+  margin: 0;
+}
