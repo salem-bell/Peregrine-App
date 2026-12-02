@@ -1,0 +1,8 @@
+// The Shop's public site (theshop…): the Cloudflare Worker "the-shop" serves the files that the-shop/build.sh puts in dist/.
+// Cloudflare builds it on every push to main:  Build command: sh the-shop/build.sh   Deploy command: npx wrangler deploy
+// (The other Workers — chat-service, data-service, mcp-service — have their own wrangler.toml in their folders.)
+{
+  "name": "the-shop",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./dist" }
+}
