@@ -6,7 +6,7 @@ Client shops never see Peregrine: they're published to **theshop.comorantcoffee.
 
 | What | Where |
 |---|---|
-| Public site | https://theshop.comorantcoffee.com/ (Cloudflare **Pages** project `the-shop` (not a Worker: Workers need the domain on Cloudflare DNS); Bluehost DNS CNAME `theshop` → `the-shop.pages.dev`) |
+| Public site | https://theshop.comorantcoffee.com/ (Cloudflare **Pages** project `the-shop` (not a Worker: Workers need the domain on Cloudflare DNS); Bluehost DNS CNAME `theshop` → `the-shop-6im.pages.dev`) |
 | A shop's app | `the-shop/shops/<key>/` → https://theshop.comorantcoffee.com/<key>/ |
 | A shop's server | its own Google Sheet in Drive › The SHOP, running the stub in `the-shop/stub/` |
 | Server code | the shared "The Shop – Server" library (kept in step with `backend/` by the Server library workflow) |
