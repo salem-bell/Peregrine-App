@@ -1,7 +1,8 @@
 // The shop's locations. Each is its own Google Sheet and team; managers can switch between them inside one app
 // (tap the shop name at the top). Each location keeps its own sign-in on the phone, so switching never signs you out.
 // Loaded after the page's own config.js (which says which location this address is: PT_HOME) and before app.js.
-window.PT_LOCATIONS = [
+// Only Peregrine's own pages (their config.js sets PT_HOME) use this list; any other shop's page gets none.
+window.PT_LOCATIONS = !window.PT_HOME ? [] : [
   {
     key: 'richardson',
     name: 'Richardson',
@@ -20,6 +21,7 @@ window.PT_LOCATIONS = [
   },
 ];
 (function () {
+  if (!window.PT_HOME) return;
   var home = window.PT_HOME || 'richardson',
     pick = null;
   try {

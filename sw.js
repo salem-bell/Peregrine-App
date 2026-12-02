@@ -3,7 +3,7 @@
 // Another location (westcliffe/sw.js) loads this file after setting PT_NS (its cache names), PT_ROOT (where the shared files are) and PT_SHELL.
 const NS = self.PT_NS || '',
   ROOT = self.PT_ROOT || '';
-const VERSION = NS + 'pt-3.5.69';
+const VERSION = NS + 'pt-3.5.70';
 const SHELL = self.PT_SHELL || [
   './',
   'index.html',
@@ -18,6 +18,8 @@ const SHELL = self.PT_SHELL || [
   'brand/bird-gold.png',
   'brand/falcon.png',
   'brand/branch.png',
+  'brand/shop-mark.svg',
+  'brand/shop-logo.svg',
 ];
 
 self.addEventListener('install', (e) => {
@@ -99,7 +101,7 @@ self.addEventListener('push', (e) => {
   }
   e.waitUntil(
     Promise.all([
-      self.registration.showNotification(d.title || 'Peregrine', {
+      self.registration.showNotification(d.title || 'Team app', {
         body: d.body || '',
         tag: d.tag || undefined,
         renotify: !!d.tag,

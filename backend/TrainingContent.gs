@@ -1,5 +1,5 @@
 /**
- * Peregrine Team – Training content: the Employee Manual and the reference library.
+ * The Shop – Training content: the Employee Manual and the reference library.
  * Edit the words here, paste this file into Apps Script (both sheets) and deploy a New version.
  * When the manual changes in a way everyone must re-read, change Settings › Manual version
  * (e.g. 2026-12) and everyone is asked to sign again.
@@ -9,27 +9,19 @@
 function trManualChapters_() {
   return [
       {
-        title: 'Welcome to Peregrine',
+        title: 'Welcome',
         intro: 'Read this before your first shift.',
         sections: [
           {
             title: 'Who we are',
             b: [`
-<p><i>Falco peregrinus</i> translates to "wandering falcon" or "pilgrim."</p>
+<div class="note"><b>Shop owner:</b> replace this section with your story, your mission and what makes your shop yours (Shop setup › Manual, SOPs & lists › Employee Manual).</div>
 <p>Coffee shops have a common problem: it's easy to find great coffee with bad service, or bad coffee with great service. The difference is <b>customer service</b> versus <b>hospitality</b>. Customer service meets the basic need. Hospitality creates a warm, welcoming place where guests feel valued and remembered.</p>
-<div class="note"><b>Our first priority is hospitality.</b></div>
-<p>Our mission is to deliver an exceptional coffee experience built on precision, craftsmanship and pilgrimage.</p>
-<h3>Our four promises</h3>
-<table><tr><th>Promise</th><th>What it means</th></tr>
-<tr><td><b>Strict Sourcing</b></td><td>From any region, we may taste twenty coffees before choosing the one worthy of our shelves.</td></tr>
-<tr><td><b>Direct Trade</b></td><td>Great coffee starts with great relationships. Through our own visits and trusted partners, we build lasting connections between grower, roaster and guest.</td></tr>
-<tr><td><b>Precision Roasting</b></td><td>Each batch is tailored to the coffee's character and refined through careful cupping.</td></tr>
-<tr><td><b>Dependability</b></td><td>Not every coffee is everyone's favorite, but every guest can trust that every cup meets the same standard and that we'll do everything possible to make their visit memorable.</td></tr></table>`]
+<div class="note"><b>Our first priority is hospitality.</b></div>`]
           }
         ],
         check: [
-          ['What\'s the difference between customer service and hospitality?', ['Service meets the need; hospitality makes guests feel valued and remembered', 'They mean the same thing', 'Hospitality is only for regulars', 'Service is faster'], 'Our first priority is hospitality.'],
-          ['Which promise means every cup meets the same standard?', ['Dependability', 'Strict Sourcing', 'Direct Trade', 'Precision Roasting'], 'Every guest can trust every cup.']
+          ['What\'s the difference between customer service and hospitality?', ['Service meets the need; hospitality makes guests feel valued and remembered', 'They mean the same thing', 'Hospitality is only for regulars', 'Service is faster'], 'Our first priority is hospitality.']
         ]
       },
       {
@@ -168,7 +160,7 @@ function trManualChapters_() {
       },
       {
         title: 'Certification and pay',
-        intro: 'How you grow at Peregrine.',
+        intro: 'How you grow here.',
         sections: [
           {
             title: 'Levels, tests and raises',
@@ -319,7 +311,7 @@ function trResources_() {
 <p>Training shifts 1–4 are untipped, so they must be paid at least the full minimum wage ({{minimum wage}}/hr in {{state}}) even where a tip credit is otherwise used.</p>`] },
         { title: 'Policy 11 · House tabs', b: [`<p>If the shop keeps house tabs, open tickets on them are not voided at close. The closer writes each ticket's amount on a separate dated sheet labeled with the tab's name and includes it with the deposit. All other open tickets are voided with the closest reason.</p>`] },
         { title: 'Policy 12 · Guest reviews', b: [`<ul><li>When a guest has had a great experience, team members may invite them to leave a review.</li>
-<li>No team member may ask a guest to mention them or any teammate by name, offer anything in exchange for a review, or review Peregrine themselves.</li>
+<li>No team member may ask a guest to mention them or any teammate by name, offer anything in exchange for a review, or review {{shop}} themselves.</li>
 <li>A Lead who sees a review asked for by name, or in exchange for something, coaches it in the moment and reports it to the Manager (Policy 3).</li></ul>`] },
         { title: 'Policy 13 · Calling off staff on slow shifts', b: [`<p>A Lead may call off a scheduled barista, or send one home early, when the shift's volume doesn't need them.</p>
 <ul><li>Ask for volunteers first.</li><li>Never leave a Level I barista to open, close or count the drawer alone (Policy 9).</li>

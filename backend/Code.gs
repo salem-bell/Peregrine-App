@@ -1,7 +1,7 @@
 /**
- * Peregrine Team – server (Google Apps Script, bound to the "Peregrine Team" Google Sheet).
+ * The Shop (team app by Comorant Services) – server (Google Apps Script, bound to the shop's Google Sheet).
  *
- * The phone app (salem-bell.github.io/Peregrine-App) talks to this script. All data lives in the Sheet.
+ * The phone app talks to this script. All data lives in the Sheet.
  *
  * Install:
  *  1. In the Sheet: Extensions › Apps Script. Replace Code.gs with this file. Save.
@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.16';
+const VERSION = '5.17';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -190,7 +190,7 @@ const TABS = {
 };
 
 const SETTINGS = [
-  ['Shop name', 'Peregrine Coffee Roasters', 'Shown at the top of the app.'],
+  ['Shop name', 'Your Shop', 'Shown at the top of the app.'],
   [
     'Checklist lists',
     'Opening, Mid, Closing, Side work',
@@ -320,7 +320,7 @@ const SETTINGS = [
   [
     'Inventory sheet',
     'https://docs.google.com/spreadsheets/d/1sSGRYl669jFxZ7-3dLYgNNNnR2QXvwgpBJ28o160szU/edit',
-    'The Peregrine Inventory & Reorder sheet. Leads and managers count it in the app (Lists › Inventory).',
+    'The inventory & reorder sheet. Leads and managers count it in the app (Lists › Inventory).',
   ],
   [
     'Inventory tabs',
@@ -340,7 +340,7 @@ const SETTINGS = [
   [
     'Push service address',
     '',
-    'Your Cloudflare Worker address (https://peregrine-push….workers.dev). Blank = no push notifications.',
+    'Your Cloudflare Worker address (https://…workers.dev). Blank = no push notifications.',
   ],
   ['Push service secret', '', "Must match SECRET in the Worker. Don't share it."],
   [
@@ -386,7 +386,7 @@ const SETTINGS = [
   ['Food handler due (days after added)', '14', 'The certificate is due this many days after the person was added on the Users tab.'],
   [
     'Owner contact',
-    'Stephen Holmes, stephen@peregrineroasters.com',
+    '',
     'Shown when a concern involves the Manager: those go straight to the owner, never through the app.',
   ],
   [
@@ -615,7 +615,7 @@ const TRAIN_ITEMS_ = [
     'Coffee Fundamentals session',
     'Attended; can explain seed, species, processing, brew methods',
   ],
-  ['Shifts 1–4 (untipped)', 'Steps of Service + 5ft/10ft', 'Greets and guides a guest the Peregrine way'],
+  ['Shifts 1–4 (untipped)', 'Steps of Service + 5ft/10ft', 'Greets and guides a guest the house way'],
   ['Shifts 1–4 (untipped)', 'Dress code, tip pool, shift drinks', 'Knows the rules'],
   ['Shifts 1–4 (untipped)', 'Food handler certificate', 'Copy given to the Manager by end of week 2'],
   ['Shifts 1–4 (untipped)', 'Drip coffee', 'Grind 9.5, 135g portions'],
@@ -825,7 +825,7 @@ function writeStartHere_(ss) {
   if (!sh) sh = ss.insertSheet('Start Here', 0);
   sh.clear();
   const L = [
-    ['Peregrine Team app – start here'],
+    ['Team app – start here'],
     [''],
     ['Step 1 – the team'],
     ['   Users tab: one row per person – first name and role (Manager, Lead or Staff). Codes are made for you.'],
@@ -867,7 +867,7 @@ function writeStartHere_(ss) {
    ============================================================ */
 function doGet(e) {
   if (e && e.parameter && e.parameter.cal) return calendar_(String(e.parameter.cal));
-  return json_({ ok: true, app: 'Peregrine Team', version: VERSION });
+  return json_({ ok: true, app: 'The Shop', version: VERSION });
 }
 
 function doPost(e) {
@@ -891,6 +891,7 @@ function doPost(e) {
       if (typeof hr_ !== 'function') throw new Error('The Training files are missing on the server: add Training.gs and TrainingContent.gs in Apps Script');
       return json_(hr_(body.token, body.call, body.args || {}));
     }
+    if (body.fn === 'brand') return json_(typeof brandImages_ === 'function' ? brandImages_(SpreadsheetApp.getActive()) : { ok: true }); // logo and icon (public, like the sign-in screen)
     if (body.fn === 'setup') {
       if (typeof setupApi_ !== 'function') throw new Error('Shop setup is missing on the server: add Setup.gs in Apps Script');
       return json_(setupApi_(body.token, body.call, body.args || {}));
@@ -1164,6 +1165,7 @@ function state_(ss, me, slim, have) {
     updated: new Date().toISOString(),
     edge: dataLive_(ss) ? setting_(ss, 'Data service address').replace(/\/+$/, '') : '',
     name: setting_(ss, 'Shop name') || 'Team',
+    brand: typeof brandState_ === 'function' ? brandState_(ss) : null, // name, colors, font and logo version (Shop setup › Branding)
     me: {
       name: me.name,
       role: me.role,
@@ -3203,7 +3205,7 @@ function act_(ss, me, p, touched) {
           uid: me.id,
           kind: 'test',
           title: 'Notifications are on',
-          body: 'This is how Peregrine Team messages will show up.',
+          body: 'This is how team app messages will show up.',
           url: '?go=more:push',
           tag: 'test',
         },
@@ -3540,9 +3542,9 @@ function photoFolder_() {
     } catch (e) {}
   }
   const shopDir = typeof shopRoot_ === 'function' ? shopRoot_(SpreadsheetApp.getActive(), false) : null; // the shop's own folder, when it has one
-  const f = shopDir ? shopDir.createFolder('Chat photos') : DriveApp.createFolder('Peregrine Team photos');
+  const f = shopDir ? shopDir.createFolder('Chat photos') : DriveApp.createFolder('Team app photos');
   f.setDescription(
-    'Photos sent in the Peregrine Team app. Deleted automatically (Settings › Delete chat photos after).'
+    'Photos sent in the team app. Deleted automatically (Settings › Delete chat photos after).'
   );
   pr.setProperty('PHOTO_FOLDER', f.getId());
   return f;
@@ -3800,7 +3802,7 @@ function trainDoc_(ss, id, me, tz) {
   ['Trainee', 'Trainer', 'Manager'].forEach((w) =>
     b.appendParagraph(w + ' signature: ______________________   Date: ____________')
   );
-  b.appendParagraph('Filed from the Peregrine Team app by ' + me.name + ' on ' + longDay_(today) + '.')
+  b.appendParagraph('Filed from the team app by ' + me.name + ' on ' + longDay_(today) + '.')
     .editAsText()
     .setItalic(true);
   doc.saveAndClose();
@@ -4042,7 +4044,7 @@ function wage_(v) {
   if (!(n >= 0 && n < 1000)) throw new Error('Wage should be dollars an hour, like 16.50');
   return Math.round(n * 100) / 100;
 }
-/* ----- inventory: the Peregrine Inventory & Reorder sheet, counted in the app by leads and managers ----- */
+/* ----- inventory: the shop's Inventory & Reorder sheet, counted in the app by leads and managers ----- */
 function invBook_(ss) {
   const id = driveId_(setting_(ss, 'Inventory sheet'));
   if (!id) throw new Error('Add the inventory sheet link in Settings › Inventory sheet');
@@ -5194,7 +5196,7 @@ function calendar_(key) {
   const L = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Peregrine Team//EN',
+    'PRODID:-//The Shop//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'X-WR-CALNAME:' + icsEsc(shop + ' shifts'),
@@ -6006,7 +6008,7 @@ function joinInfo_(invite) {
     ok: true,
     name: String(r[0]).trim(),
     first: String(r[0]).trim().split(' ')[0],
-    shop: setting_(ss, 'Shop name') || 'Peregrine',
+    shop: setting_(ss, 'Shop name') || 'Team',
   };
 }
 function join_(invite, phone, email) {
@@ -6649,7 +6651,7 @@ function importSalesNow() {
     'Sales',
     r.found
       ? 'Found ' + r.found + ' new report' + (r.found > 1 ? 's' : '') + '. ' + r.lines.join(' ')
-      : 'No new SkyTab reports yet. The Peregrine inbox relay drops them on the Sales import tab within 10 minutes of the email arriving' +
+      : 'No new SkyTab reports yet. The inbox relay drops them on the Sales import tab within 10 minutes of the email arriving' +
           (setting_(ss, 'Sales report search') ? '; this sheet also checks its own Gmail for: ' + r.query : '') +
           '.',
     ui.ButtonSet.OK
@@ -6666,10 +6668,10 @@ function importSales_(ss) {
   vals_(log).forEach((r) => {
     seen[String(r[5])] = 1;
   });
-  const out = { found: 0, lines: [], query: query || '(off – reports come from the Peregrine inbox relay)' },
+  const out = { found: 0, lines: [], query: query || '(off – reports come from the inbox relay)' },
     logRows = [],
     got = {};
-  // Reports the Peregrine inbox relay dropped in (Sales import rows with a report but no Result yet)
+  // Reports the inbox relay dropped in (Sales import rows with a report but no Result yet)
   const pend = vals_(log)
     .map((r, i) => ({ r, i }))
     .filter((x) => !String(x.r[3]).trim() && String(x.r[4]).trim());
@@ -6685,7 +6687,7 @@ function importSales_(ss) {
       err = String(e.message || e);
     }
     const keys = Object.keys(days).sort(),
-      from = String(r[1] || 'Peregrine inbox') + ' · ' + String(r[2] || '');
+      from = String(r[1] || 'Shop inbox') + ' · ' + String(r[2] || '');
     keys.forEach((d) => {
       got[d] = Object.assign({}, days[d], { from, id: String(r[5] || '') });
     }); // a newer report replaces, never merges
@@ -6836,7 +6838,7 @@ function salesFor_(ss, users, today, tz) {
   return { days: list, search: true };
 }
 /**
- * Peregrine Team – feature switches (sold as pieces).
+ * The Shop – feature switches (sold as pieces).
  * A Master Admin turns each part of the app on or off for this shop in the app (More › Master admin).
  * The switches live in this script's Script Properties (FEATURES), not on a sheet tab, so they aren't edited by hand.
  * Master Admins: Script Property MASTER_ADMINS (app names, comma-separated). Add yourself with Team › Master admin.

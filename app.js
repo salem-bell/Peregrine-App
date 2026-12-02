@@ -1,6 +1,6 @@
-/* Peregrine Team – phone app. Talks to the Apps Script server in config.js; all data lives in the Google Sheet. */
+/* The Shop – team app by Comorant Services. Talks to the Apps Script server in config.js; all data lives in the shop's Google Sheet. */
 'use strict';
-const API = window.PEREGRINE_API || '';
+const API = window.SHOP_API || window.PEREGRINE_API || '';
 const $ = (s) => document.querySelector(s);
 const esc = (s) =>
   String(s == null ? '' : s).replace(
@@ -22,6 +22,102 @@ const save = (k, v) => {
     v === null ? localStorage.removeItem(NS + k) : localStorage.setItem(NS + k, v);
   } catch (_) {}
 };
+/* ----- Branding. The product is The Shop (team software by Comorant Services). A deployment's config.js can set
+   window.PT_BRAND (Peregrine's keeps its falcon and colors); a shop's own branding from Shop setup › Branding comes
+   with its data and wins. Logo and icon are fetched once per brand version and kept on the phone. ----- */
+const PRODUCT = { name: 'The Shop', by: 'Comorant Services' };
+const BRAND_BASE = Object.assign(
+  { name: 'The Shop', company: '', product: PRODUCT.name, logo: 'brand/shop-logo.svg', mark: 'brand/shop-mark.svg', color: '#2f4a44', accent: '#3d7a68', font: '', poweredBy: true },
+  window.PT_BRAND || {}
+);
+const loadJ = (k) => {
+  try {
+    return JSON.parse(load(k) || 'null');
+  } catch (_) {
+    return null;
+  }
+};
+function brand() {
+  const b = (typeof data !== 'undefined' && data && data.brand) || loadJ('pt-brandinfo') || {},
+    img = loadJ('pt-brandimg') || {};
+  return {
+    name: b.name || BRAND_BASE.name,
+    company: b.company || BRAND_BASE.company || b.name || BRAND_BASE.name,
+    product: BRAND_BASE.product,
+    logo: (b.logo && img.logo) || BRAND_BASE.logo,
+    mark: (b.icon && img.icon) || BRAND_BASE.mark,
+    icon: (b.icon && img.icon) || '',
+    color: b.color || BRAND_BASE.color,
+    accent: b.accent || b.color || BRAND_BASE.accent,
+    font: b.font || BRAND_BASE.font,
+    poweredBy: BRAND_BASE.poweredBy,
+  };
+}
+const hexMix = (a, b, t) => {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
+};
+let brandKey = '',
+  brandSeen = '';
+/** Puts the brand on the page: colors, heading font, logo and icon, names. Cheap when nothing changed. */
+function applyBrand() {
+  const B = brand(),
+    key = JSON.stringify([B.name, B.color, B.accent, B.font, B.logo.length, B.mark.length, B.logo.slice(-40), B.mark.slice(-40)]);
+  if (key === brandKey) return;
+  brandKey = key;
+  let css = '';
+  if (/^#[0-9a-f]{6}$/i.test(B.color)) {
+    const A = /^#[0-9a-f]{6}$/i.test(B.accent) ? B.accent : B.color,
+      light = hexMix(A, '#ffffff', 0.35),
+      darkVars = `--accent:${light};--go-bg:${light};--go-fg:#111111;--accent-soft:${hexMix(A, '#141616', 0.75)};--teal:${light};`;
+    css += `:root{--bar:${B.color};--go-bg:${B.color};--go-fg:#ffffff;--accent:${A};--accent-soft:${hexMix(A, '#ffffff', 0.88)};--teal:${A};}`;
+    css += `@media (prefers-color-scheme: dark){:root:not([data-theme='light']){--bar:${hexMix(B.color, '#000000', 0.45)};${darkVars}}}`;
+    css += `:root[data-theme='dark']{--bar:${hexMix(B.color, '#000000', 0.45)};${darkVars}}`;
+  }
+  if (B.font) {
+    css += `:root{--head:'${B.font}', 'Oswald', 'Arial Narrow', sans-serif;}`;
+    if (!document.querySelector('link[data-brandfont="' + B.font + '"]')) {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.dataset.brandfont = B.font;
+      l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(B.font).replace(/%20/g, '+') + ':wght@400;600&display=swap';
+      document.head.appendChild(l);
+    }
+  }
+  let st = document.getElementById('brandcss');
+  if (!st) {
+    st = document.createElement('style');
+    st.id = 'brandcss';
+    document.head.appendChild(st);
+  }
+  st.textContent = css;
+  document.querySelectorAll('img[data-brand="logo"]').forEach((i) => (i.src = B.logo));
+  document.querySelectorAll('img[data-brand="mark"]').forEach((i) => (i.src = B.mark));
+  document.querySelectorAll('.sp-name').forEach((n) => (n.textContent = B.name));
+  document.title = B.name;
+  const meta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if (meta) meta.content = B.name;
+  if (B.icon) {
+    document.querySelectorAll('link[rel="apple-touch-icon"], link[rel="icon"]').forEach((l) => (l.href = B.icon));
+  }
+}
+/** When the shop's brand changed, get its logo and icon once and keep them on this phone. */
+async function brandSync() {
+  const b = data && data.brand;
+  if (!b) return;
+  save('pt-brandinfo', JSON.stringify(b));
+  if ((b.logo || b.icon) && load('pt-brandver') !== b.ver) {
+    try {
+      const r = await post({ fn: 'brand' });
+      if (r && r.ok) {
+        save('pt-brandimg', JSON.stringify({ logo: r.logo || '', icon: r.icon || '' }));
+        save('pt-brandver', b.ver);
+      }
+    } catch (_) {}
+  }
+  applyBrand();
+}
 const WIDE = window.matchMedia('(min-width: 1000px)');
 const wide = () => WIDE.matches;
 const standalone = () =>
@@ -56,7 +152,7 @@ try {
 } catch (_) {}
 
 /* ---------- server ---------- */
-/* ===== Live chat connection (shared by Bellah Family HQ and Peregrine Team) =====
+/* ===== Live chat connection (shared by Bellah Family HQ and The Shop) =====
  * One WebSocket to the chat service. Asks get an answer (promise); everything else the service sends
  * (new messages, read marks, "seen", deletes, list changes, who's online) goes to on(msg).
  * Reconnects on its own with a growing wait, fetches a fresh chat pass when the old one runs out,
@@ -362,7 +458,7 @@ async function edgeLoad() {
       out = await r.json();
     if (!out || !out.ok || at < lastWriteAt) return null;
     console.info(
-      '[Peregrine] loaded from Cloudflare in ' +
+      '[app] loaded from Cloudflare in ' +
         (Date.now() - t0) +
         'ms (data from ' +
         Math.round((Date.now() - at) / 1000) +
@@ -571,7 +667,7 @@ async function flush() {
   if (bad) toast(bad.error);
   if (typeof got.ms === 'number')
     console.info(
-      '[Peregrine] saved ' +
+      '[app] saved ' +
         batch.length +
         ' change' +
         (batch.length === 1 ? '' : 's') +
@@ -1204,7 +1300,7 @@ function locSheet() {
 const appHome = () => window.PT_APPURL || location.origin + location.pathname.replace(/index\.html$/, '');
 const inviteLink = (u) => appHome() + '#join=' + u.invite;
 const inviteText = (u) =>
-  `Hi ${first(u.name)}! Here's the Peregrine team app – schedule, time clock, messages and checklists.\n\nOpen this link on your phone to set up your account: ${inviteLink(u)}\n\nYou'll add your phone number and email, and your sign-in code will be the last 4 digits of your phone.`;
+  `Hi ${first(u.name)}! Here's the ${brand().name} team app – schedule, time clock, messages and checklists.\n\nOpen this link on your phone to set up your account: ${inviteLink(u)}\n\nYou'll add your phone number and email, and your sign-in code will be the last 4 digits of your phone.`;
 let invite = null,
   joined = null; // invite: { key, first, name, shop, err } while setting up; joined: { first, code } right after
 {
@@ -1240,7 +1336,7 @@ function viewSignIn() {
         ? `<div class="hint"><b>Install the app</b> for one-tap access. <button class="btn sm go" data-install>Install</button></div>`
         : `<div class="hint"><b>Put it on your home screen:</b> in Chrome, tap <b>⋮</b> then <b>Add to Home screen</b> (or <b>Install app</b>).</div>`
     : '';
-  return `<div class="signin"><img class="logo" src="brand/falcon.png" alt=""><p class="big">${esc((data && data.name) || load('pt-shop') || window.PT_NAME || 'Peregrine')}</p><p class="sub" style="text-align:center;margin:0 0 18px">Team sign-in</p>
+  return `<div class="signin"><img class="logo" src="${esc(brand().logo)}" alt=""><p class="big">${esc((data && data.name) || load('pt-shop') || window.PT_NAME || brand().name)}</p><p class="sub" style="text-align:center;margin:0 0 18px">Team sign-in</p>
     ${HERE !== HOME ? `<div class="hint">Signing in to <b>${esc(locName(HERE))}</b>. Your ${esc(locName(HOME))} sign-in stays as it is. <button class="btn sm" data-loc="${esc(HOME)}" style="margin-top:8px">‹ Back to ${esc(locName(HOME))}</button></div>` : ''}${invite && invite.err ? `<div class="hint">${esc(invite.err)}</div>` : ''}${HERE !== HOME ? '' : hint}<div class="card"><form class="stack" data-form="signin">
       <label class="f">First name<input name="name" autocomplete="username" autocapitalize="words" spellcheck="false" maxlength="60" value="${esc(load('pt-last') || '')}"></label>
       <label class="f">4-digit code<input name="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" class="code" style="text-align:center"></label>
@@ -1251,10 +1347,10 @@ function viewSignIn() {
 /** What someone sees when they open their invite link: add phone + email, and the account is made. */
 function viewWelcome() {
   const i = invite,
-    shop = esc(i.shop || (data && data.name) || load('pt-shop') || window.PT_NAME || 'Peregrine');
+    shop = esc(i.shop || (data && data.name) || load('pt-shop') || window.PT_NAME || brand().name);
   if (!i.first)
-    return `<div class="signin"><img class="logo" src="brand/falcon.png" alt=""><p class="big">Welcome</p><div class="empty">Opening your invite…</div></div>`;
-  return `<div class="signin"><img class="logo" src="brand/falcon.png" alt=""><p class="big">Welcome, ${esc(i.first)}</p><p class="sub" style="text-align:center;margin:0 0 18px">Set up your ${shop} team account</p>
+    return `<div class="signin"><img class="logo" src="${esc(brand().logo)}" alt=""><p class="big">Welcome</p><div class="empty">Opening your invite…</div></div>`;
+  return `<div class="signin"><img class="logo" src="${esc(brand().logo)}" alt=""><p class="big">Welcome, ${esc(i.first)}</p><p class="sub" style="text-align:center;margin:0 0 18px">Set up your ${shop} team account</p>
     <div class="card"><form class="stack" data-form="join">
       <label class="f">Your name<input value="${esc(i.name)}" disabled></label>
       <label class="f">Mobile phone<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="(214) 555-0123" required></label>
@@ -1267,13 +1363,13 @@ function viewWelcome() {
 function viewJoined() {
   const j = joined,
     ios = isIOS() && !standalone();
-  return `<div class="signin"><img class="logo" src="brand/falcon.png" alt=""><p class="big">You're all set, ${esc(j.first)}</p>
+  return `<div class="signin"><img class="logo" src="${esc(brand().logo)}" alt=""><p class="big">You're all set, ${esc(j.first)}</p>
     <div class="card"><div class="row" style="display:block"><b>Your sign-in</b><div class="sub" style="margin-top:4px">First name <b>${esc(j.first)}</b> · code <span class="code">${esc(j.code)}</span> (the last 4 digits of your phone)</div></div>
       ${
         standalone()
           ? ''
           : ios
-            ? `<div class="row" style="display:block"><b>Put the app on your home screen</b><div class="sub" style="margin-top:4px">Tap <b>Share</b> <span aria-hidden="true">⬆︎</span> at the bottom of Safari, then <b>Add to Home Screen</b>, then <b>Add</b>. Open Peregrine from your home screen and sign in with the name and code above.</div></div>`
+            ? `<div class="row" style="display:block"><b>Put the app on your home screen</b><div class="sub" style="margin-top:4px">Tap <b>Share</b> <span aria-hidden="true">⬆︎</span> at the bottom of Safari, then <b>Add to Home Screen</b>, then <b>Add</b>. Open ${esc(brand().name)} from your home screen and sign in with the name and code above.</div></div>`
             : `<div class="row" style="display:block"><b>Install the app</b><div class="sub" style="margin-top:4px">${installEvt ? '<button class="btn sm go" data-install>Install</button>' : 'In Chrome, tap <b>⋮</b> then <b>Add to Home screen</b> (or <b>Install app</b>).'}</div></div>`
       }</div>
     <button class="btn go" data-joindone style="width:100%">${ios ? 'Keep using it in Safari' : 'Open the app'}</button><i class="sprig" aria-hidden="true"></i></div>`;
@@ -1284,7 +1380,7 @@ function mustRead() {
   return (data.announcements || []).filter((a) => a.mustAck && !a.read);
 }
 function viewMustRead(a, left) {
-  return `<div class="gate"><div class="gate-in"><img class="mark" src="brand/bird-gold.png" alt=""><p class="sub" style="margin:0 0 6px">${left > 1 ? `1 of ${left} · ` : ''}Please read before you continue</p>
+  return `<div class="gate"><div class="gate-in"><img class="mark" src="${esc(brand().mark)}" alt=""><p class="sub" style="margin:0 0 6px">${left > 1 ? `1 of ${left} · ` : ''}Please read before you continue</p>
     <h1 style="margin-bottom:8px">${esc(a.title)}</h1><div class="msg" style="font-size:1.05rem">${linkify(esc(a.message))}</div>
     <p class="sub">From ${esc(a.from)} · ${ago(a.posted)}</p><button class="btn go" data-ack="${esc(a.id)}" style="width:100%;margin-top:14px">I've read this</button></div></div>`;
 }
@@ -3722,11 +3818,11 @@ function viewPush() {
   if (!P.ready)
     top = `<div class="empty">Push notifications aren't set up for the shop yet.${mgr() ? ' Fill in the Push settings in the sheet.' : ' Ask a manager.'}</div>`;
   else if (pushNeedsHome())
-    top = `<div class="row"><div class="txt"><b>First, add the app to your Home Screen</b><div class="sub">iPhones only send notifications to apps on the Home Screen.<br>1. Tap the Share button <b>⎋</b> at the bottom of Safari.<br>2. Tap <b>Add to Home Screen</b>, then <b>Add</b>.<br>3. Open Peregrine from your Home Screen and come back here.</div></div></div>`;
+    top = `<div class="row"><div class="txt"><b>First, add the app to your Home Screen</b><div class="sub">iPhones only send notifications to apps on the Home Screen.<br>1. Tap the Share button <b>⎋</b> at the bottom of Safari.<br>2. Tap <b>Add to Home Screen</b>, then <b>Add</b>.<br>3. Open ${esc(brand().name)} from your Home Screen and come back here.</div></div></div>`;
   else if (!pushOK())
     top = '<div class="empty">This browser can\'t get notifications. On iPhone you need iOS 16.4 or newer.</div>';
   else if (Notification.permission === 'denied')
-    top = `<div class="row"><div class="txt"><b>Notifications are blocked</b><div class="sub">${isIOS() ? 'Open iPhone Settings › Notifications › Peregrine and allow them, then come back.' : "Allow notifications for this site in the browser's site settings, then reload."}</div></div></div>`;
+    top = `<div class="row"><div class="txt"><b>Notifications are blocked</b><div class="sub">${isIOS() ? 'Open iPhone Settings › Notifications › ' + brand().name + ' and allow them, then come back.' : "Allow notifications for this site in the browser's site settings, then reload."}</div></div></div>`;
   else
     top = on
       ? `<div class="row"><div class="txt"><b>On for this ${deviceKind()}</b><div class="sub">${esc(deviceName())}</div></div><span class="pill ok">On</span></div>
@@ -4341,7 +4437,7 @@ function viewRecipes(o) {
   if (recSel && recById(recSel)) return viewRecipe(recById(recSel), o);
   recSel = '';
   if (mgr()) loadRecCost();
-  const head = `${o.back || ''}<div class="rb-hero"><div class="rb-mark" aria-hidden="true"></div><div><div class="rb-eye">Peregrine Coffee Roasters</div><h1>${esc(o.prepOnly && (!o.title || /^recipes?$/i.test(o.title)) ? 'Prep recipes' : o.title && !/^recipes?$/i.test(o.title) ? o.title : 'Recipe Book')}</h1><div class="rb-sub">${[!o.prepOnly && rs.filter((r) => r.type === 'Drink').length + ' drinks', !o.drinksOnly && rs.filter((r) => r.type === 'Prep').length + ' prep'].filter(Boolean).join(' · ')}</div></div></div>`;
+  const head = `${o.back || ''}<div class="rb-hero"><div class="rb-mark" aria-hidden="true"></div><div><div class="rb-eye">${esc(brand().company)}</div><h1>${esc(o.prepOnly && (!o.title || /^recipes?$/i.test(o.title)) ? 'Prep recipes' : o.title && !/^recipes?$/i.test(o.title) ? o.title : 'Recipe Book')}</h1><div class="rb-sub">${[!o.prepOnly && rs.filter((r) => r.type === 'Drink').length + ' drinks', !o.drinksOnly && rs.filter((r) => r.type === 'Prep').length + ' prep'].filter(Boolean).join(' · ')}</div></div></div>`;
   const docs = (o.docs || []).length ? `<h2>Documents</h2><div class="card">${o.docs.map(resRow).join('')}</div>` : '';
   if (!rs.length)
     return `${head}<div class="card"><div class="empty">${
@@ -4538,7 +4634,7 @@ function viewRecipe(r, o) {
     ${prev ? `<button class="btn sm" data-recipe="${esc(prev.id)}" data-swipe="prev" aria-label="Previous: ${esc(prev.name)}">‹</button>` : ''}${next ? `<button class="btn sm" data-recipe="${esc(next.id)}" data-swipe="next" aria-label="Next: ${esc(next.name)}">›</button>` : ''}</div>
     ${r.hidden ? `<div class="card rc-hidden"><div class="row"><div class="txt"><b>Hidden from the team</b><div class="sub">Only managers can see this recipe.</div></div>${canEditRec() ? `<button class="btn sm" data-recshow="${esc(r.id)}" data-on="1">Show it</button>` : ''}</div></div>` : ''}
     <article class="rc ${prep ? 'prep' : 'drink'}">
-      <header class="rc-head"><div class="rc-brand"><img src="brand/bird-gold.png" alt=""><span>Peregrine${r.cat ? ' · ' + esc(r.cat) : ''}</span></div>
+      <header class="rc-head"><div class="rc-brand"><img src="${esc(brand().mark)}" alt=""><span>${esc(brand().name)}${r.cat ? ' · ' + esc(r.cat) : ''}</span></div>
         <h1 class="rc-title">${esc(r.name)}</h1>
         ${chips.length ? `<div class="rc-meta">${chips.map(([k, v]) => `<span><small>${k}</small>${v}</span>`).join('')}</div>` : ''}
       </header>
@@ -4548,7 +4644,7 @@ function viewRecipe(r, o) {
       ${steps ? `<section><h2 class="rc-h">${prep ? 'Method' : 'Build'}</h2><ol class="rc-steps">${steps}</ol>${n > 1 ? '<p class="sub rc-hint">Tap a step to tick it off.</p>' : ''}</section>` : ''}
       ${recPrepCard(r)}
       ${r.notes ? `<section class="rc-note"><h2 class="rc-h">Good to know</h2><p>${linkify(esc(r.notes)).replace(/\n/g, '<br>')}</p></section>` : ''}
-      <footer class="rc-foot"><span class="rc-branch" aria-hidden="true"></span>Peregrine Coffee Roasters</footer>
+      <footer class="rc-foot"><span class="rc-branch" aria-hidden="true"></span>${esc(brand().company)}</footer>
     </article>
     ${
       mgr()
@@ -5127,6 +5223,74 @@ async function setupLoad() {
   if (r) SETUP.d = r;
   render();
 }
+/** Branding: a preview of the top bar, a button and a heading in this shop's look, plus logo and icon uploads. */
+function setupBrandBox() {
+  const B = brand(),
+    D = SETUP.d || {},
+    sb = D.brand || {};
+  const up = (kind, label, help, has) => `<div style="display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 12px;align-items:start;padding:6px 0"><img src="${esc(kind === 'icon' ? B.mark : B.logo)}" alt="" style="width:56px;height:56px;object-fit:contain;border-radius:${kind === 'icon' ? '12px' : '8px'};background:var(--soft);grid-row:span 2">
+    <div><b>${label}</b><div class="sub">${help}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm" style="cursor:pointer">${has ? 'Change' : 'Upload'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-brandup="${kind}" hidden></label>
+    ${has ? `<button class="btn sm" data-setup="brandclear" data-kind="${kind}">Remove</button>` : ''}</div></div>`;
+  return `<div style="border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:6px;min-width:0">
+      <div style="background:var(--bar);color:var(--on-bar);padding:10px 14px;display:flex;align-items:center;gap:10px"><img src="${esc(B.mark)}" alt="" style="width:26px;height:26px;object-fit:contain;border-radius:6px"><span style="font-family:var(--head);letter-spacing:.06em;text-transform:uppercase">${esc(B.name)}</span></div>
+      <div style="padding:12px 14px;display:grid;gap:8px;background:var(--card)"><div style="font-family:var(--head);font-size:1.3rem;text-transform:uppercase">Good morning</div><div class="sub">This is how ${esc(B.name)} looks in the app.</div><button class="btn go" type="button" tabindex="-1">Clock in</button></div></div>
+    ${up('logo', 'Logo', 'Sign-in and loading screens. A wide or round logo on a clear background works best.', sb.logo)}
+    ${up('icon', 'App icon', 'Square. Home screen and the top bar. Re-add the app to the home screen to see a new icon there.', sb.icon)}`;
+}
+/** Shrinks an uploaded image on the phone before it's sent: a logo fits in 600 px, an icon is a 512 px square on white. */
+function brandShrink(file, kind) {
+  return new Promise((res, rej) => {
+    const img = new Image(),
+      url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement('canvas'),
+        x = c.getContext('2d');
+      if (kind === 'icon') {
+        c.width = c.height = 512;
+        x.fillStyle = '#ffffff';
+        x.fillRect(0, 0, 512, 512);
+        const s = Math.min(img.width, img.height); // centre crop to a square
+        x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 512, 512);
+      } else {
+        const k = Math.min(1, 600 / Math.max(img.width, img.height));
+        c.width = Math.max(1, Math.round(img.width * k));
+        c.height = Math.max(1, Math.round(img.height * k));
+        x.drawImage(img, 0, 0, c.width, c.height);
+      }
+      URL.revokeObjectURL(url);
+      let out = c.toDataURL('image/png');
+      if (out.length > 420000) out = c.toDataURL('image/jpeg', 0.88); // photos: smaller as JPEG
+      res(out);
+    };
+    img.onerror = () => rej(new Error("That file isn't an image this phone can read"));
+    img.src = url;
+  });
+}
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches && t.matches('[data-colorfor]')) {
+    const f = t.closest('form') && [...t.closest('form').querySelectorAll('[data-label]')].find((n) => n.dataset.label === t.dataset.colorfor);
+    if (f) f.value = t.value;
+  }
+});
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (!(t.matches && t.matches('[data-brandup]')) || !t.files || !t.files[0]) return;
+  try {
+    const dataUrl = await brandShrink(t.files[0], t.dataset.brandup);
+    const r = await setupCall('brandUpload', { kind: t.dataset.brandup, data: dataUrl });
+    if (r) {
+      SETUP.d = r;
+      save('pt-brandver', ''); // fetch the new image
+      await refresh();
+      toast(t.dataset.brandup === 'icon' ? 'App icon saved' : 'Logo saved');
+    }
+  } catch (err) {
+    toast(String(err.message || err));
+  }
+  render();
+});
 /** One setting as a form field; data-label carries the setting's name back to the save. */
 function setupField(x) {
   const k = x.kind,
@@ -5137,8 +5301,10 @@ function setupField(x) {
     inner = `<select ${a}><option ${/^on$/i.test(v) ? 'selected' : ''}>On</option><option ${/^off$/i.test(v) ? 'selected' : ''}>Off</option></select>`;
   else if (k.indexOf('select:') === 0) {
     const opts = k.slice(7).split('|');
-    inner = `<select ${a}>${opts.indexOf(v) < 0 ? `<option selected value="${esc(v)}">${esc(v || '–')}</option>` : ''}${opts.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-  } else if (k === 'list') inner = `<textarea ${a} rows="2">${esc(v)}</textarea>`;
+    inner = `<select ${a}>${opts.indexOf(v) < 0 ? `<option selected value="${esc(v)}">${esc(v || '–')}</option>` : ''}${opts.map((o) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || 'App default')}</option>`).join('')}</select>`;
+  } else if (k === 'color')
+    inner = `<span style="display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center"><input type="color" data-colorfor="${esc(x.label)}" value="${/^#[0-9a-f]{6}$/i.test(v) ? esc(v) : '#2f4a44'}" style="width:52px;height:44px;padding:2px" ${x.locked ? 'disabled' : ''}><input ${a} type="text" maxlength="7" placeholder="App default" value="${esc(v)}"></span>`;
+  else if (k === 'list') inner = `<textarea ${a} rows="2">${esc(v)}</textarea>`;
   else if (k === 'secret') inner = `<input ${a} type="password" autocomplete="off" placeholder="${v ? 'Set – type to replace' : 'Not set'}">`;
   else {
     const type = k === 'date' ? 'date' : k === 'time' ? 'time' : k === 'link' || k === 'folder' ? 'url' : 'text',
@@ -5174,7 +5340,7 @@ function viewSetup() {
     .map((g, i) => {
       const open = SETUP.open === g.name;
       return `<div class="card">${rowBtn(`data-setup="open" data-g="${esc(g.name)}" aria-expanded="${open}"`, `<div class="txt"><b>${esc(g.name)}</b>${g.desc ? `<div class="sub">${esc(g.desc)}</div>` : ''}</div><span>${open ? '▾' : '›'}</span>`)}
-      ${open ? `<form class="stack" data-form="setup-${i}" onsubmit="return false">${g.fields.map(setupField).join('')}<button class="btn go" data-setup="saveg" data-g="${esc(g.name)}" ${SETUP.busy ? 'disabled' : ''}>Save ${esc(g.name.toLowerCase())}</button></form>` : ''}</div>`;
+      ${open ? `<form class="stack" data-form="setup-${i}" onsubmit="return false">${g.brand ? setupBrandBox() : ''}${g.fields.map(setupField).join('')}<button class="btn go" data-setup="saveg" data-g="${esc(g.name)}" ${SETUP.busy ? 'disabled' : ''}>Save ${esc(g.name.toLowerCase())}</button></form>` : ''}</div>`;
     })
     .join('');
   const content = `<h2>Manual, SOPs & lists</h2><div class="card">${(D.tabs || [])
@@ -5291,6 +5457,16 @@ document.addEventListener('click', async (e) => {
     }
     return render();
   }
+  if (d.setup === 'brandclear') {
+    if (!confirm('Remove the ' + (d.kind === 'icon' ? 'app icon' : 'logo') + '? The app goes back to its default one.')) return;
+    const r = await setupCall('brandClear', { kind: d.kind });
+    if (r) {
+      SETUP.d = r;
+      save('pt-brandver', '');
+      await refresh();
+    }
+    return render();
+  }
   if (d.setup === 'folders') {
     const r = await setupCall('folders');
     if (r) {
@@ -5384,6 +5560,9 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+/** The footer line on More and Settings: the app's name and server version, and "The Shop by Comorant Services" unless white-label. */
+const poweredLine = () =>
+  `<p class="sub" style="text-align:center">${esc(brand().product)} · server ${esc((data && data.version) || '')}${brand().poweredBy ? `<br>${esc(PRODUCT.name)} by ${esc(PRODUCT.by)}` : ''}</p>`;
 /** Master Admin: turn parts of the app on or off for this shop. */
 function viewMaster() {
   if (!data.master) return viewMoreList();
@@ -5701,7 +5880,7 @@ function hoItem(h) {
       `<div class="txt"><b>${h.mine ? 'You' : 'From ' + who}</b> <span class="sub">· ${when}</span><div class="sub hogist">${esc(gist.replace(/\s*\n+\s*/g, ' '))}</div></div><span class="sub">›</span>`
     )}</div>`;
   const readBy = h.readers && h.readers.length ? `<div class="row"><div class="txt sub">Read by ${h.readers.map((n) => esc(first(n))).join(', ')}</div></div>` : '';
-  return `<div class="card hoitem"><div class="row"><img class="trmark" src="brand/bird-gold.png" alt=""><div class="txt"><b>${h.mine ? 'Your handoff' : 'From ' + who}</b><div class="sub">${when}${forTxt ? ' · ' + forTxt : ''}</div></div>${h.read ? `<button class="btn sm" data-hotoggle="${esc(h.id)}">Hide</button>` : `<button class="btn sm go" data-horead="${esc(h.id)}">Got it</button>`}</div>
+  return `<div class="card hoitem"><div class="row"><img class="trmark" src="${esc(brand().mark)}" alt=""><div class="txt"><b>${h.mine ? 'Your handoff' : 'From ' + who}</b><div class="sub">${when}${forTxt ? ' · ' + forTxt : ''}</div></div>${h.read ? `<button class="btn sm" data-hotoggle="${esc(h.id)}">Hide</button>` : `<button class="btn sm go" data-horead="${esc(h.id)}">Got it</button>`}</div>
       ${part('Ran out or running low', h.low)}${part('Prepped', h.prepped)}${part('Equipment or issues', h.issues)}${part('Note', h.note)}${readBy}</div>`;
 }
 /** Today: handoffs from the last day – unread ones open, read ones folded to one line. */
@@ -5981,7 +6160,7 @@ function trDiff(a, b) {
 function trAlertHtml() {
   const al = (TRN.home && TRN.home.alerts) || [];
   if (!al.length) return '';
-  return `<h2>Recipe changes</h2><div class="card tralert"><div class="row"><img class="trmark" src="brand/bird-gold.png" alt=""><div class="txt"><b>${al.length} recipe change${al.length > 1 ? 's' : ''} since you last checked</b><div class="sub">Read the new builds before your next shift. Tap one to see what changed.</div></div></div>
+  return `<h2>Recipe changes</h2><div class="card tralert"><div class="row"><img class="trmark" src="${esc(brand().mark)}" alt=""><div class="txt"><b>${al.length} recipe change${al.length > 1 ? 's' : ''} since you last checked</b><div class="sub">Read the new builds before your next shift. Tap one to see what changed.</div></div></div>
     ${al.map((c) => `<details class="row"><summary><b>${trEsc(c.recipe)}</b> <span class="pill mute">${trEsc(c.change)}</span><div class="sub">${trEsc(c.type)} · ${trEsc(c.date)}</div></summary>${c.change === 'Removed' ? '<p class="sub">Taken off the recipe list.</p>' : trDiff(c.before, c.after)}</details>`).join('')}
     <div class="row"><div class="txt"></div><button class="btn sm go" data-tr="recipeok">Got it</button></div></div>`;
 }
@@ -6018,7 +6197,7 @@ function trSkillsView() {
 function trStudyView() {
   if (!tdata || Date.now() - tAt > 60000) loadTests();
   const H = TRN.home || {};
-  const gate = H.manual && H.manual.gates && !H.manual.acked && !mgr() ? `<div class="hint trlock"><img class="trmark" src="brand/bird-gold.png" alt=""><span>Read and sign the <button class="linkbtn" data-trsub="manual">Employee Manual</button> to unlock the tests.</span></div>` : '';
+  const gate = H.manual && H.manual.gates && !H.manual.acked && !mgr() ? `<div class="hint trlock"><img class="trmark" src="${esc(brand().mark)}" alt=""><span>Read and sign the <button class="linkbtn" data-trsub="manual">Employee Manual</button> to unlock the tests.</span></div>` : '';
   if (!tdata) return gate + '<div class="card"><div class="empty">Loading…</div></div>';
   if (!tdata.portal) return gate + '<div class="card"><div class="empty">The study guides and tests aren\'t connected yet. A manager needs to add Settings › Training service secret.</div></div>';
   if (!trainSrc || Date.now() > trainUntil) {
@@ -6069,7 +6248,7 @@ function trManualView() {
     <form class="stack" onsubmit="return false"><label class="f">Chapter<select data-trchap>${toc}</select></label></form></div>`;
   if (!st.acked && (n === P.length || st.complete))
     h += `<h2>Acknowledgment</h2><div class="card"><form class="stack" onsubmit="return false"><div>You've read every section. Sign below to finish.</div>
-      <label class="trcheck"><input type="checkbox" id="trackok"> I have read the Peregrine Employee Manual and agree to follow it.</label>
+      <label class="trcheck"><input type="checkbox" id="trackok"> I have read the ${esc(brand().company)} Employee Manual and agree to follow it.</label>
       <label class="f">Type your full name to sign<input id="tracknm" placeholder="${trEsc(data.me.name)}" autocomplete="off"></label><button class="btn go" data-tr="manack">Sign</button></form></div>`;
   h += `<h2>Chapter ${p.ci + 1} · ${trEsc(c.title)}</h2><div class="card trdoc"><div class="trbody">`;
   if (p.kind === 'sec') {
@@ -6701,7 +6880,7 @@ function viewTeam() {
       <input class="linkbox" readonly value="${esc(inviteLink(inv))}" aria-label="Invite link" onclick="this.select()">
       <div class="btns" style="margin-top:8px">${navigator.share ? `<button class="btn sm go" data-shareinvite="${esc(inv.id)}">Share…</button>` : ''}<button class="btn sm ${navigator.share ? '' : 'go'}" data-copyinvite="${esc(inv.id)}">Copy</button>
         ${inv.phone ? `<a class="btn sm" href="sms:${esc(inv.phone.replace(/[^\d+]/g, ''))}${isIOS() ? '&' : '?'}body=${encodeURIComponent(inviteText(inv))}">Text it</a>` : ''}
-        ${inv.email ? `<a class="btn sm" href="mailto:${esc(inv.email)}?subject=${encodeURIComponent('Your Peregrine team app')}&body=${encodeURIComponent(inviteText(inv))}">Email it</a>` : ''}
+        ${inv.email ? `<a class="btn sm" href="mailto:${esc(inv.email)}?subject=${encodeURIComponent('Your ' + brand().name + ' team app')}&body=${encodeURIComponent(inviteText(inv))}">Email it</a>` : ''}
         <button class="btn sm" data-dismiss>Done</button></div>
       <div class="sub" style="margin-top:6px">Each link works once.</div></div>`
       : inv
@@ -6789,7 +6968,7 @@ function viewMoreList() {
       ${setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : ''}
       ${data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : ''}</div>
     <div class="card">${item('settings', 'Settings', 'Notifications, reminders, look, sign out')}</div>
-    <p class="sub" style="text-align:center">Peregrine Team · server ${esc(data.version || '')}</p>`;
+    ${poweredLine()}`;
 }
 /** Settings: everything about this person and this phone, in one place (phone: from More; desktop: in the sidebar). */
 function viewSettings() {
@@ -6803,7 +6982,7 @@ function viewSettings() {
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
     <h2>Shop iPad</h2><div class="card"><div class="row"><div class="txt sub">Signed in as <b>${esc(data.me.name)}</b>. It stays signed in. Signing out takes this iPad's 4-digit code; a manager can also sign it out from Team by giving it a new code.</div><button class="btn sm" data-signout>Sign out</button></div></div>
-    <p class="sub" style="text-align:center">Peregrine Team · server ${esc(data.version || '')}</p>`;
+    ${poweredLine()}`;
   pushCheck();
   const item = (k, label, sub) =>
       rowBtn(
@@ -6831,7 +7010,7 @@ function viewSettings() {
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
     <h2>${esc(data.me.name)} · ${esc(data.me.role)}</h2><div class="card"><div class="row"><div class="txt sub">Signed in on this ${deviceKind()}.${!standalone() && !wide() ? ' Tip: add this app to your home screen.' : ''}</div><button class="btn sm" data-signout>Sign out</button></div></div>
-    <p class="sub" style="text-align:center">Peregrine Team · server ${esc(data.version || '')}</p>`;
+    ${poweredLine()}`;
 }
 
 /* ---------- loading screen (in index.html, so it shows before this file has even loaded) ---------- */
@@ -7234,7 +7413,7 @@ function sleepEl() {
     el.hidden = true;
     el.setAttribute('aria-label', 'Tap to wake');
     el.innerHTML =
-      '<div class="sl-in"><img src="brand/falcon.png" alt="Peregrine"><div class="sl-name">Peregrine</div><div class="sl-tap">Tap to start</div></div>';
+      `<div class="sl-in"><img src="${esc(brand().logo)}" alt=""><div class="sl-name">${esc(brand().name)}</div><div class="sl-tap">Tap to start</div></div>`;
     document.body.appendChild(el);
   }
   return el;
@@ -7773,13 +7952,19 @@ function render() {
     $('#refresh').hidden = true;
     $('#overlay').innerHTML = '';
     lastMainHtml = lastOvHtml = '';
-    setShop(load('pt-shop') || window.PT_NAME || 'Peregrine');
+    applyBrand();
+    setShop(load('pt-shop') || window.PT_NAME || brand().name);
     $('#main').innerHTML = TOKEN ? '<div class="empty">Loading…</div>' : viewSignIn();
     navRecord();
     return;
   }
   data.meId = data.me.id;
-  const short = String(data.name || 'Peregrine').replace(/\s+(coffee|roasters?|roastery|co\.?)\b.*$/i, '') || data.name;
+  applyBrand();
+  if (data.brand && data.brand.ver !== brandSeen) {
+    brandSeen = data.brand.ver;
+    brandSync();
+  }
+  const short = (data.brand && data.brand.name) || String(data.name || brand().name).replace(/\s+(coffee|roasters?|roastery|co\.?)\b.*$/i, '') || data.name;
   setShop(short);
   save('pt-shop', short);
   $('#refresh').hidden = false;
@@ -8380,7 +8565,7 @@ document.addEventListener('click', async (e) => {
     if (d.shareinvite) {
       navigator
         .share({
-          title: 'Peregrine team app',
+          title: brand().name + ' team app',
           text: inviteText(u)
             .replace(inviteLink(u), '')
             .replace(/\n\n\n/, '\n\n'),

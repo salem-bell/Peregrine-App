@@ -1,5 +1,5 @@
 /**
- * Peregrine Team – the Training tab's server side (everything except tests and study guides, which stay in the
+ * The Shop – the Training tab's server side (everything except tests and study guides, which stay in the
  * test portal). Lives next to Code.gs in the same Apps Script project, in both location sheets.
  *
  *  - Employee Manual: read it in the app, then sign (Manual progress, Manual acks tabs).
@@ -290,7 +290,7 @@ function trPdf_(ss, folder, name, title, sub, fields, extra) {
     '.sub{color:#666;margin:4px 0 18px}.brand{font-size:9pt;letter-spacing:2px;color:#1e5662}table{width:100%;border-collapse:collapse}' +
     'td{border:1px solid #ccc;padding:7px 9px;vertical-align:top}td.k{width:32%;background:#f3f0ea;font-weight:bold}.sig{margin-top:22px;padding:10px;border:1px solid #ccc}' +
     '.foot{margin-top:24px;font-size:8.5pt;color:#777}</style></head><body><div class="brand">' +
-    e((setting_(ss, 'Shop name') || 'Peregrine').toUpperCase()) +
+    e((setting_(ss, 'Shop name') || 'Team').toUpperCase()) +
     '</div><h1>' +
     e(title) +
     '</h1><div class="sub">' +
@@ -302,7 +302,7 @@ function trPdf_(ss, folder, name, title, sub, fields, extra) {
       .join('') +
     '</table>' +
     (extra || '') +
-    '<div class="foot">Filed from the Peregrine Team app. Electronic signatures are recorded with the signer\'s app sign-in.</div></body></html>';
+    '<div class="foot">Filed from the team app. Electronic signatures are recorded with the signer\'s app sign-in.</div></body></html>';
   const blob = Utilities.newBlob(html, 'text/html', name + '.html').getAs(MimeType.PDF).setName(name + '.pdf');
   return folder.createFile(blob);
 }
@@ -592,7 +592,7 @@ function trRecipeWatch_(ss) {
         users.map((u) => ({
           uid: String(u[6]),
           kind: 'news',
-          title: 'Peregrine · recipe ' + (rows.length === 1 ? 'change: ' + rows[0][2] : 'changes: ' + rows.length),
+          title: (setting_(ss, 'App name') || setting_(ss, 'Shop name') || 'Team') + ' · recipe ' + (rows.length === 1 ? 'change: ' + rows[0][2] : 'changes: ' + rows.length),
           body: 'Read the new build in Training before your next shift.',
           url: '?go=tests',
           tag: 'recipes',
@@ -956,9 +956,9 @@ function trMenuDoc_(ss) {
     H = DocumentApp.ParagraphHeading;
   b.clear();
   const top = b.getParagraphs()[0]; // setText() returns nothing: don't chain off it
-  top.setText((setting_(ss, 'Shop name') || 'Peregrine') + ' · Drink Build Menu');
+  top.setText((setting_(ss, 'Shop name') || 'Team') + ' · Drink Build Menu');
   top.setHeading(H.TITLE);
-  b.appendParagraph('Kept in step with the Recipes tab in the Peregrine Team app. Updated ' + trDay_(ss, new Date()) + '. Edit recipes in the app, not here: this document is rewritten whenever a recipe changes.').setItalic(true);
+  b.appendParagraph('Kept in step with the Recipes tab in the team app. Updated ' + trDay_(ss, new Date()) + '. Edit recipes in the app, not here: this document is rewritten whenever a recipe changes.').setItalic(true);
   b.appendParagraph('Syrup families: clear syrups (vanilla, lavender, juniper, Honey Simple) 32g · dark syrups (mocha, brown sugar, caramel, maple, white chocolate) 40g. Same grams hot or iced unless a recipe says otherwise. Espresso: house 17.5g, single origin 18g, 20–24 sec, 1.5oz.').setItalic(false);
   let cat = '';
   rows.forEach((r) => {

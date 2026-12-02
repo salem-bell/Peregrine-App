@@ -1,5 +1,5 @@
 /**
- * Peregrine Team – Shop setup (More › Shop setup in the app). Lives next to Code.gs and Training.gs in every
+ * The Shop – Shop setup (More › Shop setup in the app). Lives next to Code.gs and Training.gs in every
  * location's Apps Script project.
  *
  * A manager (or Master Admin) sets the whole shop up from the app, and it is written into this sheet:
@@ -17,7 +17,7 @@ const SETUP_SETTINGS_ = [
   ['Address', '', 'Street, city, state and ZIP. Shows wherever the Manual says {{address}}.'],
   ['Phone', '', "The shop's phone number. {{phone}} in the Manual."],
   ['Hours', '', 'Opening hours, e.g. Mon–Fri 6am–6pm · Sat 7am–6pm · Sun 7am–3pm. {{hours}} in the Manual.'],
-  ['Instagram', '', 'e.g. @peregrine. {{instagram}} in the Manual.'],
+  ['Instagram', '', 'e.g. @yourshop. {{instagram}} in the Manual.'],
   ['Website', '', '{{website}} in the Manual.'],
   ['Guest Wi-Fi network', '', '{{wifi}} in the Manual.'],
   ['Guest Wi-Fi password', '', '{{wifi password}} in the Manual.'],
@@ -35,6 +35,13 @@ const SETUP_SETTINGS_ = [
   ['Pay period length (days)', '', 'For Pay period = Custom: how many days each pay period lasts, counted from Pay period starts on.'],
   ['Pay period split day', '15', 'For Twice a month: the last day of the first half (15 = 1st–15th and 16th–end of the month).'],
   ['State rules last applied', '', 'Filled in by the app when it applies the state rules.'],
+  ['App name', '', 'Short name on the top bar, the sign-in screen and the home-screen icon, e.g. "Main Street". Blank = Shop name.'],
+  ['Company name', '', 'The full business name on recipe cards and printouts, e.g. "Main Street Coffee Co." Blank = Shop name.'],
+  ['Brand color', '', "Main color: the top bar and main buttons. Pick one dark enough for white text. Blank = the app's own colors."],
+  ['Accent color', '', 'Second color: links, highlights and selected tabs. Blank = the Brand color.'],
+  ['Heading font', '', "Font for headings (free Google Fonts, so any client can use them). Blank = the app's own."],
+  ['Brand logo', '', 'The logo on sign-in and loading screens (uploaded in Shop setup › Branding; the file is in Drive folder › Branding).'],
+  ['Brand icon', '', 'The square icon for the home screen and the small mark on the top bar (uploaded in Shop setup › Branding).'],
   ['Drive folder', '', "This shop's folder in Drive. HR records, Training records, Payroll and Documents are made inside it the first time something is filed (Shop setup can make it for you)."],
 ];
 
@@ -79,7 +86,20 @@ function setupFill_(text) {
 
 /* ---------------- what the setup screen edits ---------------- */
 // kinds: text, long, money, number, onoff, select:<a|b|c>, date, time, link, folder, list, master, secret
+const BRAND_FONTS_ = ['Oswald', 'Bebas Neue', 'Archivo Narrow', 'Barlow Condensed', 'Josefin Sans', 'Montserrat', 'DM Serif Display', 'Playfair Display', 'Fraunces', 'Space Grotesk'];
 const SETUP_GROUPS_ = [
+  {
+    name: 'Branding',
+    desc: 'Your name, logo, icon, colors and heading font. Images are kept in Drive folder › Branding.',
+    brand: true,
+    fields: [
+      ['App name', 'text'],
+      ['Company name', 'text'],
+      ['Brand color', 'color'],
+      ['Accent color', 'color'],
+      ['Heading font', 'select:|' + BRAND_FONTS_.join('|')],
+    ],
+  },
   {
     name: 'Shop profile',
     desc: 'Shown in the Manual wherever it says {{address}}, {{hours}} and so on.',
@@ -297,6 +317,13 @@ function setupApi_(token, call, a) {
       return setupDeleteRow_(ss, me, a);
     case 'folders':
       return setupFolders_(ss, me);
+    case 'brandUpload':
+      return Object.assign(brandUpload_(ss, me, a), setupLoad_(ss, me, master));
+    case 'brandClear':
+      setupWriteSetting_(ss, a.kind === 'icon' ? 'Brand icon' : 'Brand logo', '');
+      CacheService.getScriptCache().remove('BRAND_IMG');
+      setupAudit_(ss, me, 'Shop setup: removed the ' + (a.kind === 'icon' ? 'icon' : 'logo'));
+      return setupLoad_(ss, me, master);
     case 'law':
       return Object.assign({ law: setupApplyLaw_(ss, me) }, setupLoad_(ss, me, master));
     case 'docs':
@@ -317,6 +344,7 @@ function setupLoad_(ss, me, master) {
   const groups = SETUP_GROUPS_.filter((g) => !g.master || master).map((g) => ({
     name: g.name,
     desc: g.desc,
+    brand: !!g.brand,
     fields: g.fields.map(([label, kind]) => {
       const r = find(label),
         secret = kind === 'secret';
@@ -334,6 +362,7 @@ function setupLoad_(ss, me, master) {
     progress: setupProgress_(ss),
     folder: setupFolderUrl_(ss),
     newLoc: setupIsNew_(),
+    brand: brandState_(ss),
     tokens: Object.keys(SETUP_TOKENS_),
   };
 }
@@ -388,6 +417,7 @@ function setupSaveSettings_(ss, me, master, values) {
     if (kind === 'onoff' && v && !/^(on|off)$/i.test(v)) throw new Error(label + ' is On or Off');
     if (kind === 'date' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error(label + ' needs a date');
     if (kind === 'time' && v && !/^\d{1,2}:\d{2}$/.test(v)) throw new Error(label + ' needs a time like 19:00');
+    if (kind === 'color' && v && !/^#[0-9a-f]{6}$/i.test(v)) throw new Error(label + ' needs a color like #2f5d50');
     v = clean_(v, kind === 'list' || kind === 'text' ? 2000 : 500);
     let i = labels.indexOf(label);
     if (i < 0) {
@@ -405,6 +435,7 @@ function setupSaveSettings_(ss, me, master, values) {
   if (changed.length) {
     dirty_('Settings');
     MEMO_ = {};
+    CacheService.getScriptCache().remove('BRAND_IMG');
     setupAudit_(ss, me, 'Shop setup: changed ' + changed.join(', '));
     if (changed.some((l) => ['State', 'City or county', 'Follow state law'].indexOf(l) >= 0)) law = setupApplyLaw_(ss, me);
   }
@@ -533,7 +564,7 @@ function shopRoot_(ss, make) {
     parent = parents.hasNext() ? parents.next() : DriveApp.getRootFolder(),
     same = parent.getFoldersByName(name),
     f = same.hasNext() ? same.next() : parent.createFolder(name);
-  f.setDescription('Files the Peregrine Team app makes for ' + (setting_(ss, 'Shop name') || 'this shop') + '. Linked from Settings › Drive folder.');
+  f.setDescription('Files the team app makes for ' + (setting_(ss, 'Shop name') || 'this shop') + '. Linked from Settings › Drive folder.');
   setupWriteSetting_(ss, 'Drive folder', f.getUrl());
   return f;
 }
@@ -848,4 +879,63 @@ function setupLawTick_(ss) {
       push_(ss, us.map((u) => ({ uid: String(u[6]), kind: 'news', title: r.place + ' rules changed today', body: r.changed.join(', ').slice(0, 180), url: '?go=more', tag: 'law' })));
     } catch (e) {}
   }
+}
+
+/* ---------------- branding: name, colors, font, logo and icon from Settings ---------------- */
+/** What every phone gets in its state (small): names, colors, font and a version that changes when anything does. */
+function brandState_(ss) {
+  const g = (l) => String(setting_(ss, l) || '').trim(),
+    shop = g('Shop name');
+  const b = {
+    name: g('App name') || shop.replace(/\s+(coffee|roasters?|roastery|co\.?|cafe|café)\b.*$/i, '') || shop,
+    company: g('Company name') || shop,
+    color: /^#[0-9a-f]{6}$/i.test(g('Brand color')) ? g('Brand color') : '',
+    accent: /^#[0-9a-f]{6}$/i.test(g('Accent color')) ? g('Accent color') : '',
+    font: BRAND_FONTS_.indexOf(g('Heading font')) >= 0 ? g('Heading font') : '',
+    logo: !!driveId_2(g('Brand logo')),
+    icon: !!driveId_2(g('Brand icon')),
+  };
+  b.ver = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(b) + g('Brand logo') + g('Brand icon'))).slice(0, 10);
+  return b;
+}
+/** The logo and icon as data URLs (fetched once per brand version by each phone; cached on the server too). */
+function brandImages_(ss) {
+  const cache = CacheService.getScriptCache(),
+    hit = cache.get('BRAND_IMG');
+  if (hit) return JSON.parse(hit);
+  const one = (label) => {
+    const id = driveId_2(setting_(ss, label));
+    if (!id) return '';
+    try {
+      const b = DriveApp.getFileById(id).getBlob();
+      if (b.getBytes().length > 400000) return '';
+      return 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
+    } catch (e) {
+      return '';
+    }
+  };
+  const out = { ok: true, logo: one('Brand logo'), icon: one('Brand icon'), ver: brandState_(ss).ver };
+  const json = JSON.stringify(out);
+  if (json.length < 95000) cache.put('BRAND_IMG', json, 21600);
+  return out;
+}
+/** Upload from Shop setup › Branding: the app has already resized it to a small PNG. Saved in Drive folder › Branding. */
+function brandUpload_(ss, me, a) {
+  const kind = a.kind === 'icon' ? 'icon' : 'logo',
+    m = String(a.data || '').match(/^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new Error('That image could not be read. Try a PNG or JPG.');
+  const bytes = Utilities.base64Decode(m[3]);
+  if (bytes.length > 350000) throw new Error('That image is too large. Try a smaller one.');
+  const dir = DriveApp.getFolderById(shopFolder_(ss, '', 'Branding')),
+    label = kind === 'icon' ? 'Brand icon' : 'Brand logo',
+    old = driveId_2(setting_(ss, label));
+  const f = dir.createFile(Utilities.newBlob(bytes, m[1], (kind === 'icon' ? 'App icon' : 'Logo') + '.' + (m[2] === 'jpeg' ? 'jpg' : m[2])));
+  setupWriteSetting_(ss, label, f.getUrl());
+  if (old && old !== f.getId())
+    try {
+      DriveApp.getFileById(old).setTrashed(true);
+    } catch (e) {}
+  CacheService.getScriptCache().remove('BRAND_IMG');
+  setupAudit_(ss, me, 'Shop setup: new ' + (kind === 'icon' ? 'app icon' : 'logo'));
+  return { uploaded: kind };
 }

@@ -7,3 +7,5 @@ window.PT_NS = 'wc-'; // everything this phone keeps for Westcliffe is named wc-
 window.PT_SW = 'westcliffe/sw.js'; // its own service worker, so its installed app opens Westcliffe
 window.PT_SPACE = 'westcliffe'; // its space on the Cloudflare chat and fast-loading services
 window.PT_HOME = 'westcliffe';
+// Peregrine's look (the product's own defaults are The Shop's). A shop's Branding in Shop setup still wins.
+window.PT_BRAND = { name: 'Peregrine', company: 'Peregrine Coffee Roasters', product: 'Peregrine Team', logo: 'brand/falcon.png', mark: 'brand/bird-gold.png', color: '', accent: '', font: '', poweredBy: false };
