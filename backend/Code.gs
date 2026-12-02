@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.17';
+const VERSION = '5.18';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -2835,7 +2835,7 @@ function act_(ss, me, p, touched) {
       if (i < 0) throw new Error("You aren't clocked in");
       const meal = String(p.meal || '') === '1', // clocking out for an unpaid meal break: no handoff, back in after
         ho = p.handoff && typeof p.handoff === 'object' && !meal ? p.handoff : null,
-        need = !p.kiosk && !meal && !/^off$/i.test(setting_(ss, 'Require shift handoff to clock out') || 'On');
+        need = !p.kiosk && !meal && !/^off$/i.test(setting_(ss, 'Require shift handoff to clock out') || 'On') && !noHandoff_(ss, v[i]);
       if (need && !ho) throw new Error('Leave a shift handoff before you clock out');
       if (ho) {
         const f = (k, n) => clean_(ho[k], n || 500);
@@ -5282,6 +5282,18 @@ function floor_(ss, users, today, tz, isMgr) {
   out.done.sort((a, b) => a.in.localeCompare(b.in));
   if (!isMgr) out.missing = out.missing.length; // leads: how many, not who
   return out;
+}
+/** No handoff needed for meetings, Training, Admin or Manager shifts, or under an hour on the clock (matches the app). */
+function noHandoff_(ss, r) {
+  if (Date.now() - toMs_(r[3]) < 36e5) return true;
+  const sid = String(r[5] || '').trim();
+  let pos = '';
+  if (sid) {
+    const sh = ss.getSheetByName('Shifts');
+    const row = sh ? vals_(sh).find((x) => String(x[6]).trim() === sid) : null;
+    pos = row ? String(row[4] || '') : '';
+  }
+  return /meeting|training|admin|manager/i.test([r[10], r[11], pos].join(' '));
 }
 function openPunch_(r) {
   return !!(r[3] && !r[4] && Date.now() - toMs_(r[3]) < 16 * 36e5 && Date.now() < autoOutAt_(r[3]));

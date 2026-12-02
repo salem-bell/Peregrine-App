@@ -1605,7 +1605,12 @@ setInterval(() => {
 function viewToday() {
   if (shop()) return viewShopHome();
   if (CK.open) return viewClockOutCheck();
-  if (HO.open) return viewHandoff();
+  if (HO.open) {
+    HO.open = false; // draw Today underneath, the handoff pops up over it
+    const under = viewToday();
+    HO.open = true;
+    return under + viewHandoff();
+  }
   if (SRCH.open) return viewSearch();
   const d = data,
     today = shiftsOn(T()).filter(live),
@@ -5015,12 +5020,12 @@ document.addEventListener('click', (e) => {
   render();
 });
 const CK = { open: false, pass: false, list: '', why: '', note: '' };
-/** No shift handoff for Training or Admin shifts, or anything under an hour on the clock. */
+/** No shift handoff for meetings, Training, Admin or Manager shifts, or anything under an hour on the clock. */
 function skipHandoff() {
   const o = data && data.open;
   if (!o) return false;
   const s = (data.shifts || []).find((x) => x.id === o.shift);
-  if (/training|admin/i.test((o.as || '') + ' ' + ((s && s.position) || ''))) return true;
+  if (/meeting|training|admin|manager/i.test([o.as, o.type, s && s.position].filter(Boolean).join(' '))) return true;
   return Date.now() - new Date(o.in) < 36e5;
 }
 /** Open tasks on the checklist(s) for the shift this person is scheduled for today (each item knows its list). Empty when there's nothing to hold them to. */
@@ -5851,8 +5856,8 @@ function viewSearch() {
 /** The handoff the person leaves when they clock out. */
 function viewHandoff() {
   const f = (id, label, ph, rows) => `<label class="f">${label}<textarea id="${id}" rows="${rows || 2}" placeholder="${ph}">${esc(HO[id.slice(2)] || '')}</textarea></label>`;
-  return `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-hocancel>‹ Back</button></div><h1>Shift handoff</h1>
-    <p class="sub" style="margin:-4px 4px 10px">The next shift sees this on Today. Then you're clocked out.</p>
+  return `<div class="sheet hopop" role="dialog" aria-modal="true" aria-label="Shift handoff"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">Shift handoff</h1><button class="btn sm" data-hocancel>Cancel</button></div>
+    <p class="sub" style="margin:4px 4px 10px">${CK.note && !data.handoffRequired ? 'You left checklist tasks unfinished, so leave a handoff before you clock out.' : 'A handoff is required before you clock out.'} The next shift sees it on Today.</p>
     ${CK.note ? `<div class="card"><div class="row"><div class="txt"><div class="sub">Goes in with your handoff</div><div>${esc(CK.note).replace(/\n/g, '<br>')}</div></div></div></div>` : ''}
     <div class="card"><form class="stack" onsubmit="return false">
       ${f('holow', 'Ran out or running low', 'e.g. oat milk, 12oz lids, almond croissants')}
@@ -5862,7 +5867,7 @@ function viewHandoff() {
       </form></div>${breaksForm()}<div class="card"><form class="stack" onsubmit="return false">
       <label class="trcheck"><input type="checkbox" id="honothing" ${HO.nothing && !hoFilled() ? 'checked' : ''} ${hoFilled() ? 'disabled' : ''}> Nothing to hand off</label>
       <p class="sub" id="honothint" style="margin:-6px 4px 0;${hoFilled() ? '' : 'display:none'}">You've written something above, so this isn't needed.</p>
-      <button class="btn go" data-hosubmit ${HO.busy ? 'disabled' : ''}>${HO.busy ? 'Clocking out…' : 'Save handoff and clock out'}</button></form></div>`;
+      <button class="btn go" data-hosubmit ${HO.busy ? 'disabled' : ''}>${HO.busy ? 'Clocking out…' : 'Save handoff and clock out'}</button></form></div></div></div>`;
 }
 /* ----- shift handoffs: one item (open when unread, one line once read), the Today card and the Handoffs screen ----- */
 const HOH = { mode: 'day', date: '', key: '', list: null, at: 0, from: '', to: '', busy: '', err: '', open: {} };
@@ -8143,7 +8148,7 @@ function render() {
       scrollAvailPick(f);
     }
   });
-  document.body.classList.toggle('noscroll', !!(viewer || sheet || runner));
+  document.body.classList.toggle('noscroll', !!(viewer || sheet || runner || (HO.open && tab === 'today')));
   document.body.classList.toggle('navhide', shop() && navHide); // shop iPad: menu folded away
   let fab = $('#navfab');
   if (shop() && !fab) {
