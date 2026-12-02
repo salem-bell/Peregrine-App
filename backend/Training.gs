@@ -944,6 +944,22 @@ function trResourcesLive_() {
   return fixed.concat(pages);
 }
 
+/** The espresso spec, read from this shop's "Espresso" drink recipe: dose from "18g espresso" in Ingredients, time from
+    "26–30 sec" in Steps, yield from Size. Blank when the recipe doesn't say, so no shop gets another shop's numbers. */
+function trEspresso_(ss) {
+  const sh = ss.getSheetByName('Recipes');
+  if (!sh) return {};
+  const r = vals_(sh).filter((x) => /^espresso$/i.test(String(x[0]).trim()) && !/^prep/i.test(String(x[1])))[0];
+  if (!r) return {};
+  const dose = (String(r[6] || '').match(/([\d.]+)\s*g\s+espresso/i) || [])[1] || '',
+    t = String(r[7] || '').match(/(\d+)\s*[–-]\s*(\d+)\s*sec/i),
+    out = (String(r[3] || '').match(/([\d.]+\s*oz)/i) || [])[1] || '';
+  return { dose, time: t ? t[1] + '–' + t[2] : '', yield: out };
+}
+function trEspressoLine_(ss) {
+  const e = trEspresso_(ss);
+  return e.dose ? ' Espresso: ' + [e.dose + 'g', e.time && e.time + ' sec', e.yield].filter(Boolean).join(', ') + '.' : '';
+}
 /** Keeps the Drink Build Menu Google Doc (Settings › Drink Build Menu doc) matched to the Recipes tab. */
 function trMenuDoc_(ss) {
   const id = driveId_2(setting_(ss, 'Drink Build Menu doc'));
@@ -959,7 +975,7 @@ function trMenuDoc_(ss) {
   top.setText((setting_(ss, 'Shop name') || 'Team') + ' · Drink Build Menu');
   top.setHeading(H.TITLE);
   b.appendParagraph('Kept in step with the Recipes tab in the team app. Updated ' + trDay_(ss, new Date()) + '. Edit recipes in the app, not here: this document is rewritten whenever a recipe changes.').setItalic(true);
-  b.appendParagraph('Syrup families: clear syrups (vanilla, lavender, juniper, Honey Simple) 32g · dark syrups (mocha, brown sugar, caramel, maple, white chocolate) 40g. Same grams hot or iced unless a recipe says otherwise. Espresso: house 17.5g, single origin 18g, 20–24 sec, 1.5oz.').setItalic(false);
+  b.appendParagraph('Syrup families: clear syrups (vanilla, lavender, juniper, Honey Simple) 32g · dark syrups (mocha, brown sugar, caramel, maple, white chocolate) 40g. Same grams hot or iced unless a recipe says otherwise.' + trEspressoLine_(ss)).setItalic(false);
   let cat = '';
   rows.forEach((r) => {
     const c = String(r[2] || 'Other').trim();

@@ -4182,6 +4182,11 @@ let recSel = '',
   recCostBusy = false,
   wakeLock = null;
 const RECIPES = () => data.recipes || [];
+/** The espresso dose in grams from the shop's "Espresso" drink recipe ("18g espresso" in its ingredients), or ''. */
+const espDose = () => {
+  const r = RECIPES().find((x) => x.type === 'Drink' && /^espresso$/i.test(x.name));
+  return ((r && [].concat(r.ing || []).join('\n').match(/([\d.]+)\s*g\s+espresso/i)) || [])[1] || '';
+};
 const canEditRec = () => mgr() && Number(data.version) >= 5.05;
 const rnorm = (s) =>
   String(s || '')
@@ -5167,7 +5172,7 @@ function viewDialIn() {
   return `${shop() ? '<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="bar">‹ Bar Menu</button></div>' : back()}<h1>Dial-in log</h1>
     ${!dialCan() ? `<div class="card"><div class="empty">Dial-ins can't be logged from the shop iPad yet – this location's server (Code.gs ${esc(data.version || '?')}) needs updating to 5.09. Log it on your own phone for now.</div></div>` : `<h2>Log a dial-in</h2><p class="sub" style="margin:-4px 4px 8px">Log every time you adjust – each one keeps its time.</p><div class="card"><form class="stack" data-form="dialin" onsubmit="return false">${whoPick}
       ${f('coffee', 'Coffee', 'list="dialcoffees" placeholder="House"', last.coffee)}<datalist id="dialcoffees">${coffees.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="trtwo">${f('grind', 'Grind setting', 'inputmode="decimal" placeholder="e.g. 4.2"', last.grind)}${f('dose', 'Dose (g)', 'type="number" step="0.1" inputmode="decimal"', last.dose || '17.5')}</div>
+      <div class="trtwo">${f('grind', 'Grind setting', 'inputmode="decimal" placeholder="e.g. 4.2"', last.grind)}${f('dose', 'Dose (g)', 'type="number" step="0.1" inputmode="decimal"', espDose() || last.dose || '17.5')}</div>
       <div class="trtwo">${f('yield', 'Yield (g)', 'type="number" step="0.1" inputmode="decimal"', last.yield || '')}${f('time', 'Time (sec)', 'type="number" step="1" inputmode="numeric"', '')}</div>
       ${f('note', 'Taste / notes', 'placeholder="e.g. balanced, a touch sour – went finer"', '')}
       <button class="btn go" data-dialsave ${DIAL.busy ? 'disabled' : ''}>${DIAL.busy ? 'Saving…' : 'Save'}</button></form></div>`}
