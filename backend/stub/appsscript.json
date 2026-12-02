@@ -4,7 +4,7 @@
   "exceptionLogging": "STACKDRIVER",
   "dependencies": {
     "libraries": [
-      { "userSymbol": "TheShop", "libraryId": "LIBRARY_SCRIPT_ID", "version": "0", "developmentMode": true }
+      { "userSymbol": "TheShop", "libraryId": "1NgTRhxBF1aoNsVbreUzuUXQ6Ccr8_UT0v8wwsgm86Nj_hNpAwFKaaXE-", "version": "0", "developmentMode": true }
     ]
   },
   "webapp": { "executeAs": "USER_DEPLOYING", "access": "ANYONE_ANONYMOUS" },
