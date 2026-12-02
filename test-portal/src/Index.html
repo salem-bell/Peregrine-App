@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--head:'Oswald','Arial Narrow',sans-serif;--body:'Work Sans',-apple-system,BlinkMacSystemFont,sans-serif;
+--paper:#f7f5f0;--card:#fff;--ink:#231f20;--muted:#6b6661;--line:#e4dfd6;--soft:#f0ece4;--bar:#1e5662;--on-bar:#f7f5f0;
+--accent:#2b7a8a;--accent-soft:#e4f1f3;--go:#1e5662;--go-fg:#fff;--warn:#b5462b;--warn-soft:#fbeee9;--ok:#3d7a47;--ok-soft:#eef5ef;
+--gold:#d29229;--gold-soft:#fbf3e4;--gold-text:#9a6514;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--paper:#141616;--card:#1d2020;--ink:#ece8e1;--muted:#9ea3a1;--line:#2f3434;--soft:#252a2a;
+--bar:#0e1111;--on-bar:#ece8e1;--accent:#6cc3d2;--accent-soft:#1b3236;--go:#55abbc;--go-fg:#0e1111;--warn:#f08d6e;--warn-soft:#3a2420;
+--ok:#86c394;--ok-soft:#1c2b20;--gold-soft:#33291a;--gold-text:#e1a53f;color-scheme:dark}}
+*{box-sizing:border-box}
+/* Brand: same type and pieces as the Peregrine Team app (Oswald headings in caps, outlined pills, uppercase buttons) */
+h1,h2{font-weight:400;text-transform:uppercase;letter-spacing:.05em}
+h3{font-family:var(--head);font-weight:400;text-transform:uppercase;letter-spacing:.14em;font-size:.82rem;color:var(--muted)}
+.btn{font:400 .84rem/1 var(--head);letter-spacing:.12em;text-transform:uppercase;border-width:1.5px}
+.btn.go{background:#1e5662;border-color:#1e5662;color:#fff}
+.pill{font:400 .72rem/1 var(--head);letter-spacing:.1em;text-transform:uppercase;background:none;border:1px solid currentColor}
+.pill.ok{background:none}.pill.gold{background:none}
+.kicker{font-family:var(--head);font-weight:400;letter-spacing:.14em}
+.card{box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.lock{font-size:.86rem}
+html.embed .top{display:none}html.embed .wrap{padding-top:12px}html.embed .toc{top:0;height:100vh}html.embed .gwrap{max-width:none}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body)}
+h1,h2,h3{font-family:var(--head);font-weight:600;letter-spacing:.01em;line-height:1.2;margin:0 0 .5em}
+h1{font-size:1.7rem}h2{font-size:1.35rem}h3{font-size:1.1rem;margin-top:1.4em}
+a{color:var(--accent)}
+.top{background:var(--bar);color:var(--on-bar);padding:12px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
+.top b{font-family:var(--head);font-size:1.15rem;letter-spacing:.03em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .who{font-size:.85rem;opacity:.85}
+.top button{background:transparent;border:1px solid rgba(255,255,255,.35);color:var(--on-bar);border-radius:8px;padding:6px 10px;font:500 .85rem var(--body);cursor:pointer}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 80px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+.sub{color:var(--muted);font-size:.92rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);
+border-radius:10px;padding:10px 16px;font:600 .95rem var(--body);cursor:pointer;min-height:44px;text-decoration:none}
+.btn.go{background:var(--go);color:var(--go-fg);border-color:var(--go)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:6px 12px;min-height:34px;font-size:.85rem}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+input[type=text],input[type=number],textarea{width:100%;font:16px var(--body);padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+label.f{display:block;margin-bottom:12px;font-weight:500}label.f span{display:block;margin-bottom:4px;font-size:.9rem}
+.bar{height:8px;background:var(--soft);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
+.pill{display:inline-block;font-size:.75rem;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--muted)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.gold{background:var(--gold-soft);color:var(--gold-text)}
+.err{color:var(--warn);font-weight:500}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:.92rem;z-index:50;max-width:90%}
+.spin{padding:40px;text-align:center;color:var(--muted)}
+/* menu */
+.test h2{margin-bottom:2px}.test .gt{font-weight:600;margin-top:10px}
+.lock{font-size:.88rem;color:var(--muted);margin-top:8px}
+.hl{outline:2px solid var(--gold);outline-offset:2px}
+/* guide layout */
+.gwrap{display:flex;max-width:1100px;margin:0 auto}
+.toc{width:290px;flex:none;border-right:1px solid var(--line);padding:16px 10px 60px;position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto;background:var(--paper)}
+.toc .ch{font-family:var(--head);font-size:.95rem;margin:14px 8px 4px;color:var(--muted);letter-spacing:.02em}
+.toc button{display:flex;gap:8px;width:100%;text-align:left;background:none;border:0;padding:7px 8px;border-radius:8px;font:14px/1.35 var(--body);color:var(--ink);cursor:pointer}
+.toc button:hover{background:var(--soft)}.toc button.cur{background:var(--accent-soft);font-weight:600}
+.toc .mk{width:18px;flex:none;color:var(--muted)}.toc .mk.done{color:var(--ok)}
+.reader{flex:1;min-width:0;padding:20px 22px 100px;max-width:780px}
+.gprog{display:flex;align-items:center;gap:10px;margin-bottom:18px}.gprog .bar{flex:1}
+.kicker{font:600 .8rem var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--accent);margin-bottom:4px}
+.content p,.content li{max-width:68ch}
+.content ul,.content ol{padding-left:1.3em}.content li{margin:.3em 0}
+.content table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.93rem;display:block;overflow-x:auto}
+.content th,.content td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.content th{background:var(--soft);font-weight:600}
+.note,.tip,.warn,.key,.formula{border-radius:10px;padding:12px 14px;margin:14px 0;border-left:4px solid}
+.note{background:var(--accent-soft);border-color:var(--accent)}.tip{background:var(--gold-soft);border-color:var(--gold)}
+.warn{background:var(--warn-soft);border-color:var(--warn)}.key{background:var(--soft);border-color:var(--muted)}
+.formula{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);font-family:var(--head);font-size:1.1rem;letter-spacing:.02em}
+details.reveal{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0;background:var(--card)}
+details.reveal summary{cursor:pointer;font-weight:600;color:var(--accent)}details.reveal[open] summary{margin-bottom:6px}
+ol.steps{counter-reset:s;list-style:none;padding-left:0}
+ol.steps>li{counter-increment:s;position:relative;padding-left:38px;margin:10px 0}
+ol.steps>li:before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font:600 .85rem/26px var(--body);text-align:center}
+.navrow{display:flex;justify-content:space-between;gap:10px;margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
+.readhint{font-size:.85rem;color:var(--muted);text-align:right;margin-top:6px}
+.mobtoc{display:none}
+@media (max-width:600px){.top .who{display:none}.top{gap:8px;padding:10px 12px}.top button{padding:6px 8px}}
+@media (max-width:860px){.toc{display:none;position:fixed;inset:52px 0 0 0;width:auto;z-index:15;height:auto;border:0}.toc.open{display:block}
+.mobtoc{display:inline-flex}.reader{padding:16px 16px 90px}}
+/* live blocks */
+.live{margin:14px 0}
+.lbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.lbar input{flex:1;min-width:160px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 12px;font:500 .85rem var(--body);cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.rc{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;background:var(--card)}
+.rc h4{font-family:var(--head);font-size:1.05rem;margin:0 0 2px;font-weight:600}
+.rc .meta{font-size:.82rem;color:var(--muted);margin-bottom:8px}
+.rc .lab{font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:8px 0 2px}
+.rc ul,.rc ol{margin:0;padding-left:1.2em}.rc li{margin:2px 0;font-size:.95rem}
+.rc .ih{list-style:none;margin-left:-1.2em;font-weight:600;margin-top:6px}
+.rc .wn{color:var(--warn);font-weight:500}
+.rc .hid{display:none}.rc.quiz{cursor:pointer}.rc.quiz .reveal-hint{display:block}
+.reveal-hint{display:none;font-size:.85rem;color:var(--accent);font-weight:600}
+.rc.quiz.shown .hid{display:block}.rc.quiz.shown .reveal-hint{display:none}
+.calc{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card)}
+.calc .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.calc .out{margin-top:12px;font-size:1.02rem}.calc .big{font-family:var(--head);font-size:1.5rem}
+.bcc svg{width:100%;height:auto;display:block;margin-top:8px}
+.bcc .ax{stroke:var(--muted);stroke-width:1}.bcc .gr{stroke:var(--line);stroke-width:1}
+.bcc .tk{fill:var(--muted);font:11px var(--body)}.bcc .at{fill:var(--ink);font:600 12px var(--body)}
+.bcc .zone{fill:var(--muted);font:600 11px var(--body);opacity:.75}
+.bcc .ideal{fill:var(--ok-soft);stroke:var(--ok);stroke-width:1.5}
+.bcc .idl{fill:var(--ok);font:600 12px var(--body)}
+.bcc .rl{stroke:var(--accent);stroke-width:1;stroke-dasharray:4 4;opacity:.7}.bcc .rt{fill:var(--accent);font:600 10px var(--body)}
+.bcc .dot{fill:var(--gold);stroke:var(--card);stroke-width:2}.bcc .trail{fill:var(--gold);opacity:.3}
+.bcc .moves{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.wheel{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card)}
+.wheel .wl{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.wheel svg{width:100%;max-width:520px;height:auto;flex:1 1 320px}
+.wheel path{stroke:var(--card);stroke-width:1;cursor:pointer;transition:opacity .2s}
+.wheel text{pointer-events:none;font-family:var(--body);fill:#1d1d1d}
+.wheel .dim path{opacity:.18}.wheel .dim path.on{opacity:1}
+.wheel .panel{flex:1 1 200px;min-width:200px}
+.wheel .crumb{font:600 .8rem var(--body);text-transform:uppercase;letter-spacing:.06em;color:var(--accent)}
+.wheel .pt{font-family:var(--head);font-size:1.35rem;margin:2px 0 6px}
+.wheel .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.wheel .tag{border-radius:99px;padding:3px 10px;font-size:.82rem;background:var(--soft);cursor:pointer;border:0;color:var(--ink);font-family:var(--body)}
+@media (max-width:520px){.calc .grid{grid-template-columns:1fr}}
+/* checks */
+.q{margin:18px 0 22px}.q .p{font-weight:600;margin-bottom:8px}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:11px 14px;margin:6px 0;font:15px var(--body);cursor:pointer}
+.opt.right{border-color:var(--ok);background:var(--ok-soft);font-weight:600}
+.opt.wrong{border-color:var(--warn);background:var(--warn-soft);text-decoration:line-through;opacity:.8}
+.fb{font-size:.92rem;margin-top:4px}.fb.ok{color:var(--ok)}.fb.no{color:var(--warn)}
+.done-box{text-align:center;padding:24px}.done-box .big{font-size:2.4rem}
+/* test */
+.runner .q2{font-size:1.15rem;font-weight:600;margin:6px 0 14px}
+.opt2{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:13px 14px;margin:8px 0;font:15px var(--body);cursor:pointer}
+.opt2.on{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.score{font-family:var(--head);font-size:3rem;text-align:center;margin:10px 0}
+.score.ok{color:var(--ok)}
+.tabs{display:flex;gap:2px;margin:0 0 16px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;white-space:nowrap;background:none;border:0;border-bottom:3px solid transparent;padding:10px 12px;font:600 .98rem var(--body);color:var(--muted);cursor:pointer}
+html,body{overflow-x:hidden}
+.tabs button.on{color:var(--ink);border-color:var(--accent)}
+.manual-card{border-left:4px solid var(--gold)}
+.ack{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card);margin-bottom:18px}
+.ack label.cb{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-weight:500}
+.ack input[type=checkbox]{width:20px;height:20px;margin-top:2px;flex:none}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.rcard{text-align:left;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px;cursor:pointer;color:var(--ink);font:inherit}
+.rcard .ic{font-size:1.5rem}.rcard b{display:block;margin:4px 0 2px;font-family:var(--head);font-size:1.05rem;font-weight:600}
+.rcard .sub{font-size:.85rem}
+.search{position:relative;margin-bottom:16px}.search input{padding-left:38px;font-size:1.05rem}
+.search:before{content:"⌕";position:absolute;left:13px;top:8px;font-size:1.3rem;color:var(--muted)}
+.hit{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:12px 4px;cursor:pointer;color:var(--ink);font:inherit}
+.hit .w{font-size:.78rem;color:var(--accent);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.hit .t{font-weight:600}.hit .s{font-size:.9rem;color:var(--muted)}
+mark{background:var(--gold-soft);color:inherit;padding:0 2px;border-radius:3px}
+.secnav{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.rsec{scroll-margin-top:70px;margin-bottom:26px}
+ul.tick{list-style:none;padding-left:0}
+ul.tick li{display:flex;gap:10px;align-items:flex-start;padding:7px 4px;border-bottom:1px dashed var(--line);cursor:pointer}
+ul.tick li:before{content:"";flex:none;width:20px;height:20px;border:2px solid var(--line);border-radius:6px;margin-top:1px;background:var(--card)}
+ul.tick li.done{color:var(--muted);text-decoration:line-through}
+ul.tick li.done:before{background:var(--ok);border-color:var(--ok);box-shadow:inset 0 0 0 3px var(--card)}
+.tickbar{font-size:.85rem;color:var(--muted);margin:-4px 0 6px;display:flex;justify-content:space-between}
+.days{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.lv{display:inline-block;font:700 .68rem var(--body);letter-spacing:.04em;padding:2px 7px;border-radius:99px;vertical-align:middle;margin-left:6px;white-space:nowrap}
+.lv-T{background:#e8e4dc;color:#6b6661}.lv-L1{background:#dbe9f6;color:#24578a}.lv-L2P{background:var(--gold-soft);color:var(--gold-text)}
+.lv-L2{background:var(--ok-soft);color:var(--ok)}.lv-LD{background:var(--accent-soft);color:var(--accent)}.lv-MG{background:#2d2a26;color:#f7f5f0}.lv-IV{background:#3b2a52;color:#efe6ff}
+.top .lv{margin-left:4px}
+.alert{border:1px solid var(--gold);background:var(--gold-soft);border-radius:12px;padding:14px;margin-bottom:16px}
+.alert h3{margin:0 0 6px}
+.diff{font:13px/1.45 ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0;white-space:pre-wrap}
+.diff .add{background:var(--ok-soft);color:var(--ok);display:block}.diff .del{background:var(--warn-soft);color:var(--warn);text-decoration:line-through;display:block}
+.dtable{width:100%;border-collapse:collapse;font-size:.88rem}
+.dtable th,.dtable td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+.dtable th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.dwrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px;margin-bottom:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}.stat b{display:block;font:600 1.6rem var(--head)}.stat span{font-size:.82rem;color:var(--muted)}
+.mini{display:inline-block;min-width:22px;text-align:center;font-size:.72rem;font-weight:600;padding:1px 5px;border-radius:6px;background:var(--soft);color:var(--muted);margin:1px}
+.mini.ok{background:var(--ok-soft);color:var(--ok)}.mini.no{background:var(--warn-soft);color:var(--warn)}.mini.go{background:var(--gold-soft);color:var(--gold-text)}
+select{width:100%;font:16px var(--body);padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.fsec{margin-bottom:18px}
+</style>
+</head>
+<body>
+<div class="top"><b id="ttl">Peregrine Study &amp; Certification</b><span class="who" id="who"></span><span id="topbtns"></span></div>
+<div id="app"></div>
+<script>
+var START = <?!= JSON.stringify(level || '') ?>;
+var START_VIEW = <?!= JSON.stringify(view || '') ?>;
+var TICKET = <?!= JSON.stringify(ticket || '') ?>, TNAME = <?!= JSON.stringify(tname || '') ?>, TBAD = <?!= JSON.stringify(tbad || '') ?>;
+if (TICKET) document.documentElement.classList.add('embed');
+var S = { name: '', menu: null, view: 'name', g: null, t: null, tab: START_VIEW === 'resources' ? 'res' : 'tests', res: null };
+function LIVE() { return (S.view === 'guide' && S.g ? S.g.G.live : (S.res && S.res.live)) || {}; }
+var $ = function (q) { return document.querySelector(q); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function save(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+function toast(m) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3800); }
+function call(fn, arg) {
+  return new Promise(function (ok, no) {
+    google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { no(e && e.message ? e : new Error(String(e))); })[fn](arg);
+  });
+}
+function msg(e) { return String((e && e.message) || e).replace(/^Exception:\s*/, ''); }
+function badge(lv) { if (!lv) return ''; var short = { T: 'Trainee', L1: 'Level I', L2P: 'Level II ·  ack', L2: 'Level II', LD: 'Lead', MG: 'Manager' }[lv.code] || lv.label; return '<span class="lv lv-' + lv.code + '" title="' + esc(lv.label) + '">' + esc(short) + '</span>' + (lv.l4 ? '<span class="lv lv-IV" title="Passed Level IV">IV</span>' : ''); }
+function setTop(title, btns) {
+  $('#ttl').textContent = title || 'Peregrine Study & Certification';
+  $('#who').innerHTML = S.name && S.view !== 'name' ? esc(S.name) + badge(S.menu && S.menu.level) : '';
+  $('#topbtns').innerHTML = btns || '';
+}
+function render(html) { $('#app').innerHTML = html; }
+
+/* ---------- name ---------- */
+function viewName(err) {
+  S.view = 'name'; setTop();
+  render('<div class="wrap"><div class="card"><h1>Welcome</h1><p class="sub">Every test starts with its study guide. Read it through once (it remembers where you left off), and the test unlocks.</p>' +
+    '<label class="f"><span>First and last name</span><input type="text" id="nm" autocomplete="name" value="' + esc(load('pt-study-name') || '') + '" placeholder="e.g. Ana Rivera"></label>' +
+    (err ? '<p class="err">' + esc(err) + '</p>' : '') +
+    '<button class="btn go" id="go" style="width:100%">Continue</button><p class="sub" style="margin-top:10px">Use the same name every time so your progress and results stay together.</p></div></div>');
+  $('#nm').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#go').click(); });
+  $('#go').onclick = function () {
+    var n = $('#nm').value.replace(/\s+/g, ' ').trim();
+    if (n.split(' ').length < 2) return viewName('Enter your first and last name.');
+    S.name = n; save('pt-study-name', n); openMenu(true);
+  };
+}
+
+/* ---------- menu ---------- */
+function openMenu(auto) {
+  S.view = 'menu'; setTop('', '<button id="sw">Not you?</button>'); render('<div class="spin">Loading your guides and tests…</div>');
+  $('#sw').onclick = function () { save('pt-study-name', null); S.name = ''; viewName(); };
+  call('getMenu', S.name).then(function (m) {
+    S.menu = m;
+    if (auto && START && m.open.indexOf(START) >= 0 && m.study[START] && !m.study[START].complete && !m.manager) return openGuide(START);
+    viewMenu();
+  }).catch(function (e) { viewName(msg(e)); });
+}
+function tabsHtml() { return ''; }
+function tabsHtmlOld() {
+  var m = S.menu || {}, lead = /^(lead|manager)$/i.test(m.role || '');
+  var t = [['tests', 'Training &amp; tests'], ['res', 'Resources']];
+  if (m.inApp) t.push(['forms', 'Forms']);
+  if (lead) t.push(['dash', 'Dashboard']);
+  return '<div class="tabs">' + t.map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (S.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
+}
+function wireTabs() { document.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.tab; ({ res: openResources, forms: openForms, dash: openDash })[S.tab] ? ({ res: openResources, forms: openForms, dash: openDash })[S.tab]() : viewMenu(); }; }); }
+function manualCard(m) {
+  var M = m.manual; if (!M || !M.gates || M.acked) return '';
+  return '<div class="card manual-card"><h2>Sign the Employee Manual first</h2><p class="sub">Read and sign it in the Peregrine Team app under <b>Training › Manual</b>. The tests unlock as soon as you sign.</p><div class="btns"><button class="btn" id="mrefresh">I signed it, check again</button></div></div>';
+}
+function viewMenu() {
+  S.view = 'menu'; S.tab = 'tests'; setTop('', '<button id="sw">Not you?</button>');
+  var m = S.menu, h = '<div class="wrap">' + tabsHtml() + recipeAlert(m) + manualCard(m) + '<h1>Study guides and tests</h1><p class="sub" style="margin-bottom:16px">Read each guide once and answer its chapter checks to unlock the test. You can come back to a guide any time.</p>';
+  var manLock = m.manual && m.manual.gates && !m.manual.acked;
+  if (!m.open.length) h += '<div class="card"><p>No tests are open for you yet. Ask your Manager.</p></div>';
+  m.open.forEach(function (l) {
+    var st = m.study[l], title = m.titles[l] || l, pct = st ? Math.round(st.done / Math.max(1, st.total) * 100) : 100;
+    var rt = (m.retake || {})[l], wait = rt && rt.next;
+    var canTest = (!st || st.complete || m.manager) && !wait && !manLock;
+    h += '<div class="card test' + (l === START ? ' hl' : '') + '"><h2>' + esc(title) + '</h2>';
+    if (st) {
+      h += '<div class="gt">Study guide: ' + esc(st.title) + ' ' + (st.complete ? '<span class="pill ok">Finished</span>' : st.started ? '<span class="pill gold">In progress</span>' : '') + '</div>' +
+        '<p class="sub" style="margin:4px 0 10px">' + esc(st.blurb) + (st.minutes ? ' About ' + (st.minutes >= 90 ? Math.round(st.minutes / 60) + ' hours' : st.minutes + ' minutes') + '.' : '') + '</p>' +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="sub" style="margin-top:4px">' + st.done + ' of ' + st.total + ' steps done</div>';
+    }
+    h += '<div class="btns">' + (st ? '<button class="btn ' + (canTest ? '' : 'go') + '" data-study="' + esc(l) + '">' + (st.complete ? 'Review the guide' : st.started ? 'Keep studying' : 'Start studying') + '</button>' : '') +
+      '<button class="btn ' + (canTest ? 'go' : '') + '" data-test="' + esc(l) + '"' + (canTest ? '' : ' disabled') + '>Take the test</button></div>' +
+      (manLock ? '<div class="lock">Sign the Employee Manual in the app first. The test unlocks after.</div>' : wait ? '<div class="lock">One attempt per week. You can take it again ' + esc(rt.label) + '.</div>'
+        : canTest ? (st && !st.complete && m.manager ? '<div class="lock">Managers can test without finishing the guide.</div>' : '') : '<div class="lock">Finish the study guide to unlock the test.</div>') +
+      (rt && !wait && !m.manager ? '<div class="lock">One attempt per week: once you submit, the next try opens 7 days later.</div>' : '') + '</div>';
+  });
+  render(h + '</div>');
+  wireTabs(); wireRecipeAlert();
+  if ($('#mrefresh')) $('#mrefresh').onclick = function () { openMenu(false); };
+  $('#sw').onclick = function () { save('pt-study-name', null); S.name = ''; viewName(); };
+  document.querySelectorAll('[data-study]').forEach(function (b) { b.onclick = function () { openGuide(b.dataset.study); }; });
+  document.querySelectorAll('[data-test]').forEach(function (b) { b.onclick = function () { startTest(b.dataset.test); }; });
+  window.scrollTo(0, 0);
+}
+
+/* ---------- guide ---------- */
+function steps(G) { // flat list of pages: sections, then each chapter's check
+  var out = [];
+  G.chapters.forEach(function (c, ci) {
+    c.sections.forEach(function (x, si) { out.push({ kind: 'sec', id: x.id, ci: ci, si: si }); });
+    if (c.check && c.check.length) out.push({ kind: 'check', id: c.id + 'q', ci: ci });
+  });
+  return out;
+}
+function openGuide(level) {
+  S.view = 'guide'; setTop('Loading…'); render('<div class="spin">Opening the study guide…</div>');
+  call('getStudy', { name: S.name, level: level }).then(function (G) {
+    var pages = steps(G), done = {};
+    G.done.forEach(function (id) { done[id] = true; });
+    var resume = load('pt-study-at-' + S.name + '-' + level), at = 0;
+    if (resume) pages.forEach(function (p, i) { if (p.id === resume) at = i; });
+    else pages.some(function (p, i) { if (!done[p.id]) { at = i; return true; } });
+    S.g = { level: level, G: G, pages: pages, done: done, at: at, quiz: {}, checks: {} };
+    viewGuide();
+  }).catch(function (e) { toast(msg(e)); viewMenu(); });
+}
+function gDone() { var g = S.g; return g.pages.filter(function (p) { return g.done[p.id]; }).length; }
+function viewGuide() {
+  var g = S.g, G = g.G, p = g.pages[g.at], c = G.chapters[p.ci];
+  setTop(G.title, '<button class="mobtoc" id="tocb">Contents</button><button id="bk">‹ Menu</button>');
+  var toc = '';
+  G.chapters.forEach(function (ch, ci) {
+    toc += '<div class="ch">' + (ci + 1) + '. ' + esc(ch.title) + '</div>';
+    g.pages.forEach(function (q, i) {
+      if (q.ci !== ci) return;
+      var label = q.kind === 'sec' ? ch.sections[q.si].title : 'Chapter check';
+      toc += '<button data-go="' + i + '" class="' + (i === g.at ? 'cur' : '') + '"><span class="mk ' + (g.done[q.id] ? 'done' : '') + '">' + (g.done[q.id] ? '✓' : q.kind === 'check' ? '?' : '○') + '</span><span>' + esc(label) + '</span></button>';
+    });
+  });
+  var n = gDone(), total = g.pages.length, pct = Math.round(n / total * 100);
+  var body = '<div class="gprog"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="sub">' + pct + '%</span></div>';
+  body += '<div class="kicker">Chapter ' + (p.ci + 1) + ' of ' + G.chapters.length + ' · ' + esc(c.title) + '</div>';
+  if (p.kind === 'sec') {
+    var sec = c.sections[p.si];
+    body += '<h1>' + esc(sec.title) + '</h1>';
+    if (p.si === 0 && c.intro) body += '<p class="sub" style="font-size:1rem">' + esc(c.intro) + '</p>';
+    body += '<div class="content">' + sec.b.map(block).join('') + '</div>';
+    body += '<div id="endmark"></div>';
+    var last = g.at === total - 1;
+    body += '<div class="navrow"><button class="btn" id="prev"' + (g.at === 0 ? ' disabled' : '') + '>‹ Back</button>' +
+      '<button class="btn go" id="next">' + (g.done[p.id] ? (last ? 'Finish' : 'Next ›') : 'Done reading' + (last ? '' : ' · Next ›')) + '</button></div>' +
+      (g.done[p.id] ? '' : '<div class="readhint" id="rh">Scroll to the end to continue.</div>');
+  } else {
+    body += viewCheck(c, p);
+  }
+  var rtw = S.menu && S.menu.retake && S.menu.retake[g.level] && S.menu.retake[g.level].next ? S.menu.retake[g.level] : null;
+  if (g.level === 'manual') { if (G.complete || n === total) body = ackHtml() + body; }
+  else if (G.complete || n === total) body = '<div class="note" style="margin-top:0"><b>You\'ve finished this guide.</b> ' +
+    (rtw ? 'You can take the test again ' + esc(rtw.label) + '.' : 'The test is unlocked. <button class="btn sm go" id="taket" style="margin-left:6px">Take the test</button>') + '</div>' + body;
+  render('<div class="gwrap"><nav class="toc" id="toc">' + toc + '</nav><main class="reader">' + body + '</main></div>');
+  wireLive();
+  $('#bk').onclick = function () { openMenu(false); };
+  $('#tocb').onclick = function () { $('#toc').classList.toggle('open'); };
+  document.querySelectorAll('[data-go]').forEach(function (b) { b.onclick = function () { g.at = +b.dataset.go; save('pt-study-at-' + S.name + '-' + g.level, g.pages[g.at].id); viewGuide(); window.scrollTo(0, 0); }; });
+  if ($('#taket')) $('#taket').onclick = function () { startTest(g.level); };
+  if ($('#acksign')) wireAck();
+  if (p.kind === 'sec') wireSection(p); else wireCheck(c, p);
+  var cur = document.querySelector('.toc .cur'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+}
+function wireSection(p) {
+  var g = S.g, nx = $('#next'), reached = !!g.done[p.id];
+  if (!reached) {
+    nx.disabled = true;
+    var ok = function () { reached = true; nx.disabled = false; var rh = $('#rh'); if (rh) rh.textContent = ''; };
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { ok(); io.disconnect(); } });
+      io.observe($('#endmark'));
+    } else ok();
+  }
+  $('#prev').onclick = function () { go(-1); };
+  nx.onclick = function () {
+    if (!reached) return;
+    if (!g.done[p.id]) mark(p.id);
+    if (g.at === g.pages.length - 1) return finish();
+    go(1);
+  };
+}
+function go(d) { var g = S.g; g.at = Math.max(0, Math.min(g.pages.length - 1, g.at + d)); save('pt-study-at-' + S.name + '-' + g.level, g.pages[g.at].id); viewGuide(); window.scrollTo(0, 0); }
+function mark(id) {
+  var g = S.g; g.done[id] = true;
+  call('saveStudy', { name: S.name, level: g.level, id: id }).then(function (r) {
+    if (r.complete && !g.G.complete) { g.G.complete = true; if (S.menu && S.menu.study[g.level]) S.menu.study[g.level].complete = true; toast('Guide finished. The test is unlocked.'); }
+    if (S.menu && S.menu.study[g.level]) S.menu.study[g.level].done = r.done;
+  }).catch(function (e) { delete g.done[id]; toast('Not saved – ' + msg(e) + '. Check your connection and try again.'); viewGuide(); });
+}
+function finish() {
+  var g = S.g, left = g.pages.filter(function (p) { return !g.done[p.id]; });
+  if (left.length) { toast(left.length + ' step' + (left.length > 1 ? 's' : '') + ' left. Look for the ○ and ? in Contents.'); g.at = g.pages.indexOf(left[0]); viewGuide(); window.scrollTo(0, 0); return; }
+  viewGuide();
+}
+/* chapter checks */
+function viewCheck(c, p) {
+  var g = S.g, st = g.checks[p.id] || (g.checks[p.id] = {}), solved = g.done[p.id];
+  var h = '<h1>Chapter check</h1><p class="sub">Answer each one correctly to finish the chapter. Wrong answers just mean try again; this isn\'t graded.</p>';
+  c.check.forEach(function (q, qi) {
+    var s = st[qi] || { tried: {} }, right = solved || s.right;
+    h += '<div class="q"><div class="p">' + (qi + 1) + '. ' + esc(q.p) + '</div>';
+    q.o.forEach(function (o, oi) {
+      var cls = right && oi === q.a ? 'right' : s.tried[oi] && oi !== q.a ? 'wrong' : '';
+      h += '<button class="opt ' + cls + '" data-q="' + qi + '" data-o="' + oi + '"' + (right ? ' disabled' : '') + '>' + esc(o) + '</button>';
+    });
+    if (right) h += '<div class="fb ok">✓ ' + esc(q.why) + '</div>';
+    else if (s.last === 'no') h += '<div class="fb no">Not quite. Try another answer.</div>';
+    h += '</div>';
+  });
+  var allRight = solved || c.check.every(function (_, qi) { return st[qi] && st[qi].right; });
+  var last = g.at === g.pages.length - 1;
+  h += '<div class="navrow"><button class="btn" id="prev">‹ Back</button><button class="btn go" id="next"' + (allRight ? '' : ' disabled') + '>' + (last ? 'Finish' : 'Next chapter ›') + '</button></div>';
+  return h;
+}
+function wireCheck(c, p) {
+  var g = S.g, st = g.checks[p.id];
+  document.querySelectorAll('.opt[data-q]').forEach(function (b) {
+    b.onclick = function () {
+      var qi = +b.dataset.q, oi = +b.dataset.o, q = c.check[qi], s = st[qi] || (st[qi] = { tried: {} });
+      s.tried[oi] = true;
+      if (oi === q.a) { s.right = true; s.last = 'ok'; } else s.last = 'no';
+      var y = window.scrollY;
+      if (!g.done[p.id] && c.check.every(function (_, k) { return st[k] && st[k].right; })) mark(p.id);
+      viewGuide(); window.scrollTo(0, y);
+    };
+  });
+  $('#prev').onclick = function () { go(-1); };
+  $('#next').onclick = function () { if (g.at === g.pages.length - 1) return finish(); go(1); };
+}
+
+/* ---------- recipe change alert ---------- */
+function diffHtml(a, b) {
+  var A = String(a || '').split('\n'), B = String(b || '').split('\n'), out = [];
+  A.forEach(function (l) { if (B.indexOf(l) < 0) out.push('<span class="del">− ' + esc(l) + '</span>'); });
+  B.forEach(function (l) { out.push(A.indexOf(l) < 0 ? '<span class="add">+ ' + esc(l) + '</span>' : esc(l)); });
+  return '<div class="diff">' + out.join('\n') + '</div>';
+}
+function recipeAlert(m) { return ''; }
+function recipeAlertOld(m) {
+  var al = (m && m.recipeAlerts) || []; if (!al.length) return '';
+  return '<div class="alert"><h3>' + al.length + ' recipe change' + (al.length > 1 ? 's' : '') + ' since you last checked</h3><p class="sub" style="margin:0 0 8px">Read the new builds before your next shift. Green lines are new; red lines are gone.</p>' +
+    al.map(function (c) { return '<details class="reveal"><summary>' + esc(c.recipe) + ' <span class="pill">' + esc(c.change) + ' · ' + esc(c.date) + '</span></summary>' + (c.change === 'Removed' ? '<p>This recipe was taken off the list.</p>' : diffHtml(c.before, c.after)) + '</details>'; }).join('') +
+    '<div class="btns"><button class="btn go" id="rcok">Got it, I\'ve read them</button></div></div>';
+}
+function wireRecipeAlert() {
+  var b = $('#rcok'); if (!b) return;
+  b.onclick = function () {
+    b.disabled = true;
+    call('ackRecipeChanges', { name: S.name, ids: S.menu.recipeAlerts.map(function (c) { return c.id; }) }).then(function () { S.menu.recipeAlerts = []; toast('Thanks!'); viewMenu(); })
+      .catch(function (e) { b.disabled = false; toast(msg(e)); });
+  };
+}
+
+/* ---------- sign-in code (for forms and dashboards) ---------- */
+function needCode(then, why) {
+  if (S.code) return then();
+  try { S.code = sessionStorage.getItem('pt-code') || ''; } catch (e) {}
+  if (S.code) return then();
+  setTop('', '<button id="sw">Not you?</button>');
+  render('<div class="wrap">' + tabsHtml() + '<div class="card"><h2>Enter your app code</h2><p class="sub">' + esc(why) + ' Use the same code you sign in to the Peregrine Team app with.</p><label class="f"><span>Code</span><input type="password" inputmode="numeric" id="cd" autocomplete="off"></label><button class="btn go" id="cdgo">Continue</button></div></div>');
+  wireTabs(); $('#sw').onclick = function () { save('pt-study-name', null); S.name = ''; viewName(); };
+  $('#cd').focus(); $('#cd').onkeydown = function (e) { if (e.key === 'Enter') $('#cdgo').click(); };
+  $('#cdgo').onclick = function () { S.code = $('#cd').value.trim(); try { sessionStorage.setItem('pt-code', S.code); } catch (e) {} then(); };
+}
+function codeFail(e) { if (/code doesn't match/i.test(msg(e))) { S.code = ''; try { sessionStorage.removeItem('pt-code'); } catch (x) {} } toast(msg(e)); }
+
+/* ---------- forms ---------- */
+function openForms() {
+  S.view = 'forms'; S.tab = 'forms';
+  needCode(function () {
+    setTop('', '<button id="sw">Not you?</button>'); render('<div class="wrap">' + tabsHtml() + '<div class="spin">Loading…</div></div>'); wireTabs();
+    Promise.all([call('myItems', { name: S.name, code: S.code }), call('myFood', { name: S.name, code: S.code })]).then(function (r) { viewForms(r[0].items, r[1]); })
+      .catch(function (e) { codeFail(e); viewMenu(); });
+  }, 'Forms are tied to your account.');
+}
+function teamOptions() { return ((S.dash && S.dash.team) || []).map(function (p) { return '<option>' + esc(p.name) + '</option>'; }).join(''); }
+function viewForms(items, food) {
+  var role = (S.menu && S.menu.role) || '', lead = /^(lead|manager)$/i.test(role), mgr = /^manager$/i.test(role);
+  var h = '<div class="wrap">' + tabsHtml();
+  if (items.length) h += '<h2>Waiting for your signature</h2>' + items.map(function (d) {
+    return '<div class="card" style="border-left:4px solid var(--warn)"><h3 style="margin-top:0">' + esc(d.title) + '</h3><p class="sub">From ' + esc(d.by) + ' · ' + esc(d.filed) + '</p><table class="dtable">' +
+      d.fields.map(function (f) { return '<tr><th style="width:34%">' + esc(f[0]) + '</th><td>' + esc(f[1]).replace(/\n/g, '<br>') + '</td></tr>'; }).join('') + '</table>' +
+      '<p class="sub" style="margin-top:12px">Signing means you received this, not that you agree. You can add your side below.</p><label class="f"><span>Your comments (optional)</span><textarea rows="3" data-cm="' + esc(d.id) + '"></textarea></label><button class="btn go" data-sign="' + esc(d.id) + '">Sign as received</button></div>';
+  }).join('');
+  // food handler
+  h += '<h2>Food handler certificate</h2><div class="card fsec">';
+  if (food.onFile) h += '<p><span class="pill ok">On file</span> Uploaded ' + esc(food.onFile.uploaded) + (food.onFile.expires ? ' · expires ' + esc(food.onFile.expires) : '') + '</p>';
+  else h += '<p>' + (food.overdue ? '<span class="pill" style="background:var(--warn-soft);color:var(--warn)">Overdue</span> ' : '<span class="pill gold">Due ' + esc(food.due || 'by the end of your second week') + '</span> ') + 'Every team member needs an accredited Texas food handler certificate. Upload it here and we\'ll reimburse the course (up to $' + food.max + ') on your next paycheck.</p>' +
+    '<label class="f"><span>Certificate (photo or PDF)</span><input type="file" id="fhc" accept="image/*,application/pdf"></label>' +
+    '<label class="f"><span>Receipt (optional)</span><input type="file" id="fhr" accept="image/*,application/pdf"></label>' +
+    '<div class="calc grid" style="border:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="f"><span>Expiration date</span><input type="text" id="fhe" placeholder="MM/DD/YYYY"></label><label class="f"><span>What you paid ($)</span><input type="number" step="0.01" id="fhp" placeholder="7.00"></label></div>' +
+    '<button class="btn go" id="fhgo">Upload</button>';
+  h += '</div>';
+  // concern
+  h += '<h2>Report a concern</h2><div class="card fsec"><p class="sub">For harassment, discrimination, safety or anything you\'re not comfortable raising on shift. Reports are handled as privately as possible, and retaliation for reporting in good faith is not allowed.</p>' +
+    '<label class="f"><span>Kind of concern</span><select id="ck"><option>Harassment</option><option>Sexual harassment</option><option>Discrimination</option><option>Threats or violence</option><option>Safety</option><option>Other</option></select></label>' +
+    '<label class="f"><span>Who was involved</span><input type="text" id="ci"></label><label class="f"><span>When</span><input type="text" id="cdt" placeholder="Date and time, as best you remember"></label>' +
+    '<label class="f"><span>Where</span><input type="text" id="cw"></label><label class="f"><span>What happened</span><textarea rows="5" id="cd2"></textarea></label>' +
+    '<label class="f"><span>Witnesses</span><input type="text" id="cwi"></label><label class="f"><span>Have you reported this before? To whom?</span><input type="text" id="cb"></label>' +
+    '<label class="cb" style="display:flex;gap:10px;margin:8px 0"><input type="checkbox" id="cm"><span>This involves the Manager</span></label>' +
+    '<div class="warn" id="cmnote" style="display:none">' + esc(food.owner) + ' <a href="mailto:' + esc(food.ownerEmail) + '">Email ' + esc(food.ownerEmail) + '</a></div>' +
+    '<button class="btn go" id="cgo">Submit privately</button></div>';
+  if (lead) h += '<h2>Lead report</h2><div class="card fsec"><p class="sub">Repeat conduct or performance issues (Policy 3), cash discrepancies over $5 (Policy 1), safety or equipment (Policy 4), call-offs (Policy 13), trainee notes (Policy 7). Saved as a PDF in the person\'s HR folder.</p>' +
+    '<label class="f"><span>Type</span><select id="lt"><option>Repeat conduct issue</option><option>Repeat performance issue</option><option>Cash discrepancy over $5</option><option>Safety or equipment incident</option><option>Staff called off or sent home</option><option>Trainee progress</option><option>Guest recovery beyond one item</option><option>Other</option></select></label>' +
+    '<label class="f"><span>About (team member, if any)</span><input type="text" id="la" list="teamlist"><datalist id="teamlist"></datalist></label><label class="f"><span>Date</span><input type="text" id="ld"></label>' +
+    '<label class="f"><span>Policy</span><input type="text" id="lp" placeholder="e.g. Policy 3"></label><label class="f"><span>What happened</span><textarea rows="4" id="lw"></textarea></label><label class="f"><span>Action taken</span><textarea rows="3" id="lx"></textarea></label><button class="btn go" id="lgo">File report</button></div>';
+  if (mgr) h += '<h2>Corrective action / write-up</h2><div class="card fsec"><p class="sub">Goes to the employee\'s HR folder as a PDF. They\'ll be asked to sign it as received the next time they open the portal.</p>' +
+    '<label class="f"><span>Employee</span><input type="text" id="we" list="teamlist2"><datalist id="teamlist2"></datalist></label>' +
+    '<label class="f"><span>Step</span><select id="ws"><option>Coaching (documented)</option><option>Documented verbal warning</option><option>Written warning</option><option>Final written warning</option><option>Suspension</option><option>Termination</option></select></label>' +
+    '<label class="f"><span>Date of incident</span><input type="text" id="wd"></label><label class="f"><span>Policy or standard</span><input type="text" id="wp"></label>' +
+    '<label class="f"><span>What happened</span><textarea rows="4" id="ww"></textarea></label><label class="f"><span>Previous steps (dates)</span><textarea rows="2" id="wpr"></textarea></label>' +
+    '<label class="f"><span>What must change</span><textarea rows="3" id="wx"></textarea></label><label class="f"><span>If it happens again</span><input type="text" id="wc"></label><label class="f"><span>Probation (if any)</span><input type="text" id="wpb"></label><button class="btn go" id="wgo">Save write-up</button></div>';
+  render(h + '</div>'); wireTabs(); setTop('', '<button id="sw">Not you?</button>');
+  $('#sw').onclick = function () { save('pt-study-name', null); S.name = ''; viewName(); };
+  if (lead) call('dashData', { name: S.name, code: S.code }).then(function (d) { S.dash = d; ['#teamlist', '#teamlist2'].forEach(function (q) { if ($(q)) $(q).innerHTML = teamOptions(); }); }).catch(function () {});
+  document.querySelectorAll('[data-sign]').forEach(function (b) { b.onclick = function () {
+    if (!confirm('Sign this as received?')) return; b.disabled = true;
+    call('signDoc', { name: S.name, code: S.code, id: b.dataset.sign, comment: document.querySelector('[data-cm="' + b.dataset.sign + '"]').value }).then(function () { toast('Signed.'); openForms(); }).catch(function (e) { b.disabled = false; codeFail(e); });
+  }; });
+  function readFile(inp) { return new Promise(function (ok) { var f = inp && inp.files && inp.files[0]; if (!f) return ok(null); var r = new FileReader(); r.onload = function () { ok({ name: f.name, type: f.type, data: String(r.result).split(',')[1] }); }; r.readAsDataURL(f); }); }
+  if ($('#fhgo')) $('#fhgo').onclick = function () {
+    var b = this; if (!$('#fhc').files.length) return toast('Attach your certificate.');
+    b.disabled = true; b.textContent = 'Uploading…';
+    Promise.all([readFile($('#fhc')), readFile($('#fhr'))]).then(function (f) { return call('submitFoodHandler', { name: S.name, code: S.code, file: f[0], receipt: f[1], expires: $('#fhe').value, cost: $('#fhp').value }); })
+      .then(function (r) { toast(r.amount ? 'Uploaded. $' + r.amount.toFixed(2) + ' will be added to payroll for ' + r.period + '.' : 'Uploaded. Thank you!'); openForms(); })
+      .catch(function (e) { b.disabled = false; b.textContent = 'Upload'; codeFail(e); });
+  };
+  $('#cm').onchange = function () { var on = this.checked; $('#cmnote').style.display = on ? '' : 'none'; $('#cgo').style.display = on ? 'none' : ''; };
+  $('#cgo').onclick = function () {
+    var b = this; if ($('#cm').checked) return;
+    if (!$('#cd2').value.trim()) return toast('Describe what happened.');
+    if (!confirm('Submit this report privately?')) return; b.disabled = true;
+    call('submitForm', { name: S.name, code: S.code, type: 'concern', data: { kind: $('#ck').value, involved: $('#ci').value, date: $('#cdt').value, where: $('#cw').value, details: $('#cd2').value, witnesses: $('#cwi').value, before: $('#cb').value, involvesManager: $('#cm').checked } })
+      .then(function (r) { alert(r.msg); if (r.ok) openForms(); else b.disabled = false; }).catch(function (e) { b.disabled = false; codeFail(e); });
+  };
+  if ($('#lgo')) $('#lgo').onclick = function () {
+    var b = this; b.disabled = true;
+    call('submitForm', { name: S.name, code: S.code, type: 'leadreport', data: { category: $('#lt').value, about: $('#la').value, date: $('#ld').value, policy: $('#lp').value, details: $('#lw').value, action: $('#lx').value } })
+      .then(function (r) { toast(r.msg); openForms(); }).catch(function (e) { b.disabled = false; codeFail(e); });
+  };
+  if ($('#wgo')) $('#wgo').onclick = function () {
+    var b = this; if (!confirm('Save this write-up to ' + $('#we').value + '\'s HR folder?')) return; b.disabled = true;
+    call('submitForm', { name: S.name, code: S.code, type: 'corrective', data: { employee: $('#we').value, step: $('#ws').value, date: $('#wd').value, policy: $('#wp').value, details: $('#ww').value, prior: $('#wpr').value, expect: $('#wx').value, consequence: $('#wc').value, probation: $('#wpb').value } })
+      .then(function (r) { toast(r.msg); openForms(); }).catch(function (e) { b.disabled = false; codeFail(e); });
+  };
+}
+
+/* ---------- dashboard (Leads and Managers) ---------- */
+function openDash() {
+  S.view = 'dash'; S.tab = 'dash';
+  needCode(function () {
+    setTop('', '<button id="sw">Not you?</button>'); render('<div class="wrap">' + tabsHtml() + '<div class="spin">Loading the team…</div></div>'); wireTabs();
+    call('dashData', { name: S.name, code: S.code }).then(function (d) { S.dash = d; viewDash(); }).catch(function (e) { codeFail(e); viewMenu(); });
+  }, 'The dashboard is for Leads and Managers.');
+}
+function viewDash(filter) {
+  var d = S.dash, mgr = d.manager, T = d.team, t = d.titles;
+  var trainees = T.filter(function (p) { return /^(T|L1)$/.test(p.level.code); }), pend = T.filter(function (p) { return p.level.code === 'L2P'; });
+  var fh = T.filter(function (p) { return p.food.status === 'Overdue'; }), unsigned = T.filter(function (p) { return !p.manualAcked; }), unread = T.filter(function (p) { return p.unreadRecipes; });
+  var h = '<div class="wrap" style="max-width:1100px">' + tabsHtml() + '<h1>' + (mgr ? 'Manager' : 'Lead') + ' dashboard</h1>' +
+    '<div class="stats">' + [[trainees.length, 'still training (Trainee or Level I)', 'train'], [pend.length, 'need a Level II acknowledgment', 'pend'], [unsigned.length, 'haven\'t signed the manual', 'man'], [fh.length, 'overdue food handler', 'fh'], [unread.length, 'haven\'t read recipe changes', 'rc']]
+      .map(function (s) { return '<button class="stat" data-f="' + s[2] + '" style="text-align:left;cursor:pointer;font:inherit;color:inherit' + (filter === s[2] ? ';outline:2px solid var(--accent)' : '') + '"><b>' + s[0] + '</b><span>' + s[1] + '</span></button>'; }).join('') + '</div>';
+  var list = { train: trainees, pend: pend, man: unsigned, fh: fh, rc: unread }[filter] || T;
+  var order = { T: 0, L1: 1, L2P: 2, L2: 3, LD: 4, MG: 5 };
+  list = list.slice().sort(function (a, b) { return order[a.level.code] - order[b.level.code] || a.name.localeCompare(b.name); });
+  var gl = ['manual', '1', '2', 'coffee', '3', '4'], gn = { manual: 'Manual', '1': 'L I', '2': 'L II', coffee: 'Coffee', '3': 'Lead', '4': 'L IV' };
+  h += (filter ? '<p><a href="#" id="clrf">Show everyone</a></p>' : '') + '<div class="dwrap"><table class="dtable"><tr><th>Name</th><th>Guides read</th><th>Tests</th><th>Level II raise</th><th>Food handler</th></tr>' +
+    list.map(function (p) {
+      var g = gl.map(function (l) { var x = p.guides[l]; if (!x) return ''; return '<span class="mini ' + (x.complete ? 'ok' : x.done ? 'go' : '') + '" title="' + esc(gn[l]) + ': ' + x.done + '/' + x.total + '">' + gn[l] + '</span>'; }).join('') +
+        (p.manualAcked ? '' : ' <span class="mini no" title="Manual not signed">unsigned</span>');
+      var ts = ['1', '2', 'coffee', '3', '4'].map(function (l) { var x = p.tests[l]; if (!x) return ''; return '<span class="mini ' + (x.pass ? 'ok' : 'no') + '" title="' + esc(t[l]) + ': ' + esc(x.result) + ' ' + esc(x.score || '') + '">' + gn[l] + (x.pass ? ' ✓' : ' ✗') + '</span>'; }).join('') +
+        Object.keys(p.waits).map(function (l) { return '<div class="sub" style="font-size:.75rem">' + gn[l] + ' again ' + esc(p.waits[l]) + '</div>'; }).join('');
+      var r = p.raise.acked ? '<span class="mini ok">✓ by ' + esc(p.raise.acked.by) + '</span>' : p.level.code === 'L2P' ? '<button class="btn sm go" data-ack="' + esc(p.name) + '">Acknowledge</button>' : '<span class="sub">—</span>';
+      var f = p.food.status === 'On file' ? '<span class="mini ok">On file</span>' + (mgr && p.food.amount ? ' <span class="sub">$' + Number(p.food.amount).toFixed(2) + '</span>' : '') : '<span class="mini ' + (p.food.status === 'Overdue' ? 'no' : 'go') + '">' + p.food.status + (p.food.due ? ' ' + esc(p.food.due) : '') + '</span>';
+      return '<tr><td><b>' + esc(p.name) + '</b>' + badge(p.level) + (p.unreadRecipes ? '<div class="sub" style="font-size:.75rem">' + p.unreadRecipes + ' recipe change(s) unread</div>' : '') + '</td><td>' + g + '</td><td>' + (ts || '<span class="sub">none yet</span>') + '</td><td>' + r + '</td><td>' + f + '</td></tr>';
+    }).join('') + '</table></div>';
+  if (d.recipeChanges.length) h += '<h2>Recent recipe changes</h2><div class="dwrap"><table class="dtable"><tr><th>Date</th><th>Recipe</th><th>Change</th></tr>' + d.recipeChanges.map(function (c) { return '<tr><td>' + esc(c.date) + '</td><td>' + esc(c.recipe) + ' <span class="sub">' + esc(c.type) + '</span></td><td>' + esc(c.change) + '</td></tr>'; }).join('') + '</table></div>';
+  if (mgr) {
+    h += '<h2>HR records <a class="btn sm" href="' + esc(d.hrFolder) + '" target="_blank" style="margin-left:8px">Open HR folder</a></h2><div class="dwrap"><table class="dtable"><tr><th>Filed</th><th>Type</th><th>About</th><th>By</th><th>Status</th><th></th></tr>' +
+      (d.hr.length ? d.hr.map(function (x) { return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.type) + '</td><td>' + esc(x.subject) + '</td><td>' + esc(x.by) + '</td><td>' + esc(x.status) + '</td><td>' + (x.link ? '<a href="' + esc(x.link) + '" target="_blank">PDF</a>' : '') + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="sub">Nothing filed yet.</td></tr>') + '</table></div>';
+    h += '<h2>Reimbursements</h2><div class="dwrap"><table class="dtable"><tr><th>Name</th><th>Type</th><th>Amount</th><th>Pay period</th><th>Status</th><th></th></tr>' +
+      (d.reimb.length ? d.reimb.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.type) + '</td><td>$' + Number(x.amount).toFixed(2) + '</td><td>' + esc(x.period) + '</td><td>' + esc(x.status) + (x.link ? ' · <a href="' + esc(x.link) + '" target="_blank">workbook</a>' : '') + '</td><td>' + (x.status === 'Queued' ? '<button class="btn sm" data-void="' + esc(x.id) + '">Void</button>' : '') + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="sub">None yet.</td></tr>') + '</table></div>';
+  }
+  render(h + '</div>'); wireTabs(); setTop('', '<button id="sw">Not you?</button>');
+  $('#sw').onclick = function () { save('pt-study-name', null); S.name = ''; viewName(); };
+  document.querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { viewDash(filter === b.dataset.f ? '' : b.dataset.f); }; });
+  if ($('#clrf')) $('#clrf').onclick = function (e) { e.preventDefault(); viewDash(); };
+  document.querySelectorAll('[data-ack]').forEach(function (b) { b.onclick = function () {
+    var note = prompt('Acknowledge ' + b.dataset.ack + '\'s Level II proficiency? This makes them eligible for the raise.\n\nOptional note (what you observed):', '');
+    if (note === null) return; b.disabled = true;
+    call('ackProficiency', { name: S.name, code: S.code, who: b.dataset.ack, note: note }).then(function () { toast('Acknowledged.'); openDash(); }).catch(function (e) { b.disabled = false; codeFail(e); });
+  }; });
+  document.querySelectorAll('[data-void]').forEach(function (b) { b.onclick = function () {
+    if (!confirm('Void this reimbursement so it doesn\'t go to payroll?')) return;
+    call('voidReimbursement', { name: S.name, code: S.code, id: b.dataset.void }).then(function () { toast('Voided.'); openDash(); }).catch(codeFail);
+  }; });
+}
+
+/* ---------- manual acknowledgment ---------- */
+function ackHtml() {
+  var M = S.menu && S.menu.manual;
+  if (M && M.acked) return '<div class="note" style="margin-top:0"><b>Signed.</b> You acknowledged this manual ' + esc(M.ackedOn) + '. ' + (M.gates ? 'Your tests are unlocked.' : '') + '</div>';
+  return '<div class="ack"><h2>Acknowledgment</h2><p>You\'ve read every section. Sign below to finish.</p>' +
+    '<label class="cb"><input type="checkbox" id="ackok"><span>I have read the Peregrine Employee Manual and agree to follow it.</span></label>' +
+    '<label class="f"><span>Type your full name to sign</span><input type="text" id="acknm" placeholder="' + esc(S.name) + '"></label>' +
+    '<button class="btn go" id="acksign">Sign</button></div>';
+}
+function wireAck() {
+  $('#acksign').onclick = function () {
+    var b = this; b.disabled = true;
+    call('ackManual', { name: S.name, signature: $('#acknm').value, agree: $('#ackok').checked }).then(function (r) {
+      if (S.menu && S.menu.manual) { S.menu.manual.acked = true; S.menu.manual.ackedOn = r.ackedOn; }
+      toast('Signed. Thank you!'); viewGuide(); window.scrollTo(0, 0);
+    }).catch(function (e) { b.disabled = false; toast(msg(e)); });
+  };
+}
+
+/* ---------- resources ---------- */
+function openResources(target) {
+  S.view = 'res'; S.tab = 'res'; setTop('', '<button id="sw">Not you?</button>');
+  if (S.res) return viewResources(target);
+  render('<div class="wrap">' + tabsHtml() + '<div class="spin">Loading resources…</div></div>'); wireTabs();
+  call('getResources', { name: S.name }).then(function (r) { S.res = r; buildIndex(); viewResources(target); }).catch(function (e) { toast(msg(e)); viewMenu(); });
+}
+function strip(h) { var d = document.createElement('div'); d.innerHTML = String(h).replace(/<[^>]+>/g, ' '); return (d.textContent || '').replace(/\s+/g, ' ').replace(/\s+([.,;:])/g, '$1').trim(); }
+function buildIndex() {
+  var R = S.res, idx = [];
+  R.resources.forEach(function (r) {
+    r.sections.forEach(function (sec, si) {
+      var txt = sec.b.filter(function (b) { return typeof b === 'string'; }).map(strip).join(' ');
+      if (txt) idx.push({ where: r.title, title: sec.title, text: txt, go: { res: r.id, sec: si } });
+    });
+  });
+  (R.live.recipes || []).forEach(function (x) {
+    var rid = x.type === 'Prep' ? 'prep' : 'drinks';
+    idx.push({ where: x.type === 'Prep' ? 'Prep Recipe Book' : 'Drink Build Menu', title: x.name, text: [x.cat, x.size, x.ing, x.steps, x.notes].join(' ').replace(/\s+/g, ' '), go: { res: rid, sec: 0, q: x.name } });
+  });
+  Object.keys(R.live.sidework || {}).forEach(function (d) {
+    R.live.sidework[d].forEach(function (t) { idx.push({ where: 'Side Work · ' + d, title: t[0], text: t[1], go: { res: 'sidework', sec: 0, day: d } }); });
+  });
+  if (R.manual) R.manual.chapters.forEach(function (c) {
+    c.sections.forEach(function (sec) { idx.push({ where: 'Employee Manual · ' + c.title, title: sec.title, text: sec.b.filter(function (b) { return typeof b === 'string'; }).map(strip).join(' '), go: { manual: true } }); });
+  });
+  S.idx = idx;
+}
+function search(q) {
+  var words = q.toLowerCase().split(/\s+/).filter(String);
+  if (!words.length) return [];
+  return S.idx.map(function (e) {
+    var hay = (e.title + ' ' + e.text).toLowerCase(), t = e.title.toLowerCase(), score = 0;
+    for (var i = 0; i < words.length; i++) { if (hay.indexOf(words[i]) < 0) return null; score += t.indexOf(words[i]) >= 0 ? 3 : 1; }
+    return { e: e, score: score };
+  }).filter(Boolean).sort(function (a, b) { return b.score - a.score; }).slice(0, 40).map(function (x) { return x.e; });
+}
+function snippet(text, words) {
+  var lo = text.toLowerCase(), at = -1;
+  words.some(function (w) { at = lo.indexOf(w); return at >= 0; });
+  var s = Math.max(0, at - 60), out = (s ? '…' : '') + text.slice(s, s + 180) + (s + 180 < text.length ? '…' : '');
+  out = esc(out);
+  words.forEach(function (w) { if (w.length > 1) out = out.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'), '<mark>$1</mark>'); });
+  return out;
+}
+function viewResources(target) {
+  if (target) return viewResource(target);
+  S.view = 'res'; setTop('', '<button id="sw">Not you?</button>');
+  var R = S.res, M = S.menu && S.menu.manual;
+  var h = '<div class="wrap">' + tabsHtml() + '<div class="search"><input type="text" id="rq" placeholder="Search everything: a drink, a policy, a cleaning step…" value="' + esc(S.rq || '') + '"></div><div id="rhits"></div><div id="rhome">' +
+    '<div class="rgrid">' + (R.manual ? '<button class="rcard" data-man="1"><span class="ic">❏</span><b>Employee Manual</b><span class="sub">' + (M && M.acked ? 'Signed ' + esc(M.ackedOn) : 'Read and sign it') + '</span></button>' : '') +
+    R.resources.map(function (r) { return '<button class="rcard" data-r="' + esc(r.id) + '"><span class="ic">' + r.icon + '</span><b>' + esc(r.title) + (r.lead ? ' <span class="pill">Leads</span>' : '') + '</b><span class="sub">' + esc(r.blurb) + '</span></button>'; }).join('') +
+    '</div></div></div>';
+  render(h); wireTabs();
+  $('#sw').onclick = function () { save('pt-study-name', null); S.name = ''; S.res = null; viewName(); };
+  document.querySelectorAll('[data-r]').forEach(function (b) { b.onclick = function () { viewResource({ res: b.dataset.r, sec: 0 }); }; });
+  document.querySelectorAll('[data-man]').forEach(function (b) { b.onclick = function () { openGuide('manual'); }; });
+  var q = $('#rq');
+  function run() {
+    S.rq = q.value; var words = q.value.toLowerCase().split(/\s+/).filter(String), hits = search(q.value);
+    $('#rhome').style.display = words.length ? 'none' : '';
+    $('#rhits').innerHTML = !words.length ? '' : hits.length ? '<p class="sub">' + hits.length + (hits.length === 40 ? '+' : '') + ' results</p>' + hits.map(function (e, i) {
+      return '<button class="hit" data-h="' + i + '"><div class="w">' + esc(e.where) + '</div><div class="t">' + snippet(e.title, words) + '</div><div class="s">' + snippet(e.text, words) + '</div></button>'; }).join('') : '<p class="sub">Nothing matches "' + esc(q.value) + '". Try fewer or different words.</p>';
+    document.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { var go = hits[+b.dataset.h].go; go.manual ? openGuide('manual') : viewResource(go); }; });
+  }
+  q.oninput = run; run(); if (!S.rq) q.focus();
+}
+function viewResource(go) {
+  var r = S.res.resources.filter(function (x) { return x.id === go.res; })[0];
+  if (!r) return viewResources();
+  S.view = 'res'; setTop(r.title, '<button id="bk">‹ Resources</button>');
+  var multi = r.sections.length > 1;
+  var h = '<div class="wrap"><h1>' + r.icon + ' ' + esc(r.title) + '</h1><p class="sub">' + esc(r.blurb) + '</p>' +
+    (multi ? '<div class="secnav">' + r.sections.map(function (s, i) { return '<button class="chip" data-s="' + i + '">' + esc(s.title) + '</button>'; }).join('') + '</div>' : '') +
+    r.sections.map(function (s, i) { return '<div class="rsec content" id="sec' + i + '">' + (multi || s.title ? '<h2>' + esc(s.title) + '</h2>' : '') + s.b.map(function (b) { if (typeof b !== 'string') { b = JSON.parse(JSON.stringify(b)); if (go.q) b.q = go.q; if (go.day) b.day = go.day; } return block(b); }).join('') + '</div>'; }).join('') + '</div>';
+  render(h); wireLive(); wireTicks(r.id);
+  $('#bk').onclick = function () { viewResources(); };
+  document.querySelectorAll('[data-s]').forEach(function (b) { b.onclick = function () { $('#sec' + b.dataset.s).scrollIntoView({ behavior: 'smooth' }); }; });
+  if (go.sec) setTimeout(function () { var el = $('#sec' + go.sec); if (el) el.scrollIntoView(); }, 50); else window.scrollTo(0, 0);
+}
+function today() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function wireTicks(prefix) {
+  document.querySelectorAll('ul.tick').forEach(function (ul, ui) {
+    if (ul.closest('[data-live]')) return;
+    var items = ul.querySelectorAll('li'), key = 'pt-tick-' + prefix + '-' + ui + '-' + today();
+    var st = {}; try { st = JSON.parse(load(key) || '{}'); } catch (e) {}
+    var bar = document.createElement('div'); bar.className = 'tickbar'; ul.parentNode.insertBefore(bar, ul);
+    function upd() { var n = Object.keys(st).filter(function (k) { return st[k]; }).length; bar.innerHTML = '<span>' + n + ' of ' + items.length + ' done today</span>' + (n ? '<a href="#" class="clr">Clear</a>' : ''); var c = bar.querySelector('.clr'); if (c) c.onclick = function (e) { e.preventDefault(); st = {}; save(key, null); items.forEach(function (li) { li.classList.remove('done'); }); upd(); }; }
+    items.forEach(function (li, i) { if (st[i]) li.classList.add('done'); li.onclick = function () { st[i] = !st[i]; li.classList.toggle('done', !!st[i]); save(key, JSON.stringify(st)); upd(); }; });
+    upd();
+  });
+}
+
+/* ---------- live blocks ---------- */
+var LB = [];
+function block(b) {
+  if (typeof b === 'string') return b;
+  var i = LB.length; LB.push(b);
+  return '<div class="live" data-live="' + i + '"></div>';
+}
+function wireLive() {
+  document.querySelectorAll('[data-live]').forEach(function (el) {
+    var b = LB[+el.dataset.live];
+    if (b.live === 'recipes') liveRecipes(el, b);
+    else if (b.live === 'lineup') liveLineup(el, b);
+    else if (b.live === 'eycalc') liveCalc(el);
+    else if (b.live === 'bcc') liveChart(el);
+    else if (b.live === 'wheel') liveWheel(el);
+    else if (b.live === 'sidework') liveSidework(el, b);
+    else if (b.live === 'deposit') liveDeposit(el);
+  });
+  LB = [];
+}
+function lines(t) { return String(t || '').split('\n').map(function (x) { return x.trim(); }).filter(String); }
+function recipeCard(r, quiz) {
+  var ing = lines(r.ing).map(function (l) { return /:$/.test(l) ? '<li class="ih">' + esc(l.replace(/:$/, '')) + '</li>' : '<li>' + esc(l) + '</li>'; }).join('');
+  var st = lines(r.steps).map(function (l) { return l.charAt(0) === '!' ? '<li class="wn">Caution: ' + esc(l.slice(1)) + '</li>' : '<li>' + esc(l) + '</li>'; }).join('');
+  var meta = [r.size, r.serve, r.keeps ? 'Keeps ' + r.keeps : ''].filter(String).map(esc).join(' · ');
+  return '<div class="rc' + (quiz ? ' quiz' : '') + '"><h4>' + esc(r.name) + '</h4>' + (meta ? '<div class="meta">' + meta + '</div>' : '') +
+    '<span class="reveal-hint">Say the build, then tap to check ›</span><div class="' + (quiz ? 'hid' : '') + '">' +
+    (ing ? '<div class="lab">' + (r.type === 'Prep' ? 'Ingredients' : 'Build') + '</div><ul>' + ing + '</ul>' : '') +
+    (st ? '<div class="lab">Steps</div><ol>' + st + '</ol>' : '') +
+    (r.notes ? '<div class="lab">Good to know</div><div>' + esc(r.notes) + '</div>' : '') + '</div></div>';
+}
+function liveRecipes(el, b) {
+  var all = (LIVE().recipes || []).filter(function (r) { return (!b.type || r.type === b.type) && (!b.cats || b.cats.indexOf(r.cat) >= 0); });
+  var cats = []; all.forEach(function (r) { if (r.cat && cats.indexOf(r.cat) < 0) cats.push(r.cat); });
+  var st = { q: (b.q || '').toLowerCase(), cat: '', quiz: false };
+  function draw() {
+    var list = all.filter(function (r) { return (!st.cat || r.cat === st.cat) && (!st.q || (r.name + ' ' + r.ing).toLowerCase().indexOf(st.q) >= 0); });
+    el.querySelector('.list').innerHTML = list.map(function (r) { return recipeCard(r, st.quiz); }).join('') || '<p class="sub">No recipes match.</p>';
+    el.querySelectorAll('.rc.quiz').forEach(function (c) { c.onclick = function () { c.classList.toggle('shown'); }; });
+  }
+  if (!all.length) { el.innerHTML = '<div class="warn">The recipe list couldn\'t be loaded right now. Ask your Lead for the Drink Build Menu and Prep Recipe Book.</div>'; return; }
+  el.innerHTML = '<div class="lbar"><input type="text" placeholder="Search ' + all.length + ' recipes" class="srch"><button class="btn sm qz">Quiz me</button></div>' +
+    (cats.length > 1 ? '<div class="chips"><button class="chip on" data-c="">All</button>' + cats.map(function (c) { return '<button class="chip" data-c="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>' : '') +
+    '<div class="list"></div>';
+  el.querySelector('.srch').value = b.q || '';
+  el.querySelector('.srch').oninput = function (e) { st.q = e.target.value.toLowerCase().trim(); draw(); };
+  el.querySelector('.qz').onclick = function (e) { st.quiz = !st.quiz; e.target.textContent = st.quiz ? 'Show all builds' : 'Quiz me'; e.target.classList.toggle('go', st.quiz); draw(); };
+  el.querySelectorAll('.chip').forEach(function (c) { c.onclick = function () { st.cat = c.dataset.c; el.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('on', x === c); }); draw(); }; });
+  draw();
+}
+function liveLineup(el) {
+  var all = LIVE().lineup || [], quiz = false;
+  if (!all.length) { el.innerHTML = '<div class="warn">The coffee lineup couldn\'t be loaded right now. Check the bags on the shelf and peregrineroasters.com.</div>'; return; }
+  function row(k, v) { return v ? '<div><span class="lab" style="display:inline">' + k + ':</span> ' + esc(v) + '</div>' : ''; }
+  function draw() {
+    el.querySelector('.list').innerHTML = all.map(function (c) {
+      return '<div class="rc' + (quiz ? ' quiz' : '') + '"><h4>' + esc(c.name) + '</h4><div class="meta">' + esc([c.type, c.country].filter(String).join(' · ')) + '</div>' +
+        '<span class="reveal-hint">Say the notes, origin and process, then tap ›</span><div class="' + (quiz ? 'hid' : '') + '">' +
+        row('Tasting notes', c.notes) + row('Origin', c.origin) + row('Producer', c.producer) + row('Process', c.process) + row('Variety', c.variety) +
+        row('Altitude', c.altitude) + row('Harvest', c.harvest) + row('Decaf method', c.decaf) + (c.why ? '<p class="sub" style="margin:8px 0 0">' + esc(c.why) + '</p>' : '') + '</div></div>';
+    }).join('');
+    el.querySelectorAll('.rc.quiz').forEach(function (c) { c.onclick = function () { c.classList.toggle('shown'); }; });
+  }
+  el.innerHTML = '<div class="lbar"><span class="sub" style="flex:1">' + all.length + ' coffees on the menu now</span><button class="btn sm qz">Quiz me</button></div><div class="list"></div>';
+  el.querySelector('.qz').onclick = function (e) { quiz = !quiz; e.target.textContent = quiz ? 'Show everything' : 'Quiz me'; e.target.classList.toggle('go', quiz); draw(); };
+  draw();
+}
+function liveCalc(el) {
+  el.innerHTML = '<div class="calc"><b>Try it: extraction calculator</b><p class="sub" style="margin:4px 0 10px">Plug in a brew and see where it lands.</p><div class="grid">' +
+    '<label class="f"><span>Dose (g)</span><input type="number" step="0.1" value="25" class="d"></label>' +
+    '<label class="f"><span>Beverage (g)</span><input type="number" step="1" value="350" class="w"></label>' +
+    '<label class="f"><span>TDS (%)</span><input type="number" step="0.01" value="1.30" class="t"></label></div><div class="out"></div></div>';
+  function upd() {
+    var d = parseFloat(el.querySelector('.d').value), w = parseFloat(el.querySelector('.w').value), t = parseFloat(el.querySelector('.t').value);
+    if (!(d > 0 && w > 0 && t > 0)) { el.querySelector('.out').innerHTML = '<span class="sub">Enter all three numbers.</span>'; return; }
+    var ey = w * t / d, ratio = w / d, esp = t > 4;
+    var v = esp ? 'Espresso range. ' : (t < 1.15 ? 'Weak (below about 1.15% TDS). ' : t > 1.45 ? 'Strong (above about 1.45% TDS). ' : 'Strength in the usual filter range. ');
+    v += ey < 18 ? 'Under-extracted: expect sour, thin.' : ey > 22 ? 'Over-extracted: expect bitter, dry.' : 'Extraction in the 18–22% target.';
+    el.querySelector('.out').innerHTML = '<div class="big">' + ey.toFixed(1) + '% extraction</div><div>Dissolved coffee: ' + (w * t / 100).toFixed(2) + 'g · Beverage ratio 1:' + ratio.toFixed(1) + '</div><div class="sub">' + v + '</div>';
+  }
+  el.querySelectorAll('input').forEach(function (i) { i.oninput = upd; }); upd();
+}
+
+function liveSidework(el, b) {
+  var SW = LIVE().sidework || {}, days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  var now = days[(new Date().getDay() + 6) % 7], cur = b.day || now;
+  function draw() {
+    el.innerHTML = '<div class="days">' + days.map(function (d) { return '<button class="chip' + (d === cur ? ' on' : '') + '" data-d="' + d + '">' + d.slice(0, 3) + (d === now ? ' · today' : '') + '</button>'; }).join('') + '</div>' +
+      '<h3 style="margin-top:4px">' + cur + '</h3><ul class="tick">' + (SW[cur] || []).map(function (t) { return '<li><span><b>' + esc(t[0]) + ':</b> ' + esc(t[1]) + '</span></li>'; }).join('') + '</ul>';
+    el.querySelectorAll('[data-d]').forEach(function (x) { x.onclick = function () { cur = x.dataset.d; draw(); }; });
+    var wrap = el; wireTicksIn(wrap, 'sidework-' + cur);
+  }
+  draw();
+}
+function wireTicksIn(root, prefix) {
+  root.querySelectorAll('ul.tick').forEach(function (ul) {
+    var items = ul.querySelectorAll('li'), key = 'pt-tick-' + prefix + '-' + today(), st = {};
+    try { st = JSON.parse(load(key) || '{}'); } catch (e) {}
+    items.forEach(function (li, i) { if (st[i]) li.classList.add('done'); li.onclick = function () { st[i] = !st[i]; li.classList.toggle('done', !!st[i]); save(key, JSON.stringify(st)); }; });
+  });
+}
+function liveDeposit(el) {
+  el.innerHTML = '<div class="calc"><b>Deposit calculator</b><p class="sub" style="margin:4px 0 10px">Type the drawer total from Count Bills.</p><label class="f"><span>Drawer total ($)</span><input type="number" step="0.01" class="dt" placeholder="242.30"></label><div class="out"></div></div>';
+  var i = el.querySelector('.dt'), out = el.querySelector('.out');
+  i.oninput = function () {
+    var t = parseFloat(i.value);
+    if (!(t >= 0)) { out.innerHTML = ''; return; }
+    var r = Math.round(t), dep = r - 200;
+    if (dep < 0) { var short = (200 - t).toFixed(2); out.innerHTML = '<div class="big">No deposit</div><div class="warn">The drawer is $' + short + ' under $200. Recount first. ' + (200 - t > 5 ? 'Over $5: log it and tell the Manager the same day.' : '$5 or less: note the amount, date, shift and cashier with the deposit.') + '</div>'; return; }
+    out.innerHTML = '<div class="big">Deposit: $' + dep + '</div><div>Rounds to $' + r + '. Pull $' + dep + ' and leave $' + (t - dep).toFixed(2) + ' in the drawer.</div>';
+  };
+}
+
+/* Brewing control chart: our own drawing of the strength/extraction chart */
+function liveChart(el) {
+  var X0 = 14, X1 = 26, Y0 = 0.9, Y1 = 1.8, ML = 52, MR = 14, MT = 14, MB = 42, W = 600, H = 420, PW = W - ML - MR, PH = H - MT - MB;
+  function x(ey) { return ML + (ey - X0) / (X1 - X0) * PW; }
+  function y(t) { return MT + (Y1 - t) / (Y1 - Y0) * PH; }
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Brewing control chart"><defs><clipPath id="bccclip"><rect x="' + ML + '" y="' + MT + '" width="' + PW + '" height="' + PH + '"/></clipPath></defs>';
+  for (var e = X0; e <= X1; e++) s += '<line class="gr" x1="' + x(e) + '" x2="' + x(e) + '" y1="' + MT + '" y2="' + (MT + PH) + '"/>' + (e % 2 === 0 ? '<text class="tk" x="' + x(e) + '" y="' + (MT + PH + 16) + '" text-anchor="middle">' + e + '%</text>' : '');
+  for (var t = 0.9; t <= 1.801; t += 0.1) s += '<line class="gr" x1="' + ML + '" x2="' + (ML + PW) + '" y1="' + y(t) + '" y2="' + y(t) + '"/><text class="tk" x="' + (ML - 6) + '" y="' + (y(t) + 4) + '" text-anchor="end">' + t.toFixed(1) + '</text>';
+  s += '<rect class="ideal" x="' + x(18) + '" y="' + y(1.35) + '" width="' + (x(22) - x(18)) + '" height="' + (y(1.15) - y(1.35)) + '" rx="4"/>';
+  s += '<text class="idl" x="' + x(20) + '" y="' + (y(1.25) + 4) + '" text-anchor="middle">Target</text>';
+  // brew-ratio lines: water : coffee, assuming grounds keep about 2g of water per gram
+  [14, 15, 16, 17, 18, 19].forEach(function (n) {
+    var r = 1 / n, k = r / (1 - 2 * r);
+    var a = X0, b = X1, ya = a * k, yb = b * k;
+    s += '<line class="rl" clip-path="url(#bccclip)" x1="' + x(a) + '" y1="' + y(ya) + '" x2="' + x(b) + '" y2="' + y(yb) + '"/>';
+    var lx = Math.min(X1, (Y1 - 0.02) / k), ly = lx * k;
+    if (ly > Y0 && lx > X0) s += '<text class="rt" x="' + (x(lx) - 4) + '" y="' + (y(ly) + (lx < X1 ? 12 : -4)) + '" text-anchor="end">1:' + n + '</text>';
+  });
+  var zx = [[X0, 18], [18, 22], [22, X1]], zy = [[1.35, Y1], [1.15, 1.35], [Y0, 1.15]];
+  var names = [['Strong · Under', 'Strong', 'Strong · Over'], ['Under-extracted', '', 'Over-extracted'], ['Weak · Under', 'Weak', 'Weak · Over']];
+  zy.forEach(function (yy, i) { zx.forEach(function (xx, j) { if (names[i][j]) s += '<text class="zone" x="' + x((xx[0] + xx[1]) / 2) + '" y="' + (y((yy[0] + yy[1]) / 2) + 4) + '" text-anchor="middle">' + names[i][j] + '</text>'; }); });
+  s += '<line class="ax" x1="' + ML + '" y1="' + (MT + PH) + '" x2="' + (ML + PW) + '" y2="' + (MT + PH) + '"/><line class="ax" x1="' + ML + '" y1="' + MT + '" x2="' + ML + '" y2="' + (MT + PH) + '"/>';
+  s += '<text class="at" x="' + (ML + PW / 2) + '" y="' + (H - 6) + '" text-anchor="middle">Extraction yield (%)</text>';
+  s += '<text class="at" transform="translate(13 ' + (MT + PH / 2) + ') rotate(-90)" text-anchor="middle">Strength (% TDS)</text>';
+  s += '<g class="trails" clip-path="url(#bccclip)"></g><circle class="dot" r="8" cx="-20" cy="-20"/></svg>';
+  el.innerHTML = '<div class="calc bcc"><b>Try it: the brewing control chart</b><p class="sub" style="margin:4px 0 10px">Enter a brew, or use the buttons to see how each change moves the cup. Our own drawing, based on the SCA Coffee Brewing Control Chart.</p><div class="grid">' +
+    '<label class="f"><span>Dose (g)</span><input type="number" step="0.5" value="25" class="d"></label>' +
+    '<label class="f"><span>Beverage (g)</span><input type="number" step="1" value="350" class="w"></label>' +
+    '<label class="f"><span>TDS (%)</span><input type="number" step="0.01" value="1.30" class="t"></label></div>' + s +
+    '<div class="out"></div><div class="moves">' +
+    '<button class="btn sm" data-m="finer">Grind finer</button><button class="btn sm" data-m="coarser">Grind coarser</button>' +
+    '<button class="btn sm" data-m="more">More coffee</button><button class="btn sm" data-m="less">Less coffee</button>' +
+    '<button class="btn sm" data-m="dilute">Add 30g water after</button><button class="btn sm" data-m="reset">Reset</button></div>' +
+    '<p class="sub" style="margin-top:8px">Dashed lines are brew ratios (water : coffee), assuming the grounds keep about 2g of water per gram of coffee.</p></div>';
+  var D = el.querySelector('.d'), Wt = el.querySelector('.w'), T = el.querySelector('.t'), dot = el.querySelector('.dot'), trails = el.querySelector('.trails');
+  function vals() { return { d: parseFloat(D.value), w: parseFloat(Wt.value), t: parseFloat(T.value) }; }
+  function set(d, w, t) { D.value = +d.toFixed(1); Wt.value = Math.round(w); T.value = t.toFixed(2); }
+  function upd(keepTrail) {
+    var v = vals(), out = el.querySelector('.out');
+    if (!(v.d > 0 && v.w > 0 && v.t > 0)) { out.innerHTML = '<span class="sub">Enter all three numbers.</span>'; dot.setAttribute('cx', -20); return; }
+    var ey = v.w * v.t / v.d;
+    if (keepTrail && dot.getAttribute('cx') > 0) { var c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('class', 'trail'); c.setAttribute('r', 5); c.setAttribute('cx', dot.getAttribute('cx')); c.setAttribute('cy', dot.getAttribute('cy')); trails.appendChild(c); }
+    var off = ey < X0 || ey > X1 || v.t < Y0 || v.t > Y1;
+    dot.setAttribute('cx', off ? -20 : x(ey)); dot.setAttribute('cy', off ? -20 : y(v.t));
+    var str = v.t < 1.15 ? 'weak' : v.t > 1.35 ? 'strong' : 'in the target strength', ex = ey < 18 ? 'under-extracted (sour, thin)' : ey > 22 ? 'over-extracted (bitter, dry)' : 'well extracted';
+    out.innerHTML = '<div class="big">' + ey.toFixed(1) + '% · ' + v.t.toFixed(2) + '% TDS</div><div class="sub">' +
+      (v.t > 4 ? 'That\'s espresso strength, far above this filter chart.' : off ? 'Off the edge of the chart: ' + str + ' and ' + ex + '.' :
+        (ey >= 18 && ey <= 22 && v.t >= 1.15 && v.t <= 1.35) ? 'In the target box: well extracted and in the target strength.' : 'This cup is ' + str + ' and ' + ex + '.') + '</div>';
+  }
+  el.querySelectorAll('[data-m]').forEach(function (b) {
+    b.onclick = function () {
+      var v = vals(), ey = v.w * v.t / v.d, water = v.w + 2 * v.d;
+      if (b.dataset.m === 'reset') { set(25, 350, 1.30); trails.innerHTML = ''; return upd(false); }
+      if (b.dataset.m === 'finer' || b.dataset.m === 'coarser') { ey += b.dataset.m === 'finer' ? 1 : -1; set(v.d, v.w, ey * v.d / v.w); }
+      if (b.dataset.m === 'more' || b.dataset.m === 'less') { var d = v.d + (b.dataset.m === 'more' ? 1 : -1); var w = water - 2 * d; set(d, w, ey * d / w); }
+      if (b.dataset.m === 'dilute') { var w2 = v.w + 30; set(v.d, w2, ey * v.d / w2); }
+      upd(true);
+    };
+  });
+  [D, Wt, T].forEach(function (i) { i.oninput = function () { upd(false); }; });
+  upd(false);
+}
+
+/* Flavor wheel: Peregrine's own wheel, broad in the middle, specific outside */
+var WHEEL = [
+  { n: 'Fruity', c: '#d9534f', d: 'Mostly from the coffee itself: variety, ripeness and processing. Clearest in lighter roasts; naturals and many newer fermentations push it further.', k: [
+    { n: 'Berry', d: 'Common in naturals and in Kenyan and Ethiopian coffees.', k: ['Blueberry', 'Raspberry', 'Strawberry', 'Blackcurrant'] },
+    { n: 'Citrus', d: 'Bright, citric acidity, typical of high-grown washed coffees.', k: ['Lemon', 'Orange', 'Grapefruit', 'Lime'] },
+    { n: 'Stone fruit', d: 'Juicy, sweet-tart; often in Central American and Colombian coffees.', k: ['Peach', 'Apricot', 'Cherry', 'Plum'] },
+    { n: 'Orchard', d: 'Crisp, malic acidity.', k: ['Green apple', 'Red apple', 'Pear', 'Grape'] },
+    { n: 'Tropical', d: 'Often from naturals and controlled fermentations.', k: ['Mango', 'Pineapple', 'Passion fruit', 'Papaya'] },
+    { n: 'Dried fruit', d: 'Concentrated, jammy sweetness; can lean overripe.', k: ['Raisin', 'Prune', 'Fig', 'Date'] }] },
+  { n: 'Floral', c: '#c86fa6', d: 'Delicate aromatics, strongest in the fragrance and aroma. Classic in washed Ethiopians and Gesha. Darker roasts burn them off.', k: [
+    { n: 'Blossom', d: 'Perfumed, light and sweet.', k: ['Jasmine', 'Orange blossom', 'Honeysuckle', 'Elderflower'] },
+    { n: 'Rose & violet', d: 'Deeper, more perfumed florals.', k: ['Rose', 'Violet', 'Hibiscus', 'Lavender'] },
+    { n: 'Tea-like', d: 'A light, tea-like body and finish.', k: ['Black tea', 'Bergamot', 'Chamomile', 'Lemongrass'] }] },
+  { n: 'Sweet', c: '#e3a03a', d: 'Mostly made in the roast as sugars brown, plus aromas that read as sweet. Very little actual sugar is in the cup.', k: [
+    { n: 'Brown sugar', d: 'Caramelization and Maillard sweetness.', k: ['Brown sugar', 'Caramel', 'Molasses', 'Maple syrup'] },
+    { n: 'Honey', d: 'Floral, rounded sweetness.', k: ['Honey', 'Honeycomb', 'Agave'] },
+    { n: 'Vanilla & cream', d: 'Soft, creamy sweetness.', k: ['Vanilla', 'Marshmallow', 'Butterscotch', 'Toffee'] }] },
+  { sn: 'Nutty', n: 'Nutty & cocoa', c: '#8a5a3b', d: 'Built by Maillard reactions in the roast. Common in Brazil and Central America and in medium roasts.', k: [
+    { n: 'Nutty', d: 'Toasty, savory-sweet.', k: ['Almond', 'Hazelnut', 'Peanut', 'Walnut'] },
+    { n: 'Cocoa', d: 'From milk chocolate in lighter roasts to bittersweet in darker ones.', k: ['Milk chocolate', 'Dark chocolate', 'Cacao nib', 'Cocoa powder'] }] },
+  { n: 'Spice', c: '#b8612c', d: 'Can come from the variety, the processing (especially some newer fermentations) or the roast.', k: [
+    { n: 'Warm spice', d: 'Sweet baking spices.', k: ['Cinnamon', 'Clove', 'Nutmeg', 'Cardamom'] },
+    { n: 'Pungent', d: 'Sharper, savory spice.', k: ['Black pepper', 'Ginger', 'Anise'] }] },
+  { n: 'Roasted', c: '#6d5a4d', d: 'From the roast itself. Grows as roasts get darker and covers up origin character.', k: [
+    { n: 'Toasted', d: 'Bready and grainy; pleasant at low levels.', k: ['Toast', 'Malt', 'Cereal', 'Graham cracker'] },
+    { n: 'Dark roast', d: 'Smoky and bitter; at high levels, a roast flaw.', k: ['Smoky', 'Burnt sugar', 'Tobacco', 'Ashy'] }] },
+  { sn: 'Green', n: 'Green & herbal', c: '#6c9a4b', d: 'Light herbal notes can be pleasant. Strong grassy or vegetal notes usually mean unripe cherries or an underdeveloped roast.', k: [
+    { n: 'Herbal', d: 'Fresh, green aromatics.', k: ['Mint', 'Sage', 'Thyme', 'Basil'] },
+    { n: 'Vegetal', d: 'Savory green notes; tomato is classic in some Kenyans.', k: ['Tomato', 'Bell pepper', 'Snap pea', 'Grassy'] }] },
+  { n: 'Fermented', c: '#9b4a6b', d: 'A little reads as winey and complex. Too much is a fault, from over-fermentation or slow drying.', k: [
+    { n: 'Winey', d: 'Pleasant at low levels.', k: ['Red wine', 'Cider', 'Kombucha'] },
+    { n: 'Overdone', d: 'A sign the fermentation went too far.', k: ['Boozy', 'Vinegar', 'Overripe fruit', 'Yogurt'] }] },
+  { sn: 'Off-notes', n: 'Off-notes', c: '#7d8a8f', d: 'Taints worth recognizing so you can flag a bag or a batch. They are never tasting notes.', k: [
+    { n: 'Stale', d: 'Old green coffee, old roasted coffee or storage.', k: ['Papery', 'Cardboard', 'Woody', 'Burlap'] },
+    { n: 'Musty', d: 'Damp storage or mold.', k: ['Moldy', 'Earthy', 'Damp cellar'] },
+    { n: 'Chemical', d: 'Phenolic and medicinal taints.', k: ['Medicinal', 'Rubbery', 'Iodine'] },
+    { n: 'Potato', d: 'Linked with insect damage in parts of East-Central Africa.', k: ['Raw potato'] }] }
+];
+function liveWheel(el) {
+  var S0 = 260, R = [0, 92, 162, 255], total = 0;
+  WHEEL.forEach(function (c) { c.k.forEach(function (s) { total += s.k.length; }); });
+  function pt(r, a) { return [S0 + r * Math.sin(a), S0 - r * Math.cos(a)]; }
+  function arc(r0, r1, a0, a1) {
+    var big = a1 - a0 > Math.PI ? 1 : 0, p0 = pt(r1, a0), p1 = pt(r1, a1), p2 = pt(r0, a1), p3 = pt(r0, a0);
+    return 'M' + p0 + 'A' + r1 + ',' + r1 + ' 0 ' + big + ' 1 ' + p1 + 'L' + p2 + (r0 ? 'A' + r0 + ',' + r0 + ' 0 ' + big + ' 0 ' + p3 : '') + 'Z';
+  }
+  function shade(hex, f) { var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; function m(v) { return Math.round(v + (255 - v) * f); } return 'rgb(' + m(r) + ',' + m(g) + ',' + m(b) + ')'; }
+  function label(text, r, a0, a1, size, weight) {
+    var mid = (a0 + a1) / 2, deg = mid * 180 / Math.PI, p = pt(r, mid), flip = deg > 180, rot = flip ? deg + 90 : deg - 90;
+    return '<text x="' + p[0] + '" y="' + p[1] + '" transform="rotate(' + rot + ' ' + p[0] + ' ' + p[1] + ')" text-anchor="middle" dominant-baseline="middle" font-size="' + size + '" font-weight="' + (weight || 500) + '">' + esc(text) + '</text>';
+  }
+  var paths = '', texts = '', a = 0, step = 2 * Math.PI / total, items = [];
+  WHEEL.forEach(function (c, ci) {
+    var ca0 = a;
+    c.k.forEach(function (s, si) {
+      var sa0 = a;
+      s.k.forEach(function (d, di) {
+        var id = ci + '-' + si + '-' + di;
+        paths += '<path data-i="' + id + '" d="' + arc(R[2], R[3], a, a + step) + '" fill="' + shade(c.c, 0.55) + '"/>';
+        var mid = a + step / 2, deg = mid * 180 / Math.PI, p = pt((R[2] + R[3]) / 2, mid), flip = deg > 180;
+        texts += '<text x="' + p[0] + '" y="' + p[1] + '" transform="rotate(' + (flip ? deg + 90 : deg - 90) + ' ' + p[0] + ' ' + p[1] + ')" text-anchor="middle" dominant-baseline="middle" font-size="9.5">' + esc(d) + '</text>';
+        a += step;
+      });
+      paths += '<path data-i="' + ci + '-' + si + '" d="' + arc(R[1], R[2], sa0, a) + '" fill="' + shade(c.c, 0.3) + '"/>';
+      var span = a - sa0;
+      texts += span > 0.12 ? label(s.n, (R[1] + R[2]) / 2, sa0, a, span > 0.2 ? 10 : 9, 600) : '';
+    });
+    paths += '<path data-i="' + ci + '" d="' + arc(R[0] + 22, R[1], ca0, a) + '" fill="' + c.c + '"/>';
+    texts += label(c.sn || c.n, (R[0] + 22 + R[1]) / 2 + 4, ca0, a, 10.5, 700).replace('<text ', '<text style="fill:#fff" ');
+  });
+  el.innerHTML = '<div class="wheel"><b>Explore: the Peregrine flavor wheel</b><p class="sub" style="margin:4px 0 10px">Tap any part of the wheel. Start in the middle and work outward, and stop where you\'re confident.</p>' +
+    '<div class="wl"><svg viewBox="0 0 520 520" role="img" aria-label="Flavor wheel"><g class="segs">' + paths + '</g>' + texts +
+    '<circle cx="260" cy="260" r="22" fill="var(--card)"/><text x="260" y="261" text-anchor="middle" dominant-baseline="middle" font-size="9" font-weight="700" style="fill:var(--muted)">TASTE</text></svg>' +
+    '<div class="panel"><div class="crumb">Flavor wheel</div><div class="pt">Pick a flavor</div><p class="sub">Each slice tells you where that flavor tends to come from in coffee: the farm, the processing or the roast.</p></div></div>' +
+    '<p class="sub" style="margin-top:8px">Our own wheel for learning. It isn\'t the SCA/World Coffee Research Coffee Taster\'s Flavor Wheel, which uses its own categories and references for formal cupping.</p></div>';
+  var g = el.querySelector('.segs'), panel = el.querySelector('.panel');
+  function show(id) {
+    var p = id.split('-').map(Number), c = WHEEL[p[0]], s = p.length > 1 ? c.k[p[1]] : null, d = p.length > 2 ? s.k[p[2]] : null;
+    g.classList.add('dim');
+    g.querySelectorAll('path').forEach(function (x) {
+      var q = x.dataset.i.split('-').map(Number), on = q[0] === p[0] && (p.length < 2 || q.length < 2 || q[1] === p[1]) && (p.length < 3 || q.length < 3 || q[2] === p[2]);
+      x.classList.toggle('on', on);
+    });
+    var html = '<div class="crumb">' + esc(c.n) + (s ? ' › ' + esc(s.n) : '') + '</div><div class="pt" style="color:' + c.c + '">' + esc(d || (s ? s.n : c.n)) + '</div>';
+    html += '<p>' + esc(c.d) + '</p>' + (s ? '<p class="sub">' + esc(s.d) + '</p>' : '');
+    var tags = s ? s.k.map(function (x, i) { return '<button class="tag" data-t="' + p[0] + '-' + p[1] + '-' + i + '">' + esc(x) + '</button>'; })
+      : c.k.map(function (x, i) { return '<button class="tag" data-t="' + p[0] + '-' + i + '">' + esc(x.n) + '</button>'; });
+    html += '<div class="tags">' + tags.join('') + '</div><div class="btns"><button class="btn sm" data-r="1">Back to the whole wheel</button></div>';
+    panel.innerHTML = html;
+    panel.querySelectorAll('[data-t]').forEach(function (b) { b.onclick = function () { show(b.dataset.t); }; });
+    panel.querySelector('[data-r]').onclick = function () { g.classList.remove('dim'); panel.innerHTML = '<div class="crumb">Flavor wheel</div><div class="pt">Pick a flavor</div><p class="sub">Each slice tells you where that flavor tends to come from in coffee: the farm, the processing or the roast.</p>'; };
+  }
+  g.querySelectorAll('path').forEach(function (x) { x.onclick = function () { show(x.dataset.i); }; });
+}
+
+/* ---------- test ---------- */
+function startTest(level) {
+  S.view = 'test'; setTop('Loading…'); render('<div class="spin">Opening the test…</div>');
+  call('getTest', { level: level, name: S.name }).then(function (t) {
+    var key = 'pt-test-' + S.name + '-' + level, saved = {};
+    try { saved = JSON.parse(load(key) || '{}'); } catch (e) {}
+    S.t = { level: level, t: t, i: 0, a: saved, key: key };
+    viewTest();
+  }).catch(function (e) { toast(msg(e)); openMenu(false); });
+}
+function viewTest() {
+  var R = S.t, t = R.t, q = t.q[R.i], n = t.q.length, ans = R.a[R.i];
+  var answered = Object.keys(R.a).filter(function (k) { return String(R.a[k]).trim(); }).length;
+  setTop(t.title, '<button id="cl">Close</button>');
+  var h = '<div class="wrap runner"><div class="card"><div class="sub" style="display:flex;justify-content:space-between"><span>' + esc(q.s || '') + '</span><span>' + (R.i + 1) + ' of ' + n + '</span></div>' +
+    '<div class="bar" style="margin:10px 0 16px"><i style="width:' + Math.round(answered / n * 100) + '%"></i></div><div class="q2">' + esc(q.p) + '</div>';
+  if (t.written) h += '<textarea rows="8" id="wa" placeholder="Type your answer">' + esc(ans || '') + '</textarea><p class="sub">Saved on this device as you type.</p>';
+  else h += q.o.map(function (o, k) { return '<button class="opt2 ' + (ans === o ? 'on' : '') + '" data-k="' + k + '">' + esc(o) + '</button>'; }).join('');
+  h += '<div class="navrow"><button class="btn" id="tb"' + (R.i === 0 ? ' disabled' : '') + '>‹ Back</button>' +
+    (R.i < n - 1 ? '<button class="btn go" id="tn">Next ›</button>' : '<button class="btn go" id="ts">Submit</button>') + '</div>' +
+    (R.i === n - 1 && answered < n ? '<p class="err">' + (n - answered) + ' question' + (n - answered > 1 ? 's are' : ' is') + ' still blank.</p>' : '') + '</div></div>';
+  render(h);
+  $('#cl').onclick = function () { if (confirm('Close the test? Your answers stay saved on this device.')) openMenu(false); };
+  if (t.written) $('#wa').oninput = function (e) { R.a[R.i] = e.target.value; save(R.key, JSON.stringify(R.a)); };
+  document.querySelectorAll('.opt2').forEach(function (b) { b.onclick = function () { R.a[R.i] = q.o[+b.dataset.k]; save(R.key, JSON.stringify(R.a)); if (R.i < n - 1) { R.i++; } viewTest(); }; });
+  $('#tb').onclick = function () { R.i--; viewTest(); };
+  if ($('#tn')) $('#tn').onclick = function () { R.i++; viewTest(); };
+  if ($('#ts')) $('#ts').onclick = submitTest;
+  window.scrollTo(0, 0);
+}
+function submitTest() {
+  var R = S.t, t = R.t, answers = t.q.map(function (_, k) { return R.a[k] == null ? '' : R.a[k]; });
+  var blank = answers.filter(function (a) { return !String(a).trim(); }).length;
+  if (blank) { toast('Answer every question before submitting (' + blank + ' blank).'); var k = answers.findIndex(function (a) { return !String(a).trim(); }); R.i = k; return viewTest(); }
+  var lim = S.menu && S.menu.retake && S.menu.retake[R.level];
+  if (!confirm(lim && !S.menu.manager ? 'Submit your answers? Your next attempt at this test opens in 7 days.' : 'Submit your answers?')) return;
+  render('<div class="spin">Submitting…</div>');
+  call('submit', { level: R.level, name: S.name, answers: answers }).then(function (d) {
+    save(R.key, null);
+    var h = '<div class="wrap"><div class="card"><h1>' + esc(t.title) + '</h1>';
+    if (d.written) h += '<p>Submitted. Your Manager will score it and go over it with you.</p>';
+    else {
+      h += '<div class="score ' + (d.pass ? 'ok' : '') + '">' + d.score + ' / ' + d.n + '</div><p style="text-align:center"><b>' + (d.pass ? 'You passed.' : 'Not yet.') + '</b> ' + (d.pass ? '' : 'You need ' + d.need + ' to pass.') + '</p>';
+      if (d.missed && d.missed.length) h += '<h3>Review these</h3><ul>' + d.missed.map(function (m) { return '<li>' + esc(m.p) + '</li>'; }).join('') + '</ul>';
+    }
+    h += '<div class="btns">' + (S.menu && S.menu.study[R.level] ? '<button class="btn" id="rv">Review the study guide</button>' : '') + '<button class="btn go" id="dn">Done</button></div></div></div>';
+    setTop(t.title); render(h);
+    if ($('#rv')) $('#rv').onclick = function () { openGuide(R.level); };
+    $('#dn').onclick = function () { openMenu(false); };
+  }).catch(function (e) { toast('Not submitted – ' + msg(e)); viewTest(); });
+}
+
+/* ---------- start ---------- */
+(function () {
+  if (TICKET) { S.name = TNAME; S.code = 'T:' + TICKET; return openMenu(true); }
+  if (TBAD) { render('<div class="wrap"><div class="card"><h2>Please reopen Training</h2><p class="sub">Your app session for this page expired. Close the Training tab in the Peregrine Team app and open it again.</p></div></div>'); return; }
+  var n = load('pt-study-name');
+  if (n && n.split(' ').length >= 2) { S.name = n; openMenu(true); } else viewName();
+})();
+</script>
+</body>
+</html>
