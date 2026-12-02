@@ -303,8 +303,28 @@ function setupApi_(token, call, a) {
     me = who_(ss, token);
   a = a || {};
   const master = isMaster_(me);
+  // Leads may read the checklists and suggest changes; a manager approves them
+  if (me.role === 'Lead' && !master) {
+    if (String(call) === 'clData') return setupClData_(ss, me);
+    if (String(call) === 'suggest') return setupSuggest_(ss, me, a);
+    if (String(call) === 'unsuggest') return setupUnsuggest_(ss, me, a);
+  }
   if (me.role !== 'Manager' && !master) throw new Error('Only managers can set up the shop');
   switch (String(call)) {
+    case 'clData':
+      return setupClData_(ss, me);
+    case 'suggest':
+      return setupSuggest_(ss, me, a);
+    case 'unsuggest':
+      return setupUnsuggest_(ss, me, a);
+    case 'decide':
+      return setupDecide_(ss, me, a);
+    case 'clLists':
+      return setupClLists_(ss, me, a);
+    case 'reorder':
+      return setupReorder_(ss, me, a);
+    case 'group':
+      return setupGroup_(ss, me, a);
     case 'load':
       return setupLoad_(ss, me, master);
     case 'saveSettings':
@@ -461,7 +481,9 @@ function setupRows_(ss, name) {
     if (!r.some((x) => String(x).trim() && x !== false)) return; // blank or only "FALSE"
     rows.push({ r: i + 2, v: r.map(setupStr_) });
   });
-  return { ok: true, tab: t.tab, name: t.name, desc: t.desc, cols: t.cols, group: t.group, title: t.title, md: !!t.md, rows, tokens: Object.keys(SETUP_TOKENS_) };
+  const tokenVals = {};
+  if (t.md) Object.keys(SETUP_TOKENS_).forEach((k) => (tokenVals[k] = setupFill_('{{' + k + '}}')));
+  return { ok: true, tab: t.tab, name: t.name, desc: t.desc, cols: t.cols, group: t.group, title: t.title, md: !!t.md, rows, tokens: Object.keys(SETUP_TOKENS_), tokenVals };
 }
 function setupCell_(kind, x) {
   if (kind === 'onoff') return x === true || /^(true|on|yes|1)$/i.test(String(x));
@@ -938,4 +960,226 @@ function brandUpload_(ss, me, a) {
   CACHE_().remove('BRAND_IMG');
   setupAudit_(ss, me, 'Shop setup: new ' + (kind === 'icon' ? 'app icon' : 'logo'));
   return { uploaded: kind };
+}
+
+
+/* ======================================================================================
+   ORDER, GROUPS AND CHECKLIST EDITING (server 5.23)
+   - reorder: the app sends every row of a tab in the order it should be; Order becomes 10, 20, 30…
+   - group: rename a chapter, page or checklist (every row that has it) and set what belongs to the whole group
+     (a chapter's intro, a page's Who sees it / Icon / Summary). Renaming a checklist also renames it in
+     Settings › Checklist lists and in the Checklist log, so its history stays with it.
+   - Checklists: managers edit straight away; leads send suggestions that a manager approves or denies.
+   ====================================================================================== */
+function setupReorder_(ss, me, a) {
+  const t = setupTab_(String(a.tab || '')),
+    sh = ss.getSheetByName(t.tab),
+    oi = t.cols.findIndex((c) => c[0] === 'Order');
+  if (!sh || oi < 0) throw new Error("That can't be put in order here");
+  const want = (a.rows || []).map(Number),
+    have = setupRows_(ss, t.tab).rows.map((r) => r.r);
+  if (want.length !== have.length || want.some((r) => have.indexOf(r) < 0) || new Set(want).size !== want.length)
+    throw new Error('Someone changed this while you were editing. Reload and try again.');
+  const last = sh.getLastRow(),
+    col = sh.getRange(2, oi + 1, last - 1, 1).getValues();
+  want.forEach((r, i) => (col[r - 2][0] = (i + 1) * 10));
+  sh.getRange(2, oi + 1, last - 1, 1).setValues(col);
+  dirty_(t.tab);
+  MEMO_ = {};
+  setupAudit_(ss, me, 'Shop setup: reordered ' + t.name);
+  return t.tab === 'Checklists' ? setupClData_(ss, me) : setupRows_(ss, t.tab);
+}
+function setupGroup_(ss, me, a) {
+  const t = setupTab_(String(a.tab || '')),
+    gi = t.group,
+    sh = ss.getSheetByName(t.tab);
+  if (!sh || gi < 0) throw new Error("That can't be renamed here");
+  const from = String(a.from || '').trim(),
+    to = clean_(String(a.to == null ? from : a.to).trim(), 200),
+    n = t.cols.length,
+    last = sh.getLastRow(),
+    v = last > 1 ? sh.getRange(2, 1, last - 1, n).getValues() : [];
+  if (!to) throw new Error('Give it a name');
+  if (t.tab === 'Checklists' && /,/.test(to)) throw new Error("A checklist name can't have a comma in it");
+  const idx = v.map((r, i) => (String(r[gi]).trim() === from ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) throw new Error("That's gone – reload and try again");
+  if (to !== from && v.some((r) => String(r[gi]).trim() === to)) throw new Error('There is already one called ' + to);
+  const set = a.set || {};
+  idx.forEach((i) => {
+    v[i][gi] = to;
+    Object.keys(set).forEach((k) => {
+      const ci = t.cols.findIndex((c) => c[0] === k);
+      if (ci >= 0 && ci !== gi && t.cols[ci][1] !== 'md') v[i][ci] = setupCell_(t.cols[ci][1], set[k]);
+    });
+  });
+  if (t.tab === 'Manual' && a.intro != null) {
+    const oi = t.cols.findIndex((c) => c[0] === 'Order'),
+      first = idx.slice().sort((x, y) => (Number(v[x][oi]) || 0) - (Number(v[y][oi]) || 0))[0];
+    idx.forEach((i) => (v[i][1] = i === first ? clean_(String(a.intro || '').trim(), 2000) : ''));
+  }
+  idx.forEach((i) => sh.getRange(i + 2, 1, 1, n).setValues([v[i]]));
+  dirty_(t.tab);
+  if (to !== from) {
+    // things that point at the old name
+    const moveCol = (tabName, c) => {
+      const s2 = ss.getSheetByName(tabName);
+      if (!s2 || s2.getLastRow() < 2) return;
+      const r = s2.getRange(2, c, s2.getLastRow() - 1, 1),
+        x = r.getValues();
+      let hit = false;
+      x.forEach((y) => {
+        if (String(y[0]).trim() === from) {
+          y[0] = to;
+          hit = true;
+        }
+      });
+      if (hit) {
+        r.setValues(x);
+        dirty_(tabName);
+      }
+    };
+    if (t.tab === 'Manual') moveCol('Manual checks', 1);
+    if (t.tab === 'Checklists') {
+      moveCol('Checklist log', 2);
+      moveCol('Checklist suggestions', 5);
+      const L = splitList_(setting_(ss, 'Checklist lists'));
+      if (L.indexOf(from) >= 0) setupWriteSetting_(ss, 'Checklist lists', L.map((x) => (x === from ? to : x)).join(', '));
+    }
+  }
+  MEMO_ = {};
+  setupAudit_(ss, me, 'Shop setup: ' + t.name + ' · ' + (to !== from ? 'renamed ' + from + ' to ' + to : 'changed ' + to));
+  let note = '';
+  if (t.tab === 'Manual' && String(a.resign) === '1') note = setupBumpManual_(ss);
+  return Object.assign(t.tab === 'Checklists' ? setupClData_(ss, me) : setupRows_(ss, t.tab), { note });
+}
+
+/* ---------------- checklists ---------------- */
+const CL_SUGGEST_ = 'Checklist suggestions';
+function setupClData_(ss, me) {
+  const mgr = me.role === 'Manager' || isMaster_(me),
+    rows = setupRows_(ss, 'Checklists'),
+    sh = ss.getSheetByName(CL_SUGGEST_),
+    tz = ss.getSpreadsheetTimeZone(),
+    sug = vals_(sh)
+      .filter((r) => String(r[0]).trim())
+      .map((r) => ({
+        id: String(r[0]),
+        sent: r[1] instanceof Date ? r[1].toISOString() : String(r[1]),
+        from: String(r[2]),
+        what: String(r[3]),
+        list: String(r[4]),
+        task: String(r[5]),
+        r: Number(r[6]) || 0,
+        was: setupJson_(r[7]),
+        v: setupJson_(r[8]) || [],
+        note: String(r[9] || ''),
+        status: String(r[10] || ''),
+        by: String(r[11] || ''),
+        at: r[12] instanceof Date ? Utilities.formatDate(r[12], tz, 'MMM d') : String(r[12] || ''),
+      }))
+      .filter((x) => (mgr ? x.status === 'Waiting' : x.from === me.name))
+      .slice(-60)
+      .reverse();
+  return Object.assign(rows, { lists: splitList_(setting_(ss, 'Checklist lists')), suggestions: sug, mgr });
+}
+function setupJson_(x) {
+  try {
+    return JSON.parse(String(x || 'null'));
+  } catch (e) {
+    return null;
+  }
+}
+/** The Checklists row as the app sent it: [List, Task, Order, Active, Notes, Days, Section]. */
+function setupClRow_(v) {
+  const out = (v || []).slice(0, 7).map((x) => String(x == null ? '' : x).trim());
+  while (out.length < 7) out.push('');
+  if (!out[0]) throw new Error('Pick a checklist');
+  if (!out[1]) throw new Error('Write the task');
+  if (/,/.test(out[0])) throw new Error("A checklist name can't have a comma in it");
+  if (out[5] && !dayset_(out[5])) throw new Error('Days look like Mon, Thu (or leave it blank for every day)');
+  return out;
+}
+function setupSuggest_(ss, me, a) {
+  const v = setupClRow_(a.v),
+    r = Number(a.r) || 0,
+    kind = r ? (v[3] === 'FALSE' && a.was && a.was[3] !== 'FALSE' ? 'Hide task' : 'Change task') : 'Add task';
+  if (r && !a.was) throw new Error('Reload and try again');
+  const sh = ss.getSheetByName(CL_SUGGEST_) || (buildTab_(ss, CL_SUGGEST_), ss.getSheetByName(CL_SUGGEST_));
+  const id = Utilities.getUuid().slice(0, 8);
+  sh.appendRow([id, new Date(), me.name, kind, v[0], v[1], r || '', JSON.stringify(a.was || null), JSON.stringify(v), clean_(String(a.note || ''), 300), 'Waiting', '', '']);
+  dirty_(CL_SUGGEST_);
+  setupAudit_(ss, me, 'Checklists: suggested ' + kind.toLowerCase() + ' · ' + v[0] + ' · ' + v[1].slice(0, 60));
+  try {
+    SpreadsheetApp.flush();
+    push_(
+      ss,
+      vals_(ss.getSheetByName('Users'))
+        .filter((u) => role_(u[1]) === 'Manager' && truthy_(u[3]) && String(u[6]))
+        .map((u) => ({ uid: String(u[6]), kind: 'schedule', title: first_(me.name) + ' suggested a checklist change', body: kind + ' · ' + v[0] + ': ' + v[1], url: '?go=lists:edit', tag: 'clsug' }))
+    );
+  } catch (e) {}
+  return setupClData_(ss, me);
+}
+function setupUnsuggest_(ss, me, a) {
+  const sh = ss.getSheetByName(CL_SUGGEST_),
+    v = vals_(sh),
+    i = v.findIndex((r) => String(r[0]) === String(a.id));
+  if (i < 0 || String(v[i][10]) !== 'Waiting') throw new Error('That suggestion was already handled');
+  if (String(v[i][2]) !== me.name && me.role !== 'Manager') throw new Error("That isn't your suggestion");
+  sh.getRange(i + 2, 11, 1, 3).setValues([['Withdrawn', me.name, new Date()]]);
+  dirty_(CL_SUGGEST_);
+  return setupClData_(ss, me);
+}
+function setupDecide_(ss, me, a) {
+  const sh = ss.getSheetByName(CL_SUGGEST_),
+    v = vals_(sh),
+    i = v.findIndex((r) => String(r[0]) === String(a.id));
+  if (i < 0 || String(v[i][10]) !== 'Waiting') throw new Error('That suggestion was already handled');
+  const s = v[i],
+    ok = String(a.ok) === '1';
+  if (ok) {
+    // a manager may tweak the suggestion before approving it
+    const row = setupClRow_(a.v || setupJson_(s[8])),
+      r = Number(s[6]) || 0;
+    try {
+      setupSaveRow_(ss, me, { tab: 'Checklists', r: r || 'new', was: r ? setupJson_(s[7]) : null, v: row });
+    } catch (e) {
+      throw new Error(/changed this row/.test(String(e.message)) ? 'That task was changed after this was suggested. Deny it, or edit the task yourself.' : e.message);
+    }
+    const L = splitList_(setting_(ss, 'Checklist lists'));
+    if (L.length && L.indexOf(row[0]) < 0) setupWriteSetting_(ss, 'Checklist lists', L.concat([row[0]]).join(', '));
+  }
+  sh.getRange(i + 2, 11, 1, 3).setValues([[ok ? 'Approved' : 'Denied', me.name, new Date()]]);
+  dirty_(CL_SUGGEST_);
+  setupAudit_(ss, me, 'Checklists: ' + (ok ? 'approved ' : 'denied ') + s[2] + "'s suggestion · " + s[4] + ' · ' + String(s[5]).slice(0, 60));
+  try {
+    const u = vals_(ss.getSheetByName('Users')).find((x) => String(x[0]).trim() === String(s[2]).trim());
+    if (u && String(u[6]))
+      push_(ss, [{ uid: String(u[6]), kind: 'schedule', title: 'Checklist suggestion ' + (ok ? 'approved' : 'not approved'), body: s[3] + ' · ' + s[4] + ': ' + s[5] + (a.reply ? ' — ' + String(a.reply).slice(0, 120) : ''), url: '?go=lists', tag: 'clsug-' + s[0] }]);
+  } catch (e) {}
+  return setupClData_(ss, me);
+}
+/** Settings › Checklist lists: the order of the checklists, a new (empty) one, or one taken off (its tasks are turned Off, not deleted). */
+function setupClLists_(ss, me, a) {
+  const L = (a.lists || []).map((x) => clean_(String(x).trim(), 80)).filter(Boolean);
+  if (L.some((x) => /,/.test(x))) throw new Error("A checklist name can't have a comma in it");
+  if (new Set(L.map((x) => x.toLowerCase())).size !== L.length) throw new Error('Two checklists have the same name');
+  const was = splitList_(setting_(ss, 'Checklist lists')),
+    gone = String(a.remove || '').trim();
+  if (gone) {
+    const sh = ss.getSheetByName('Checklists'),
+      last = sh.getLastRow();
+    if (last > 1) {
+      const r = sh.getRange(2, 1, last - 1, 4),
+        x = r.getValues();
+      x.forEach((y) => {
+        if (String(y[0]).trim() === gone) y[3] = false;
+      });
+      r.setValues(x);
+      dirty_('Checklists');
+    }
+  }
+  setupWriteSetting_(ss, 'Checklist lists', L.join(', '));
+  setupAudit_(ss, me, 'Checklists: lists ' + (gone ? 'removed ' + gone : was.join(', ') + ' → ' + L.join(', ')));
+  return setupClData_(ss, me);
 }

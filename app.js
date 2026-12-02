@@ -2021,11 +2021,12 @@ function viewLists() {
   const side = tab === 'sidework',
     cl = shop() ? tabLists(side) : data.checklists || [],
     title = side ? esc(SIDE_TAB) : 'Checklists';
+  if (CLE.on && !shop()) return viewClEdit();
   if (listTab === PREP && !side) return shop() ? viewShopPrep() : viewPrep(cl);
   if (listTab === INV) listTab = ''; // inventory has its own tab now
   if (!cl.length)
     return (
-      '<h1>' + title + '</h1>' +
+      '<div class="clhead"><h1>' + title + '</h1>' + cleBtn() + '</div>' +
       listSeg(cl) +
       '<div class="card"><div class="empty">Nothing on the checklists today.</div></div>'
     );
@@ -2047,7 +2048,7 @@ function viewLists() {
           })
           .join('')}</div>`
       : '';
-  return `<h1>${title}</h1>${listSeg(cl)}
+  return `<div class="clhead"><h1>${title}</h1>${cleBtn()}</div>${listSeg(cl)}
     <div class="card">${c.items
       .map((i, n) => {
         const k = 'c|' + c.list + '|' + i.task,
@@ -3919,6 +3920,10 @@ function goTo(go) {
   } else if (where === 'lists') {
     tab = 'lists';
     if (arg === 'prep') listTab = PREP;
+    if (arg === 'edit' && cleCan()) {
+      CLE.on = true;
+      CLE.d = null;
+    }
   } else if (/^(schedule|today|tests)$/.test(where)) tab = where;
   save('pt-tab', tab);
   window.scrollTo(0, 0);
@@ -5365,7 +5370,8 @@ function viewSetup() {
 function viewSetupTab() {
   const T = SETUP.tab;
   if (!T.rows) return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button><h1>${esc(T.name)}</h1><div class="card"><div class="empty">Loading…</div></div>`;
-  if (SETUP.edit) return viewSetupRow();
+  if (SETUP.edit) return T.md && docCan() ? viewDocSection() : viewSetupRow();
+  if (T.md && docCan()) return viewDocTab();
   const q = SETUP.q.trim().toLowerCase(),
     rows = T.rows.filter((r) => !q || r.v.join(' ').toLowerCase().indexOf(q) >= 0),
     activeAt = T.cols.findIndex((c) => c[0] === 'Active'),
@@ -5524,6 +5530,8 @@ document.addEventListener('click', async (e) => {
   }
   if (d.setup === 'tab') {
     SETUP.q = '';
+    SETUP.edit = null;
+    Object.assign(DOC, { ch: null, fresh: null, arrange: null, chArrange: null });
     SETUP.tab = { tab: d.t, name: ((D.tabs || []).find((t) => t.tab === d.t) || {}).name || d.t };
     window.scrollTo(0, 0);
     render();
@@ -5532,6 +5540,7 @@ document.addEventListener('click', async (e) => {
     return render();
   }
   if (d.setup === 'tabs') {
+    Object.assign(DOC, { ch: null, fresh: null, arrange: null, chArrange: null });
     SETUP.tab = null;
     SETUP.edit = null;
     window.scrollTo(0, 0);
@@ -5539,7 +5548,10 @@ document.addEventListener('click', async (e) => {
     return render();
   }
   if (d.setup === 'back') {
+    const E = SETUP.edit && SETUP.edit.ed;
+    if (E && ((E.raw != null ? E.raw.trim() : blocksMd(E.blocks)) !== E.orig || E.title.trim() !== E.origTitle) && !confirm('Leave without saving? Your changes to this section will be lost.')) return;
     SETUP.edit = null;
+    window.scrollTo(0, 0);
     return render();
   }
   if (d.setup === 'row') {
@@ -5554,6 +5566,17 @@ document.addEventListener('click', async (e) => {
       E = SETUP.edit,
       form = b.closest('form');
     if (d.setup === 'delrow' && !confirm('Delete this from ' + T.name + "? It can't be undone here (turn it Off to hide it instead).")) return;
+    if (E.ed) {
+      // the section editor: delete the row as it was loaded
+      const r = await setupCall('deleteRow', { tab: T.tab, r: E.r, was: E.v, v: E.v });
+      if (r) {
+        SETUP.tab = r;
+        SETUP.edit = null;
+        if (!docGroups(r).of(DOC.ch).length) DOC.ch = null;
+        toast('Deleted');
+      }
+      return render();
+    }
     const v = T.cols.map((c, i) => {
       const n = form.querySelector(`[data-col="${i}"]`);
       return !n ? '' : n.type === 'checkbox' ? (n.checked ? 'TRUE' : 'FALSE') : n.value;
@@ -5567,6 +5590,1038 @@ document.addEventListener('click', async (e) => {
       toast(r.note || (d.setup === 'saverow' ? 'Saved' : 'Deleted'));
     }
     return render();
+  }
+});
+
+/* ===== Edit checklists from the Checklists screen (server 5.23). Managers change them straight away; leads suggest
+   changes that a manager approves. Everything is written into the Checklists tab and Settings › Checklist lists. ===== */
+const CLE = { on: false, d: null, list: '', edit: null, newList: false, rename: false, arrange: null, arrangeLists: null, extra: [] };
+const cleCan = () => !shop() && lead() && Number(data && data.version) >= 5.23;
+const CL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const clDays = (s) => {
+  s = String(s || '').trim().toLowerCase();
+  if (!s || /^(every ?day|daily|all)$/.test(s)) return [];
+  const out = [];
+  s.split(/[,\/&]+|\band\b/).map((x) => x.trim()).forEach((x) => {
+    if (/^weekdays?$/.test(x)) out.push('Mon', 'Tue', 'Wed', 'Thu', 'Fri');
+    else if (/^weekends?$/.test(x)) out.push('Sat', 'Sun');
+    else {
+      const d = CL_DAYS.find((d) => x.startsWith(d.toLowerCase()));
+      if (d) out.push(d);
+    }
+  });
+  return CL_DAYS.filter((d) => out.indexOf(d) >= 0);
+};
+const clDaysText = (s) => {
+  const d = clDays(s);
+  return !d.length || d.length === 7 ? 'Every day' : d.join(', ') === 'Mon, Tue, Wed, Thu, Fri' ? 'Weekdays' : d.join(', ');
+};
+/** Edit button for the Checklists header (with the number of suggestions waiting, for managers). */
+const cleBtn = () =>
+  cleCan()
+    ? `<button class="btn sm" data-cle="open" style="flex:none">✎ Edit${mgr() && data.clSuggest ? ` <span class="pill warn">${data.clSuggest}</span>` : ''}</button>`
+    : '';
+async function cleLoad() {
+  const r = await setupCall('clData');
+  if (r) CLE.d = r;
+  else CLE.on = false;
+  render();
+}
+/** Every list name: Settings order first, then any only the tasks name, then lists a lead started locally. */
+function cleLists() {
+  const D = CLE.d,
+    have = D.lists.slice();
+  D.rows.forEach((r) => r.v[0] && have.indexOf(r.v[0]) < 0 && have.push(r.v[0]));
+  CLE.extra.forEach((x) => have.indexOf(x) < 0 && have.push(x));
+  return have;
+}
+const cleRows = (list) =>
+  CLE.d.rows.filter((r) => r.v[0] === list).sort((a, b) => (Number(a.v[2]) || 0) - (Number(b.v[2]) || 0) || a.r - b.r);
+function cleForm(E) {
+  const v = E.v,
+    M = CLE.d.mgr,
+    days = clDays(v[5]),
+    secs = [...new Set(cleRows(v[0] || CLE.list).map((r) => r.v[6]).filter(Boolean))];
+  return `<form class="stack cleform" data-form="cle" onsubmit="return false">
+    <label class="f">Task<input name="task" maxlength="200" value="${esc(v[1])}" placeholder="Wipe down the steam wands" autocomplete="off"></label>
+    <label class="f">How to do it (optional)<textarea name="notes" rows="2" maxlength="600" placeholder="Shows under the task">${esc(v[4])}</textarea></label>
+    <div class="f">Which days<div class="daychips">${CL_DAYS.map((d) => `<label class="daychip"><input type="checkbox" name="d_${d}" ${days.indexOf(d) >= 0 ? 'checked' : ''}><span>${d.slice(0, 2)}</span></label>`).join('')}</div>
+      <span class="sub" style="font-size:.76rem">Leave them all off for every day.</span></div>
+    <label class="f">Section (optional)<input name="section" list="cle-secs" value="${esc(v[6])}" placeholder="e.g. Bar, Lobby, Back"><datalist id="cle-secs">${secs.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
+    <label class="f">Checklist<select name="list">${cleLists().map((l) => `<option ${l === (v[0] || CLE.list) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    <label class="opt"><input type="checkbox" name="active" ${v[3] !== 'FALSE' ? 'checked' : ''}> Show it on the checklist</label>
+    ${M ? '' : '<label class="f">Why (optional)<input name="note" maxlength="300" placeholder="Helps the manager decide"></label>'}
+    <div class="btns"><button class="btn go" data-cle="save">${M ? 'Save' : 'Send to a manager'}</button><button class="btn" data-cle="cancel">Cancel</button>${M && E.r !== 'new' ? '<button class="btn" data-cle="del">Delete</button>' : ''}</div></form>`;
+}
+function cleDiff(s) {
+  const was = s.was,
+    v = s.v || [];
+  if (!was) return [v[4] && 'How: ' + v[4], clDays(v[5]).length ? 'Days: ' + clDaysText(v[5]) : '', v[6] && 'Section: ' + v[6]].filter(Boolean).map(esc).join('<br>');
+  const F = [['Task', 1], ['How to do it', 4], ['Days', 5], ['Section', 6], ['Checklist', 0], ['Shown', 3]];
+  return F.filter(([, i]) => String(was[i] || '') !== String(v[i] || ''))
+    .map(([n, i]) => {
+      const f = (x) => (i === 5 ? clDaysText(x) : i === 3 ? (x === 'FALSE' ? 'Hidden' : 'Shown') : x || '(blank)');
+      return `${esc(n)}: <s>${esc(f(was[i]))}</s> → <b>${esc(f(v[i]))}</b>`;
+    })
+    .join('<br>');
+}
+function viewClEdit() {
+  const D = CLE.d;
+  const top = `<div class="btns" style="margin-bottom:6px"><button class="btn sm" data-cle="close">‹ Checklists</button></div><h1>Edit checklists</h1>`;
+  if (!D) {
+    if (!SETUP.busy) setTimeout(cleLoad, 0);
+    return top + '<div class="card"><div class="empty">Loading…</div></div>';
+  }
+  const M = D.mgr,
+    lists = cleLists();
+  if (!CLE.list || lists.indexOf(CLE.list) < 0) CLE.list = lists[0] || '';
+  const sug = D.suggestions || [];
+  const sugHtml = M
+    ? sug.length
+      ? `<h2>Suggested by leads</h2><div class="card">${sug
+          .map(
+            (s) => `<div class="row" style="flex-wrap:wrap"><div class="txt"><b>${esc(s.what)}: ${esc(s.task)}</b><div class="sub">${esc(s.from)} · ${esc(s.list)} · ${esc(ago(s.sent))}</div>
+            ${cleDiff(s) ? `<div class="sub" style="margin-top:4px">${cleDiff(s)}</div>` : ''}${s.note ? `<div class="sub" style="margin-top:4px">“${esc(s.note)}”</div>` : ''}</div>
+            <div class="btns" style="width:100%;margin-top:6px"><button class="btn sm go" data-cle="approve" data-id="${esc(s.id)}">Approve</button><button class="btn sm" data-cle="deny" data-id="${esc(s.id)}">Don't approve</button></div></div>`
+          )
+          .join('')}</div>`
+      : ''
+    : `<p class="sub" style="margin:-4px 4px 10px">Changes you make here go to a manager to approve. Nothing changes on the checklists until they do.</p>${
+        sug.length
+          ? `<h2>Your suggestions</h2><div class="card">${sug
+              .slice(0, 10)
+              .map(
+                (s) => `<div class="row"><div class="txt"><b>${esc(s.what)}: ${esc(s.task)}</b><div class="sub">${esc(s.list)} · ${esc(ago(s.sent))}${s.by && s.status !== 'Waiting' ? ' · ' + esc(s.by) + ' ' + esc(s.at) : ''}</div></div>
+                <span class="pill ${s.status === 'Approved' ? 'ok' : s.status === 'Waiting' ? 'warn' : 'mute'}">${esc(s.status === 'Denied' ? 'Not approved' : s.status)}</span>${s.status === 'Waiting' ? `<button class="btn sm" data-cle="withdraw" data-id="${esc(s.id)}" style="margin-left:6px">Withdraw</button>` : ''}</div>`
+              )
+              .join('')}</div>`
+          : ''
+      }`;
+  // arranging the order of the checklists themselves
+  if (CLE.arrangeLists) {
+    const L = CLE.arrangeLists;
+    return `${top}<h2>Order of the checklists</h2><div class="card">${L.map(
+      (l, i) => `<div class="row"><div class="txt"><b>${esc(l)}</b></div><button class="btn sm" data-cle="lup" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-cle="ldown" data-i="${i}" ${i < L.length - 1 ? '' : 'disabled'} aria-label="Move down" style="margin-left:6px">↓</button></div>`
+    ).join('')}</div><div class="btns"><button class="btn go" data-cle="lsave">Save order</button><button class="btn" data-cle="lcancel">Cancel</button></div>`;
+  }
+  const seg = `<div class="seg" style="flex-wrap:wrap">${lists.map((l) => `<button data-cle="list" data-l="${esc(l)}" aria-pressed="${l === CLE.list}">${esc(l)}</button>`).join('')}<button data-cle="newlist" aria-pressed="${CLE.newList}">＋ New list</button></div>`;
+  if (CLE.newList)
+    return `${top}${sugHtml}${seg}<div class="card"><form class="stack" data-form="clenew" onsubmit="return false"><label class="f">Name of the new checklist<input name="name" maxlength="60" placeholder="e.g. Weekly deep clean" autocomplete="off"></label>
+      <span class="sub" style="font-size:.76rem">${M ? 'It shows on the Checklists screen once it has a task.' : 'Add its first task next; a manager approves the new list with it.'}</span>
+      <div class="btns"><button class="btn go" data-cle="createlist">Next: add a task</button><button class="btn" data-cle="cancel">Cancel</button></div></form></div>`;
+  const rows = cleRows(CLE.list),
+    E = CLE.edit,
+    mine = (r) => !M && sug.some((s) => s.status === 'Waiting' && s.r === r.r);
+  const shiftName = /^(ope|mid|clo)/i.test(CLE.list);
+  const head = `<div class="row" style="padding:8px 4px 2px;border:0"><div class="txt"><b style="font-size:1.05rem">${esc(CLE.list || 'No checklists yet')}</b><div class="sub">${rows.filter((r) => r.v[3] !== 'FALSE').length} tasks shown${rows.some((r) => r.v[3] === 'FALSE') ? ' · ' + rows.filter((r) => r.v[3] === 'FALSE').length + ' hidden' : ''}</div></div></div>
+    ${M && CLE.list && !CLE.arrange ? `<div class="btns" style="margin:0 0 8px"><button class="btn sm" data-cle="rename">Rename</button>${rows.length > 1 ? '<button class="btn sm" data-cle="arrange">Reorder tasks</button>' : ''}${lists.length > 1 ? '<button class="btn sm" data-cle="arrangelists">Reorder lists</button>' : ''}<button class="btn sm" data-cle="removelist">Remove list</button></div>` : ''}
+    ${CLE.rename ? `<div class="card"><form class="stack" data-form="clename" onsubmit="return false"><label class="f">New name<input name="name" maxlength="60" value="${esc(CLE.list)}"></label>${shiftName ? `<span class="sub" style="font-size:.76rem">The app matches shifts to this list by its first letters (“${esc(CLE.list.slice(0, 3))}…”). Keep them, or openers and closers won't get it.</span>` : ''}<span class="sub" style="font-size:.76rem">Its history comes with it.</span><div class="btns"><button class="btn go" data-cle="dorename">Rename</button><button class="btn" data-cle="cancel">Cancel</button></div></form></div>` : ''}`;
+  let body;
+  if (CLE.arrange) {
+    const A = CLE.arrange;
+    body = `<div class="card">${A.map((rn, i) => {
+      const r = rows.find((x) => x.r === rn);
+      return `<div class="row"><div class="txt"><b>${esc(r.v[1])}</b>${r.v[6] ? `<div class="sub">${esc(r.v[6])}</div>` : ''}</div><button class="btn sm" data-cle="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-cle="down" data-i="${i}" ${i < A.length - 1 ? '' : 'disabled'} aria-label="Move down" style="margin-left:6px">↓</button></div>`;
+    }).join('')}</div><div class="btns"><button class="btn go" data-cle="savearr">Save order</button><button class="btn" data-cle="cancel">Cancel</button></div>`;
+  } else {
+    let sec = null;
+    body = `<div class="card">${
+      rows
+        .map((r) => {
+          const off = r.v[3] === 'FALSE',
+            h = r.v[6] && r.v[6] !== sec ? `<div class="sec">${esc(r.v[6])}</div>` : '';
+          sec = r.v[6] || sec;
+          if (E && E.r === r.r) return h + `<div style="padding:10px 14px;background:var(--soft)">${cleForm(E)}</div>`;
+          return (
+            h +
+            rowBtn(
+              `data-cle="edit" data-r="${r.r}"`,
+              `<div class="txt"><b>${esc(r.v[1])}</b><div class="sub">${esc(clDaysText(r.v[5]))}${r.v[4] ? ' · ' + esc(r.v[4].slice(0, 70)) : ''}</div></div>${off ? '<span class="pill mute" style="margin-right:6px">Hidden</span>' : ''}${mine(r) ? '<span class="pill warn" style="margin-right:6px">Suggested</span>' : ''}<span>✎</span>`
+            )
+          );
+        })
+        .join('') || '<div class="empty">No tasks on this list yet.</div>'
+    }${E && E.r === 'new' ? `<div style="padding:10px 14px;background:var(--soft)">${cleForm(E)}</div>` : ''}</div>
+    ${E && E.r === 'new' ? '' : `<button class="btn go" data-cle="new" style="width:100%">＋ Add a task to ${esc(CLE.list)}</button>`}`;
+  }
+  return `${top}${sugHtml}${seg}${head}${body}`;
+}
+function cleRead(form) {
+  const E = CLE.edit,
+    el = (n) => form.elements.namedItem(n),
+    days = CL_DAYS.filter((d) => el('d_' + d).checked);
+  return [
+    el('list').value,
+    el('task').value.trim(),
+    E.r === 'new' ? '' : E.v[2],
+    el('active').checked ? 'TRUE' : 'FALSE',
+    el('notes').value.trim(),
+    days.length === 7 ? '' : days.join(', '),
+    el('section').value.trim(),
+  ];
+}
+async function cleAfter(r, msg) {
+  if (!r) return render();
+  CLE.d = r.lists ? r : Object.assign({}, CLE.d, { rows: r.rows });
+  CLE.edit = null;
+  CLE.rename = false;
+  CLE.arrange = null;
+  CLE.arrangeLists = null;
+  if (msg) toast(msg);
+  render();
+  if (CLE.d.mgr) refresh(); // the Checklists screen shows the change straight away
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-cle]');
+  if (!b || !data) return;
+  e.preventDefault();
+  if (SETUP.busy) return;
+  const d = b.dataset,
+    D = CLE.d,
+    form = b.closest('form');
+  const reset = () => {
+    CLE.edit = null;
+    CLE.newList = false;
+    CLE.rename = false;
+    CLE.arrange = null;
+  };
+  switch (d.cle) {
+    case 'open':
+      CLE.on = true;
+      CLE.d = null;
+      reset();
+      window.scrollTo(0, 0);
+      return render();
+    case 'close':
+      CLE.on = false;
+      reset();
+      window.scrollTo(0, 0);
+      return render();
+    case 'list':
+      reset();
+      CLE.list = d.l;
+      return render();
+    case 'newlist':
+      reset();
+      CLE.newList = true;
+      return render();
+    case 'cancel':
+      reset();
+      return render();
+    case 'createlist': {
+      const n = form.elements.namedItem('name').value.trim();
+      if (!n) return toast('Give the list a name');
+      if (/,/.test(n)) return toast("A list name can't have a comma in it");
+      if (cleLists().some((l) => l.toLowerCase() === n.toLowerCase())) return toast('There is already a list called ' + n);
+      if (D.mgr) {
+        const r = await setupCall('clLists', { lists: D.lists.concat([n]) });
+        if (!r) return render();
+        CLE.d = r;
+      } else CLE.extra.push(n);
+      CLE.list = n;
+      CLE.newList = false;
+      CLE.edit = { r: 'new', v: [n, '', '', 'TRUE', '', '', ''] };
+      return render();
+    }
+    case 'new':
+      reset();
+      CLE.edit = { r: 'new', v: [CLE.list, '', '', 'TRUE', '', '', ''] };
+      render();
+      setTimeout(() => {
+        const t = $('form[data-form="cle"] [name="task"]');
+        if (t) t.focus();
+      }, 0);
+      return;
+    case 'edit': {
+      reset();
+      const r = D.rows.find((x) => String(x.r) === d.r);
+      CLE.edit = { r: r.r, v: r.v.slice(), was: r.v.slice() };
+      return render();
+    }
+    case 'save': {
+      const E = CLE.edit,
+        v = cleRead(form);
+      if (!v[1]) return toast('Write the task');
+      if (E.r !== 'new' && v.join('\u0001') === E.was.join('\u0001')) return toast('Nothing changed');
+      if (!D.mgr) {
+        const r = await setupCall('suggest', { r: E.r === 'new' ? '' : E.r, was: E.was || null, v, note: (form.elements.namedItem('note') || {}).value || '' });
+        if (r) CLE.extra = CLE.extra.filter((x) => x !== v[0] || r.rows.some((y) => y.v[0] === x));
+        return cleAfter(r, 'Sent to a manager to approve');
+      }
+      const r = await setupCall('saveRow', { tab: 'Checklists', r: E.r, was: E.r === 'new' ? null : E.was, v });
+      if (r && D.lists.length && D.lists.indexOf(v[0]) < 0) {
+        const r2 = await setupCall('clLists', { lists: D.lists.concat([v[0]]) });
+        return cleAfter(r2 || r, 'Saved');
+      }
+      CLE.list = v[0];
+      return cleAfter(r, E.r === 'new' ? 'Task added' : 'Saved');
+    }
+    case 'del': {
+      const E = CLE.edit;
+      if (!confirm('Delete “' + E.was[1] + '” from ' + E.was[0] + '? To keep it for later, untick “Show it on the checklist” instead.')) return;
+      const r = await setupCall('deleteRow', { tab: 'Checklists', r: E.r, was: E.was });
+      return cleAfter(r, 'Deleted');
+    }
+    case 'approve':
+    case 'deny': {
+      const s = D.suggestions.find((x) => x.id === d.id);
+      if (d.cle === 'deny' && !confirm("Don't approve " + s.from + "'s suggestion? They're told it wasn't approved.")) return;
+      const r = await setupCall('decide', { id: d.id, ok: d.cle === 'approve' ? '1' : '0' });
+      if (r) data.clSuggest = (r.suggestions || []).length;
+      return cleAfter(r, d.cle === 'approve' ? "Approved – it's on the checklist" : 'Not approved');
+    }
+    case 'withdraw': {
+      const r = await setupCall('unsuggest', { id: d.id });
+      return cleAfter(r, 'Withdrawn');
+    }
+    case 'rename':
+      reset();
+      CLE.rename = true;
+      return render();
+    case 'dorename': {
+      const n = form.elements.namedItem('name').value.trim();
+      if (!n || n === CLE.list) return toast('Type the new name');
+      if (/^(ope|mid|clo)/i.test(CLE.list) && CLE.list.slice(0, 3).toLowerCase() !== n.slice(0, 3).toLowerCase() && !confirm('Shifts are matched to “' + CLE.list + '” by its first letters. Renaming it to “' + n + '” means openers, mids or closers stop being asked for it. Rename anyway?')) return;
+      const r = await setupCall('group', { tab: 'Checklists', from: CLE.list, to: n });
+      if (r) CLE.list = n;
+      return cleAfter(r, 'Renamed');
+    }
+    case 'removelist': {
+      const n = CLE.list;
+      if (!confirm('Take the “' + n + '” checklist off? Its tasks are hidden (not deleted), so you can bring them back by adding the list again.')) return;
+      const r = await setupCall('clLists', { lists: D.lists.filter((x) => x !== n), remove: n });
+      if (r) {
+        CLE.extra = CLE.extra.filter((x) => x !== n);
+        CLE.list = '';
+      }
+      return cleAfter(r, 'Removed ' + n);
+    }
+    case 'arrange':
+      reset();
+      CLE.arrange = cleRows(CLE.list).map((r) => r.r);
+      return render();
+    case 'up':
+    case 'down': {
+      const A = CLE.arrange,
+        i = +d.i,
+        j = d.cle === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= A.length) return;
+      [A[i], A[j]] = [A[j], A[i]];
+      return render();
+    }
+    case 'savearr': {
+      const lists = cleLists(),
+        all = [];
+      lists.forEach((l) => (l === CLE.list ? CLE.arrange : cleRows(l).map((r) => r.r)).forEach((x) => all.push(x)));
+      D.rows.forEach((r) => all.indexOf(r.r) < 0 && all.push(r.r));
+      const r = await setupCall('reorder', { tab: 'Checklists', rows: all });
+      return cleAfter(r, 'Order saved');
+    }
+    case 'arrangelists':
+      reset();
+      CLE.arrangeLists = cleLists().filter((l) => D.lists.indexOf(l) >= 0 || D.rows.some((r) => r.v[0] === l));
+      return render();
+    case 'lup':
+    case 'ldown': {
+      const A = CLE.arrangeLists,
+        i = +d.i,
+        j = d.cle === 'lup' ? i - 1 : i + 1;
+      if (j < 0 || j >= A.length) return;
+      [A[i], A[j]] = [A[j], A[i]];
+      return render();
+    }
+    case 'lcancel':
+      CLE.arrangeLists = null;
+      return render();
+    case 'lsave': {
+      const r = await setupCall('clLists', { lists: CLE.arrangeLists });
+      return cleAfter(r, 'Order saved');
+    }
+  }
+});
+
+/* ===== Manual and Guides editor (Shop setup › Employee Manual / Guides & policies). Chapters → sections → a section built
+   from blocks (paragraph, subheading, bullets, steps, note box, table, Q&A…) instead of typing formatting codes.
+   The blocks are written back as the same Text the sheet always had, so the reader, the quiz and every location keep
+   working unchanged. Order and chapter changes need server 5.23. ===== */
+const DOC = { ch: null, fresh: null, arrange: null, chArrange: null };
+const docCan = () => Number(data && data.version) >= 5.23;
+const docCol = (T, name) => T.cols.findIndex((c) => c[0] === name);
+const docAt = (T) => ({
+  g: T.group,
+  t: T.title,
+  md: T.cols.findIndex((c) => c[1] === 'md'),
+  ord: docCol(T, 'Order'),
+  on: docCol(T, 'Active'),
+  intro: T.tab === 'Manual' ? 1 : -1,
+});
+const docWord = (T) => (T.tab === 'Manual' ? 'chapter' : 'page');
+const docCap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** The tab's rows in reading order, and its chapters (or pages) in the order they first appear. */
+function docGroups(T) {
+  const A = docAt(T),
+    rows = T.rows.slice().sort((a, b) => (Number(a.v[A.ord]) || 0) - (Number(b.v[A.ord]) || 0) || a.r - b.r),
+    names = [];
+  rows.forEach((r) => names.indexOf(r.v[A.g]) < 0 && names.push(r.v[A.g]));
+  return { rows, names, of: (n) => rows.filter((r) => r.v[A.g] === n) };
+}
+
+/* ---------- the formatting codes ⇄ blocks ---------- */
+/** Text (as the sheet keeps it) → blocks. Mirrors the reader on the server (trMd_ in Training.gs). */
+function mdBlocks(text) {
+  const B = [];
+  let cur = null;
+  const end = () => (cur = null),
+    item = (t, x) => {
+      if (!cur || cur.t !== t) B.push((cur = { t, items: [] }));
+      cur.items.push(x);
+    };
+  String(text || '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .forEach((raw) => {
+      const l = raw.trim();
+      let m;
+      if (!l) return end();
+      if ((m = l.match(/^##\s+(.*)$/))) return B.push({ t: 'h', text: m[1] }), end();
+      if ((m = l.match(/^\[\s?\]\s+(.*)$/))) return item('tick', m[1]);
+      if ((m = l.match(/^[-•]\s+(.*)$/))) return item('ul', m[1]);
+      if ((m = l.match(/^\d+[.)]\s+(.*)$/))) return item('ol', m[1]);
+      if ((m = l.match(/^(Note|Tip|Warning|Key):\s*(.*)$/i))) return B.push({ t: 'box', kind: m[1].toLowerCase(), text: m[2] }), end();
+      if ((m = l.match(/^\?\?\s*(.*?)\s*\|\s*(.*)$/))) return B.push({ t: 'qa', q: m[1], a: m[2] }), end();
+      if (/^\|.*\|$/.test(l)) {
+        const cells = l.slice(1, -1).split('|').map((c) => c.trim());
+        if (cells.every((c) => /^:?-{2,}:?$/.test(c))) return;
+        if (!cur || cur.t !== 'table') B.push((cur = { t: 'table', rows: [] }));
+        cur.rows.push(cells);
+        return;
+      }
+      if (/^\{\{\s*deposit\s*\}\}$/i.test(l)) return B.push({ t: 'deposit' }), end();
+      if ((m = l.match(/^\{\{\s*list\s+(.+?)\s*\}\}$/i))) return B.push({ t: 'golist', name: m[1] }), end();
+      if (!cur || cur.t !== 'p') B.push((cur = { t: 'p', text: l }));
+      else cur.text += '\n' + l;
+    });
+  B.forEach((b) => {
+    if (b.t !== 'table') return;
+    const n = Math.max(...b.rows.map((r) => r.length));
+    b.rows.forEach((r) => {
+      while (r.length < n) r.push('');
+    });
+  });
+  return B;
+}
+const docOne = (s) => String(s || '').replace(/\s*\n\s*/g, ' ').trim();
+/** Blocks → Text for the sheet. Empty blocks are dropped. */
+function blocksMd(B) {
+  return B.map((b) => {
+    if (b.t === 'p') return String(b.text || '').split('\n').map((x) => x.trim()).filter(Boolean).join('\n');
+    if (b.t === 'h') return docOne(b.text) ? '## ' + docOne(b.text) : '';
+    if (b.t === 'ul' || b.t === 'ol' || b.t === 'tick')
+      return b.items.map(docOne).filter(Boolean).map((x, i) => (b.t === 'ul' ? '- ' : b.t === 'tick' ? '[ ] ' : i + 1 + '. ') + x).join('\n');
+    if (b.t === 'box') return docOne(b.text) ? docCap(b.kind) + ': ' + docOne(b.text) : '';
+    if (b.t === 'qa') return docOne(b.q) ? '?? ' + docOne(b.q).replace(/\|/g, '/') + ' | ' + docOne(b.a) : '';
+    if (b.t === 'table')
+      return b.rows
+        .filter((r) => r.some((c) => docOne(c)))
+        .map((r) => '| ' + r.map((c) => docOne(c).replace(/\|/g, '/')).join(' | ') + ' |')
+        .join('\n');
+    if (b.t === 'deposit') return '{{deposit}}';
+    if (b.t === 'golist') return docOne(b.name) ? '{{list ' + docOne(b.name) + '}}' : '';
+    return '';
+  })
+    .filter(Boolean)
+    .join('\n\n');
+}
+/** What a section looks like to staff (the same HTML the server makes, with shop details filled in). */
+function docHtml(text, vals) {
+  const fill = (s) =>
+    String(s || '').replace(/\{\{\s*([a-z][a-z \-]*?)\s*\}\}/gi, (all, k) => {
+      const key = k.toLowerCase().replace(/\s+/g, ' ');
+      return vals && key in vals ? vals[key] : all;
+    });
+  const inl = (s) =>
+    esc(s)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<i>$2</i>');
+  return mdBlocks(fill(text))
+    .map((b) => {
+      if (b.t === 'p') return '<p>' + b.text.split('\n').map(inl).join('<br>') + '</p>';
+      if (b.t === 'h') return '<h3>' + inl(b.text) + '</h3>';
+      if (b.t === 'ul' || b.t === 'tick' || b.t === 'ol')
+        return `<${b.t === 'ol' ? 'ol class="steps"' : b.t === 'tick' ? 'ul class="tick"' : 'ul'}>${b.items.map((x) => '<li>' + inl(x) + '</li>').join('')}</${b.t === 'ol' ? 'ol' : 'ul'}>`;
+      if (b.t === 'box') return `<div class="${b.kind === 'warning' ? 'warn' : b.kind}">${inl(b.text)}</div>`;
+      if (b.t === 'qa') return `<details class="reveal"><summary>${inl(b.q)}</summary><p>${inl(b.a)}</p></details>`;
+      if (b.t === 'table') return '<table>' + b.rows.map((r, i) => '<tr>' + r.map((c) => (i ? '<td>' : '<th>') + inl(c) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table>';
+      if (b.t === 'deposit') return '<div class="note">The drawer calculator shows here.</div>';
+      if (b.t === 'golist') return `<div class="btns" style="margin:12px 0"><span class="btn go">Open the ${esc(b.name)} checklist ›</span></div>`;
+      return '';
+    })
+    .join('');
+}
+
+/* ---------- text fields: what you see (bold, italic, shop-detail chips) ⇄ the formatting codes ---------- */
+const docTokName = (k) => docCap(String(k).toLowerCase());
+function edToHtml(s) {
+  return esc(s)
+    .replace(/\{\{\s*([a-z][a-z \-]*?)\s*\}\}/gi, (all, k) => {
+      const key = k.toLowerCase().replace(/\s+/g, ' ');
+      return /^(deposit|list)\b/.test(key) ? all : `<span class="edtok" contenteditable="false" data-tok="${esc(key)}">${esc(docTokName(key))}</span>`;
+    })
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<i>$2</i>')
+    .replace(/\n/g, '<br>');
+}
+function edToMd(el) {
+  const go = (n) =>
+    [...n.childNodes]
+      .map((c) => {
+        if (c.nodeType === 3) return c.nodeValue.replace(/ /g, ' ');
+        if (c.nodeType !== 1) return '';
+        if (c.dataset && c.dataset.tok) return '{{' + c.dataset.tok + '}}';
+        const tg = c.tagName,
+          st = c.style || {};
+        if (tg === 'BR') return '\n';
+        const s = go(c),
+          wrap = (m) => {
+            const t = s.trim();
+            return t ? s.match(/^\s*/)[0] + m + t + m + s.match(/\s*$/)[0] : s;
+          };
+        if (tg === 'B' || tg === 'STRONG' || /bold|[6-9]00/.test(st.fontWeight || '')) return wrap('**');
+        if (tg === 'I' || tg === 'EM' || st.fontStyle === 'italic') return wrap('*');
+        if (tg === 'DIV' || tg === 'P') return '\n' + s + '\n';
+        return s;
+      })
+      .join('');
+  return go(el)
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+/** One editable text field. k: what it is (text, item, cell, q, a); single: no line breaks. */
+const edField = (b, k, val, ph, extra, single) =>
+  `<div class="edf${single ? ' one' : ''}" contenteditable="true" role="textbox" ${single ? '' : 'aria-multiline="true"'} data-ed data-b="${b}" data-k="${k}" ${extra || ''} data-ph="${esc(ph)}">${edToHtml(val)}</div>`;
+
+const ED_TYPES = {
+  p: ['Paragraph', '¶'],
+  h: ['Subheading', 'H'],
+  ul: ['Bullet list', '•'],
+  ol: ['Numbered steps', '1.'],
+  tick: ['Tap-to-check list', '☐'],
+  box: ['Note box', '!'],
+  table: ['Table', '▦'],
+  qa: ['Question and answer', '?'],
+  deposit: ['Drawer calculator', '$'],
+  golist: ['Checklist button', '✓'],
+};
+const ED_BOX = [['note', 'Note'], ['tip', 'Tip'], ['warning', 'Warning'], ['key', 'Key point']];
+function edBlock(b, i, n) {
+  const ctl = `<span class="edctl"><button class="btn sm" data-edop="up" data-b="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-edop="down" data-b="${i}" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="btn sm" data-edop="del" data-b="${i}" aria-label="Remove this block">✕</button></span>`;
+  let label = ED_TYPES[b.t][0],
+    body = '';
+  if (b.t === 'ul' || b.t === 'ol' || b.t === 'tick')
+    label = `<select data-edkind="${i}" aria-label="List style">${[['ul', '• Bullets'], ['ol', '1. Steps'], ['tick', '☐ Tap-to-check']].map(([k, l]) => `<option value="${k}" ${k === b.t ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  if (b.t === 'box')
+    label = `<select data-edkind="${i}" aria-label="Box style">${ED_BOX.map(([k, l]) => `<option value="${k}" ${k === b.kind ? 'selected' : ''}>${l} box</option>`).join('')}</select>`;
+  if (b.t === 'p') body = edField(i, 'text', b.text, 'Write here…');
+  else if (b.t === 'h') body = edField(i, 'text', b.text, 'Subheading', '', true);
+  else if (b.t === 'box') body = edField(i, 'text', b.text, 'What should stand out', '', true);
+  else if (b.t === 'qa') body = `<div class="edsub">Question</div>${edField(i, 'q', b.q, 'The question', '', true)}<div class="edsub">Answer (shown when tapped)</div>${edField(i, 'a', b.a, 'The answer', '', true)}`;
+  else if (b.t === 'ul' || b.t === 'ol' || b.t === 'tick')
+    body = `<div class="edlist ${b.t}">${b.items.map((x, j) => `<div class="edli"><span class="edbul">${b.t === 'ol' ? j + 1 + '.' : b.t === 'tick' ? '☐' : '•'}</span>${edField(i, 'item', x, b.t === 'ol' ? 'Step' : 'Item', `data-i="${j}"`, true)}</div>`).join('')}</div>
+      <button class="btn sm" data-edop="additem" data-b="${i}">＋ ${b.t === 'ol' ? 'Step' : 'Item'}</button>`;
+  else if (b.t === 'table')
+    body = `<div class="edtable" style="grid-template-columns:repeat(${b.rows[0].length},minmax(150px,1fr))">${b.rows
+      .map((r, ri) => r.map((c, ci) => `<div class="edcell${ri ? '' : ' head'}">${edField(i, 'cell', c, ri ? '' : 'Heading', `data-r="${ri}" data-c="${ci}"`, true)}</div>`).join(''))
+      .join('')}</div><div class="btns" style="margin-top:6px"><button class="btn sm" data-edop="addrow" data-b="${i}">＋ Row</button><button class="btn sm" data-edop="addcol" data-b="${i}">＋ Column</button>${b.rows.length > 2 ? `<button class="btn sm" data-edop="delrow" data-b="${i}">− Last row</button>` : ''}${b.rows[0].length > 1 ? `<button class="btn sm" data-edop="delcol" data-b="${i}">− Last column</button>` : ''}</div><div class="edsub">The first row is the heading row.</div>`;
+  else if (b.t === 'deposit') body = '<div class="sub">Staff see the drawer calculator here.</div>';
+  else if (b.t === 'golist') {
+    const L = [...new Set((data.checklists || []).map((c) => c.list).concat(CLE.d ? CLE.d.lists : []))];
+    body = `<label class="f">Opens this checklist<input data-edname="${i}" list="ed-lists" value="${esc(b.name || '')}" placeholder="e.g. Drawer close"><datalist id="ed-lists">${L.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>`;
+  }
+  return `<div class="edblk ed-${b.t}${b.t === 'box' ? ' ed-' + b.kind : ''}"><div class="edhd"><span class="edtype">${ED_TYPES[b.t][1] ? `<i aria-hidden="true">${ED_TYPES[b.t][1]}</i>` : ''}${label}</span>${ctl}</div>${body}</div>`;
+}
+/** The section editor. Its HTML is only rebuilt when blocks are added, moved or removed, so a background refresh
+    never redraws a field you're typing in. */
+function viewDocSection() {
+  const T = SETUP.tab,
+    E = SETUP.edit,
+    A = docAt(T);
+  if (!E.ed) {
+    const v = E.v;
+    const blocks = mdBlocks(v[A.md]);
+    if (!blocks.length) blocks.push({ t: 'p', text: '' });
+    E.ed = { blocks, title: v[A.t] || '', active: v[A.on] !== 'FALSE', group: v[A.g] || '', resign: '', raw: null, preview: false, html: '', rebuild: true, orig: blocksMd(mdBlocks(v[A.md])), origTitle: v[A.t] || '' };
+  }
+  const D = E.ed;
+  if (!D.rebuild && D.html && $('.docedit')) return D.html; // unchanged while you type (a fresh screen is drawn from what you typed)
+  const G = docGroups(T),
+    groups = G.names.indexOf(D.group) < 0 ? G.names.concat([D.group]) : G.names,
+    word = docWord(T),
+    M = T.tab === 'Manual',
+    vals = T.tokenVals || {},
+    toks = T.tokens || [];
+  const top = `<button class="btn sm" data-setup="back" style="margin-bottom:6px">‹ ${esc(D.group || T.name)}</button><h1>${E.r === 'new' ? 'New section' : 'Edit section'}</h1>
+    <div class="seg" style="max-width:320px;margin:0 0 12px"><button data-edop="mode" data-m="edit" aria-pressed="${!D.preview}">Edit</button><button data-edop="mode" data-m="preview" aria-pressed="${D.preview}">Preview</button></div>`;
+  let main;
+  if (D.preview) {
+    const text = D.raw != null ? D.raw : blocksMd(D.blocks);
+    main = `<p class="sub" style="margin:-4px 4px 10px">This is how the team sees it, with this shop's details filled in.</p>
+      <div class="card trdoc"><div class="trbody"><div class="trtitle">${esc(D.title || 'Untitled section')}</div>${docHtml(text, vals) || '<p class="sub">Nothing written yet.</p>'}</div></div>`;
+  } else if (D.raw != null) {
+    main = `<div class="card"><div class="stack" style="padding:14px"><label class="f">Section title<input data-edtitle value="${esc(D.title)}" maxlength="200"></label>
+      <label class="f">Text with formatting codes<textarea data-edraw rows="16" style="font-family:ui-monospace,Menlo,monospace;font-size:14px">${esc(D.raw)}</textarea></label>
+      <div class="sub" style="font-size:.76rem;line-height:1.6">## Heading · - bullet · 1. step · [ ] tap-to-check · **bold** · *italic* · Note: / Tip: / Warning: box · | a | b | table row · ?? Question | Answer · {{deposit}} · {{list Name}}<br>Shop details: ${toks.map((t) => '{{' + esc(t) + '}}').join(' · ')}</div>
+      <button class="btn" data-edop="blocks">Back to the editor</button></div></div>`;
+  } else {
+    main = `<div class="card"><div class="stack" style="padding:14px 14px 4px">
+      <label class="f">Section title<input data-edtitle value="${esc(D.title)}" maxlength="200" placeholder="e.g. Breaks and shift drinks"></label>
+      <label class="f">${docCap(word)}<select data-edgroup>${groups.map((g) => `<option ${g === D.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label></div></div>
+      <div class="edbar" role="toolbar" aria-label="Formatting"><button class="btn sm" data-edcmd="bold" aria-label="Bold"><b>B</b></button><button class="btn sm" data-edcmd="italic" aria-label="Italic"><i>I</i></button>
+        <select data-edtok aria-label="Insert a shop detail"><option value="">＋ Shop detail…</option>${toks.map((t) => `<option value="${esc(t)}">${esc(docTokName(t))}${vals[t] && vals[t] !== '—' ? ' (' + esc(String(vals[t]).slice(0, 30)) + ')' : ''}</option>`).join('')}</select></div>
+      <div class="edblocks">${D.blocks.map((b, i) => edBlock(b, i, D.blocks.length)).join('') || '<div class="card"><div class="empty">Add a block below to start.</div></div>'}</div>
+      <div class="edadd"><div class="sub" style="margin:0 0 6px">Add</div>${['p', 'h', 'ul', 'ol', 'box', 'table', 'qa'].map((t) => `<button class="btn sm" data-edop="add" data-t="${t}"><i aria-hidden="true">${ED_TYPES[t][1]}</i> ${ED_TYPES[t][0]}</button>`).join('')}
+        <details class="more" style="margin-top:6px"><summary>More</summary><div class="btns" style="margin-top:6px">${['tick', 'golist', 'deposit'].map((t) => `<button class="btn sm" data-edop="add" data-t="${t}"><i aria-hidden="true">${ED_TYPES[t][1]}</i> ${ED_TYPES[t][0]}</button>`).join('')}</div></details></div>`;
+  }
+  const foot = `<div class="card"><div class="stack" style="padding:14px">
+      <label class="opt"><input type="checkbox" data-edactive ${D.active ? 'checked' : ''}> Show this section to the team</label>
+      ${M ? `<fieldset class="edresign"><legend>When you save</legend>
+        <label class="opt"><input type="radio" name="edresign" value="0" data-edresign ${D.resign === '0' ? 'checked' : ''}> Small fix – nobody needs to sign again</label>
+        <label class="opt"><input type="radio" name="edresign" value="1" data-edresign ${D.resign === '1' ? 'checked' : ''}> Real change – everyone reads and signs the Manual again</label></fieldset>` : ''}
+      <button class="btn go" data-edop="save">Save</button>
+      ${E.r !== 'new' ? '<button class="btn" data-setup="delrow">Delete section</button>' : ''}
+      ${D.raw == null && !D.preview ? '<button class="linkbtn sub" data-edop="raw" style="text-align:left;font-size:.8rem">Advanced: edit as text with formatting codes</button>' : ''}</div></div>`;
+  D.html = `<div class="docedit">${top}${main}${foot}</div>`;
+  D.rebuild = false;
+  return D.html;
+}
+/** A chapter (or page) and its sections; or, with no chapter open, the list of chapters. */
+function viewDocTab() {
+  const T = SETUP.tab,
+    A = docAt(T),
+    G = docGroups(T),
+    word = docWord(T),
+    M = T.tab === 'Manual';
+  const toSetup = `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button>`;
+  const arrows = (op, i, n, extra) =>
+    `<button class="btn sm" data-doc="${op}up" data-i="${i}" ${extra || ''} ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-doc="${op}down" data-i="${i}" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down" style="margin-left:6px">↓</button>`;
+  if (DOC.ch == null) {
+    if (DOC.chArrange) {
+      const L = DOC.chArrange;
+      return `${toSetup}<h1>${esc(T.name)}</h1><h2>Order of the ${word}s</h2><div class="card">${L.map((n, i) => `<div class="row"><div class="txt"><b>${esc(n)}</b></div>${arrows('ch', i, L.length)}</div>`).join('')}</div>
+        <div class="btns"><button class="btn go" data-doc="chsave">Save order</button><button class="btn" data-doc="chcancel">Cancel</button></div>`;
+    }
+    return `${toSetup}<h1>${esc(T.name)}</h1><p class="sub" style="margin:-4px 4px 10px">${M ? 'Tap a chapter to change it. Everyone reads the Manual in this order.' : 'Tap a page to change it.'}</p>
+      <div class="card">${
+        G.names
+          .map((n) => {
+            const S = G.of(n),
+              on = S.filter((r) => r.v[A.on] !== 'FALSE').length;
+            return rowBtn(`data-doc="ch" data-g="${esc(n)}"`, `<div class="txt"><b>${esc(n)}</b><div class="sub">${S.length} section${S.length === 1 ? '' : 's'}${on < S.length ? ' · ' + (S.length - on) + ' hidden' : ''}</div></div>${on ? '' : '<span class="pill mute" style="margin-right:8px">Hidden</span>'}<span>›</span>`);
+          })
+          .join('') || `<div class="empty">No ${word}s yet.</div>`
+      }</div>
+      <div class="btns"><button class="btn go" data-doc="newch">＋ New ${word}</button>${G.names.length > 1 ? `<button class="btn" data-doc="charrange">Reorder ${word}s</button>` : ''}${M ? '<button class="btn" data-setup="tab" data-t="Manual checks">Quiz questions ›</button>' : ''}</div>`;
+  }
+  const back = `<button class="btn sm" data-doc="chback" style="margin-bottom:6px">‹ ${esc(T.name)}</button>`;
+  const S = G.of(DOC.ch),
+    first = S[0],
+    F = DOC.fresh;
+  if (!S.length && !F) {
+    DOC.ch = null;
+    return viewDocTab();
+  }
+  const who = (x) => `<select name="who">${['Everyone', 'Leads and managers'].map((o) => `<option ${o === x ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+  const details = F
+    ? ''
+    : `<div class="card"><form class="stack" data-form="docch" onsubmit="return false" style="padding:14px">
+      <label class="f">${docCap(word)} name<input name="name" maxlength="200" value="${esc(DOC.ch)}"></label>
+      ${M ? `<label class="f">Intro (optional, under the chapter name)<input name="intro" maxlength="300" value="${esc(S.map((r) => r.v[1]).find(Boolean) || '')}" placeholder="e.g. Read this before your first shift."></label>` : ''}
+      ${!M ? `<label class="f">Who sees it${who(first.v[1])}</label><label class="f">Icon (one character)<input name="icon" maxlength="4" value="${esc(first.v[2])}"></label><label class="f">Summary (under the name in Resources)<input name="summary" maxlength="300" value="${esc(first.v[3])}"></label>` : ''}
+      <button class="btn" data-doc="savech">Save ${word} details</button></form></div>`;
+  let secs;
+  if (DOC.arrange) {
+    const L = DOC.arrange;
+    secs = `<h2>Order of the sections</h2><div class="card">${L.map((rn, i) => `<div class="row"><div class="txt"><b>${esc(S.find((r) => r.r === rn).v[A.t])}</b></div>${arrows('s', i, L.length)}</div>`).join('')}</div>
+      <div class="btns"><button class="btn go" data-doc="ssave">Save order</button><button class="btn" data-doc="scancel">Cancel</button></div>`;
+  } else
+    secs = `<h2>Sections</h2><div class="card">${
+      S.map((r) => {
+        const off = r.v[A.on] === 'FALSE',
+          sub = String(r.v[A.md] || '').replace(/[#*|\[\]]|\{\{[^}]*\}\}|^(Note|Tip|Warning|Key):/gim, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+        return rowBtn(`data-setup="row" data-r="${r.r}"`, `<div class="txt"><b>${esc(r.v[A.t])}</b>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${off ? '<span class="pill mute" style="margin-right:8px">Hidden</span>' : ''}<span>›</span>`);
+      }).join('') || '<div class="empty">No sections yet – add the first one.</div>'
+    }</div>
+    <div class="btns"><button class="btn go" data-doc="newsec">＋ Add a section</button>${S.length > 1 ? '<button class="btn" data-doc="sarrange">Reorder sections</button>' : ''}</div>`;
+  return `${back}<h1>${esc(DOC.ch)}</h1>${F ? `<p class="sub" style="margin:-4px 4px 10px">New ${word}. It's saved with its first section.</p>` : ''}${details}${secs}`;
+}
+function edSync(f) {
+  const E = SETUP.edit && SETUP.edit.ed;
+  if (!E) return;
+  const b = E.blocks[+f.dataset.b];
+  if (!b) return;
+  const one = f.classList.contains('one'),
+    md = one ? docOne(edToMd(f)) : edToMd(f),
+    k = f.dataset.k;
+  if (k === 'item') b.items[+f.dataset.i] = md;
+  else if (k === 'cell') b.rows[+f.dataset.r][+f.dataset.c] = md;
+  else b[k] = md;
+}
+function edFocus(sel, atStart) {
+  setTimeout(() => {
+    const el = $(sel);
+    if (!el) return;
+    el.focus();
+    try {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(!!atStart);
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    } catch (_) {}
+    el.scrollIntoView({ block: 'center' });
+  }, 0);
+}
+const edRedraw = () => {
+  SETUP.edit.ed.rebuild = true;
+  render();
+};
+let edRange = null; // where the cursor was in a field (the toolbar and Shop detail menu act on it)
+document.addEventListener('selectionchange', () => {
+  const s = getSelection();
+  if (!s.rangeCount) return;
+  const n = s.anchorNode,
+    el = n && (n.nodeType === 1 ? n : n.parentElement);
+  if (el && el.closest && el.closest('[data-ed]')) edRange = s.getRangeAt(0).cloneRange();
+});
+document.addEventListener('input', (e) => {
+  const t = e.target,
+    E = SETUP.edit && SETUP.edit.ed;
+  if (!E || !t.closest) return;
+  const f = t.closest('[data-ed]');
+  if (f) return edSync(f);
+  if (t.matches('[data-edtitle]')) E.title = t.value;
+  else if (t.matches('[data-edraw]')) E.raw = t.value;
+  else if (t.matches('[data-edname]')) E.blocks[+t.dataset.edname].name = t.value;
+});
+document.addEventListener('change', (e) => {
+  const t = e.target,
+    E = SETUP.edit && SETUP.edit.ed;
+  if (!E || !t.matches) return;
+  if (t.matches('[data-edactive]')) E.active = t.checked;
+  else if (t.matches('[data-edresign]')) E.resign = t.value;
+  else if (t.matches('[data-edgroup]')) E.group = t.value;
+  else if (t.matches('[data-edkind]')) {
+    const b = E.blocks[+t.dataset.edkind];
+    if (b.t === 'box') b.kind = t.value;
+    else b.t = t.value;
+    edRedraw();
+  } else if (t.matches('[data-edtok]')) {
+    const tok = t.value;
+    t.value = '';
+    if (!tok) return;
+    if (!edRange) return toast('Tap in the text where the detail goes first');
+    const host = (edRange.startContainer.nodeType === 1 ? edRange.startContainer : edRange.startContainer.parentElement).closest('[data-ed]');
+    if (!host || !document.body.contains(host)) return toast('Tap in the text where the detail goes first');
+    const chip = document.createElement('span');
+    chip.className = 'edtok';
+    chip.contentEditable = 'false';
+    chip.dataset.tok = tok;
+    chip.textContent = docTokName(tok);
+    const sp = document.createTextNode(' ');
+    edRange.deleteContents();
+    edRange.insertNode(sp);
+    edRange.insertNode(chip);
+    host.focus();
+    const r = document.createRange();
+    r.setStartAfter(sp);
+    r.collapse(true);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    edSync(host);
+  }
+});
+document.addEventListener('paste', (e) => {
+  const f = e.target.closest && e.target.closest('[data-ed]');
+  if (!f) return;
+  e.preventDefault();
+  let t = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
+  if (f.classList.contains('one')) t = t.replace(/\s*\n\s*/g, ' ');
+  document.execCommand('insertText', false, t);
+});
+document.addEventListener('keydown', (e) => {
+  const f = e.target.closest && e.target.closest('[data-ed]'),
+    E = SETUP.edit && SETUP.edit.ed;
+  if (!f || !E) return;
+  const bi = +f.dataset.b,
+    b = E.blocks[bi];
+  if ((e.metaKey || e.ctrlKey) && /^[bi]$/i.test(e.key)) {
+    e.preventDefault();
+    document.execCommand(e.key.toLowerCase() === 'b' ? 'bold' : 'italic');
+    return edSync(f);
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    if (f.dataset.k === 'item') {
+      edSync(f);
+      const i = +f.dataset.i;
+      b.items.splice(i + 1, 0, '');
+      edRedraw();
+      return edFocus(`[data-ed][data-b="${bi}"][data-i="${i + 1}"]`);
+    }
+    if (f.dataset.k === 'cell') {
+      const nx = $(`[data-ed][data-b="${bi}"][data-r="${+f.dataset.r + 1}"][data-c="${f.dataset.c}"]`);
+      if (nx) edFocus(`[data-ed][data-b="${bi}"][data-r="${+f.dataset.r + 1}"][data-c="${f.dataset.c}"]`);
+      return;
+    }
+    if (!f.classList.contains('one') && !document.execCommand('insertLineBreak')) document.execCommand('insertHTML', false, '<br>');
+    return;
+  }
+  if (e.key === 'Backspace' && f.dataset.k === 'item' && !f.textContent.trim() && b.items.length > 1) {
+    e.preventDefault();
+    const i = +f.dataset.i;
+    b.items.splice(i, 1);
+    edRedraw();
+    return edFocus(`[data-ed][data-b="${bi}"][data-i="${Math.max(0, i - 1)}"]`);
+  }
+});
+// the B and I buttons keep the cursor in the field
+document.addEventListener('mousedown', (e) => e.target.closest && e.target.closest('[data-edcmd]') && e.preventDefault());
+document.addEventListener(
+  'touchstart',
+  (e) => {
+    if (e.target.closest && e.target.closest('[data-edcmd]')) e.preventDefault();
+  },
+  { passive: false }
+);
+document.addEventListener('touchend', (e) => {
+  const b = e.target.closest && e.target.closest('[data-edcmd]');
+  if (b) {
+    e.preventDefault();
+    b.click();
+  }
+});
+document.addEventListener('click', async (e) => {
+  const c = e.target.closest && e.target.closest('[data-edcmd]');
+  if (c) {
+    e.preventDefault();
+    const f = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-ed]');
+    if (!f) return toast('Select some text first');
+    document.execCommand(c.dataset.edcmd);
+    return edSync(f);
+  }
+  const b = e.target.closest && e.target.closest('[data-edop]');
+  if (!b || !SETUP.edit || !SETUP.edit.ed) return;
+  e.preventDefault();
+  const E = SETUP.edit.ed,
+    d = b.dataset,
+    B = E.blocks,
+    i = +d.b,
+    T = SETUP.tab,
+    A = docAt(T);
+  switch (d.edop) {
+    case 'mode':
+      E.preview = d.m === 'preview';
+      window.scrollTo(0, 0);
+      return edRedraw();
+    case 'raw':
+      if (!confirm('Edit this section as text with formatting codes? Use this only for something the editor can’t do.')) return;
+      E.raw = blocksMd(B);
+      return edRedraw();
+    case 'blocks':
+      E.blocks = mdBlocks(E.raw);
+      if (!E.blocks.length) E.blocks.push({ t: 'p', text: '' });
+      E.raw = null;
+      return edRedraw();
+    case 'up':
+    case 'down': {
+      const j = d.edop === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= B.length) return;
+      [B[i], B[j]] = [B[j], B[i]];
+      return edRedraw();
+    }
+    case 'del': {
+      const x = blocksMd([B[i]]);
+      if (x && !confirm('Remove this ' + ED_TYPES[B[i].t][0].toLowerCase() + '?')) return;
+      B.splice(i, 1);
+      return edRedraw();
+    }
+    case 'add': {
+      const t = d.t,
+        nb = t === 'table' ? { t, rows: [['', ''], ['', '']] } : t === 'box' ? { t, kind: 'note', text: '' } : t === 'qa' ? { t, q: '', a: '' } : /^(ul|ol|tick)$/.test(t) ? { t, items: [''] } : t === 'golist' ? { t, name: '' } : { t, text: '' };
+      // an empty paragraph left at the end is replaced rather than kept
+      if (B.length && B[B.length - 1].t === 'p' && !String(B[B.length - 1].text || '').trim() && t !== 'p') B.pop();
+      B.push(nb);
+      edRedraw();
+      return edFocus(`[data-ed][data-b="${B.length - 1}"]`);
+    }
+    case 'additem':
+      B[i].items.push('');
+      edRedraw();
+      return edFocus(`[data-ed][data-b="${i}"][data-i="${B[i].items.length - 1}"]`);
+    case 'addrow':
+      B[i].rows.push(B[i].rows[0].map(() => ''));
+      edRedraw();
+      return edFocus(`[data-ed][data-b="${i}"][data-r="${B[i].rows.length - 1}"][data-c="0"]`);
+    case 'addcol':
+      B[i].rows.forEach((r) => r.push(''));
+      return edRedraw();
+    case 'delrow': {
+      const r = B[i].rows[B[i].rows.length - 1];
+      if (r.some((x) => x.trim()) && !confirm('Remove the last row of this table?')) return;
+      B[i].rows.pop();
+      return edRedraw();
+    }
+    case 'delcol': {
+      if (B[i].rows.some((r) => String(r[r.length - 1]).trim()) && !confirm('Remove the last column of this table?')) return;
+      B[i].rows.forEach((r) => r.pop());
+      return edRedraw();
+    }
+    case 'save': {
+      if (SETUP.busy) return;
+      const text = E.raw != null ? E.raw.trim() : blocksMd(B),
+        title = E.title.trim();
+      if (!title) return toast('Give the section a title');
+      if (!text) return toast('Write something in the section first');
+      const changed = text !== E.orig || title !== E.origTitle;
+      if (T.tab === 'Manual' && changed && E.resign === '') return toast('Choose whether everyone needs to sign again');
+      const v = SETUP.edit.v.slice();
+      v[A.t] = title;
+      v[A.md] = text;
+      v[A.g] = E.group;
+      if (A.on >= 0) v[A.on] = E.active ? 'TRUE' : 'FALSE';
+      if (SETUP.edit.r === 'new' && DOC.fresh) {
+        const F = DOC.fresh;
+        if (A.intro >= 0) v[A.intro] = F.intro || '';
+        if (T.tab === 'Resource pages') {
+          v[1] = F.who || 'Everyone';
+          v[2] = F.icon || '❏';
+          v[3] = F.summary || '';
+        }
+      } else if (SETUP.edit.r === 'new' && T.tab === 'Resource pages') {
+        const f = docGroups(T).of(E.group)[0];
+        if (f) [1, 2, 3].forEach((k) => (v[k] = f.v[k]));
+      }
+      const args = { tab: T.tab, r: SETUP.edit.r, was: SETUP.edit.r === 'new' ? null : SETUP.edit.v, v };
+      if (T.tab === 'Manual' && changed && E.resign === '1') args.resign = '1';
+      const r = await setupCall('saveRow', args);
+      if (r) {
+        SETUP.tab = r;
+        SETUP.edit = null;
+        DOC.ch = E.group;
+        DOC.fresh = null;
+        toast(r.note || 'Saved');
+        window.scrollTo(0, 0);
+      }
+      return render();
+    }
+  }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-doc]');
+  if (!b || !SETUP.tab) return;
+  e.preventDefault();
+  if (SETUP.busy) return;
+  const T = SETUP.tab,
+    A = docAt(T),
+    G = docGroups(T),
+    d = b.dataset,
+    word = docWord(T);
+  const fullOrder = (names, within) => {
+    const out = [];
+    names.forEach((n) => (within && within[0] === n ? within[1] : G.of(n).map((r) => r.r)).forEach((x) => out.push(x)));
+    return out;
+  };
+  const swap = (L, op) => {
+    const i = +d.i,
+      j = /up$/.test(op) ? i - 1 : i + 1;
+    if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]];
+    render();
+  };
+  switch (d.doc) {
+    case 'ch':
+      DOC.ch = d.g;
+      DOC.fresh = null;
+      DOC.arrange = null;
+      window.scrollTo(0, 0);
+      return render();
+    case 'chback':
+      DOC.ch = null;
+      DOC.fresh = null;
+      DOC.arrange = null;
+      window.scrollTo(0, 0);
+      return render();
+    case 'newch': {
+      const n = (prompt('Name of the new ' + word + ':') || '').trim();
+      if (!n) return;
+      if (G.names.some((x) => x.toLowerCase() === n.toLowerCase())) return toast('There is already a ' + word + ' called ' + n);
+      DOC.ch = n;
+      DOC.fresh = { intro: '', who: 'Everyone', icon: '❏', summary: '' };
+      DOC.arrange = null;
+      SETUP.edit = { r: 'new', v: T.cols.map((c) => (c[1] === 'onoff' ? 'TRUE' : '')) };
+      SETUP.edit.v[A.g] = n;
+      window.scrollTo(0, 0);
+      return render();
+    }
+    case 'newsec':
+      SETUP.edit = { r: 'new', v: T.cols.map((c) => (c[1] === 'onoff' ? 'TRUE' : '')) };
+      SETUP.edit.v[A.g] = DOC.ch;
+      window.scrollTo(0, 0);
+      return render();
+    case 'savech': {
+      const f = b.closest('form'),
+        el = (n) => f.elements.namedItem(n),
+        to = el('name').value.trim();
+      if (!to) return toast('Give the ' + word + ' a name');
+      const args = { tab: T.tab, from: DOC.ch, to };
+      if (el('intro')) args.intro = el('intro').value;
+      if (el('who')) args.set = { 'Who sees it': el('who').value, Icon: el('icon').value.trim() || '❏', Summary: el('summary').value };
+      const r = await setupCall('group', args);
+      if (r) {
+        SETUP.tab = r;
+        DOC.ch = to;
+        toast('Saved');
+      }
+      return render();
+    }
+    case 'charrange':
+      DOC.chArrange = G.names.slice();
+      return render();
+    case 'chup':
+    case 'chdown':
+      return swap(DOC.chArrange, d.doc);
+    case 'chcancel':
+      DOC.chArrange = null;
+      return render();
+    case 'chsave': {
+      const r = await setupCall('reorder', { tab: T.tab, rows: fullOrder(DOC.chArrange) });
+      if (r) {
+        SETUP.tab = r;
+        DOC.chArrange = null;
+        toast('Order saved');
+      }
+      return render();
+    }
+    case 'sarrange':
+      DOC.arrange = G.of(DOC.ch).map((r) => r.r);
+      return render();
+    case 'sup':
+    case 'sdown':
+      return swap(DOC.arrange, d.doc);
+    case 'scancel':
+      DOC.arrange = null;
+      return render();
+    case 'ssave': {
+      const r = await setupCall('reorder', { tab: T.tab, rows: fullOrder(G.names, [DOC.ch, DOC.arrange]) });
+      if (r) {
+        SETUP.tab = r;
+        DOC.arrange = null;
+        toast('Order saved');
+      }
+      return render();
+    }
   }
 });
 
@@ -8327,6 +9382,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (d.tab) {
+    if (d.tab !== tab) CLE.on = false; // leaving Checklists closes the editor
     tab = d.tab;
     save('pt-tab', tab);
     sheet = null;

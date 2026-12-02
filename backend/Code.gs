@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.22';
+const VERSION = '5.23';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -39,6 +39,7 @@ const TABS = {
   ],
   Checklists: ['List', 'Task', 'Order', 'Active', 'Notes', 'Days (blank = every day)', 'Section'],
   'Checklist log': ['Date', 'List', 'Task', 'Done by', 'Done at'],
+  'Checklist suggestions': ['ID', 'Sent', 'From', 'What', 'List', 'Task', 'Row', 'Was (do not edit)', 'Proposed (do not edit)', 'Note', 'Status', 'Decided by', 'Decided at'],
   Announcements: ['ID', 'Posted', 'From', 'Title', 'Message', 'Pinned', 'Active', 'Must acknowledge'],
   Reads: ['Announcement ID', 'Name', 'Read at'],
   Shifts: [
@@ -1099,7 +1100,7 @@ function api_(token, p) {
    (it sends them as "have"), that section is neither built nor sent: the reply lists it under "same".
    A schedule edit (slim) skips the sections it can't have changed. */
 const SECTIONS_ = {
-  lists: ['Checklists', 'Checklist log', 'Settings', 'Shifts'],
+  lists: ['Checklists', 'Checklist log', 'Settings', 'Shifts', 'Checklist suggestions'],
   news: ['Announcements', 'Reads', 'Users'],
   sched: ['Shifts', 'Availability', 'Settings', 'Users'],
   clock: ['Time clock', 'Users', 'Shifts', 'Settings', 'Handoffs'],
@@ -1254,6 +1255,8 @@ function state_(ss, me, slim, have) {
         })
         .filter((x) => x.total);
     out.checklists = dayLists(today);
+    // Checklist edits leads suggested, waiting on a manager (Setup.gs)
+    if (isMgr) out.clSuggest = rv_(ss, 'Checklist suggestions').filter((r) => String(r[0]).trim() && String(r[10]).trim() === 'Waiting').length;
     // Openers: what did the last closers leave undone? (the task, last night's closers and their unticked tasks, and when the iPad starts asking)
     try {
       const fuTask = String(setting_(ss, 'Closer follow-up task') || CLOSER_TASK_).trim(),
