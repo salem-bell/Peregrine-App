@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">   <!-- the shared app files live one folder up -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Demo Shop</title>
+<meta name="theme-color" content="#2f4a44" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1111" media="(prefers-color-scheme: dark)">
+<script>try{var t=localStorage.getItem("demo-pt-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Demo Shop">
+<link rel="manifest" href="demo/manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <div class="bar"><span class="brand"><img src="brand/shop-mark.svg" data-brand="mark" alt=""><span class="shop" id="shop">Demo Shop</span></span><span class="saving" id="saving" hidden>Saving…</span><button class="icon" id="refresh" aria-label="Refresh" hidden>↻</button></div>
+  <div class="offline" id="offline" hidden>Offline – showing what was saved last</div>
+</header>
+<div id="splash" aria-live="polite"><div class="sp-in"><img src="brand/shop-logo.svg" data-brand="logo" alt=""><div class="sp-name">Demo Shop</div><div class="sp-bar"><i></i></div><div class="sp-msg">Getting today ready…</div><div class="sp-slow">Taking longer than usual – check the Wi-Fi.</div></div></div>
+<main id="main"><div class="empty">Loading…</div></main>
+<nav class="tabs" id="tabs" hidden></nav>
+<div id="overlay"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="demo/config.js"></script>
+<script src="locations.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
