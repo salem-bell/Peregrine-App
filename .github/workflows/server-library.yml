@@ -1,7 +1,10 @@
 # Keeps the shared "The Shop – Server" Apps Script library in step with backend/ on main.
 # Every shop's sheet runs a small stub that uses the library in development mode, so a push here updates all shops.
+# It also runs every hour and pushes main again, so if someone saves over the library in the Apps Script editor
+# (an old editor tab autosaving does this), every shop is back on the right code within the hour. Hourly runs
+# don't create a new library version; only pushes and manual runs do.
 # Needs two repository secrets (Settings › Secrets and variables › Actions):
-#   CLASPRC_JSON       – the contents of ~/.clasprc.json from a one-time `npx @google/clasp login --no-localhost`
+#   CLASPRC_JSON       – the contents of ~/.clasprc.json from a one-time `npx @google/clasp@2.4.2 login` (opens the browser; --no-localhost is blocked by Google)
 #   LIBRARY_SCRIPT_ID  – the library project's Script ID (Project Settings in the Apps Script editor)
 name: Server library
 on:
@@ -9,6 +12,8 @@ on:
     branches: [main]
     paths: ['backend/**', '.github/workflows/server-library.yml']
   workflow_dispatch: {}
+  schedule:
+    - cron: '17 * * * *'
 concurrency: { group: server-library, cancel-in-progress: false }
 jobs:
   push:
@@ -32,4 +37,5 @@ jobs:
           mkdir -p /tmp/lib && cp backend/*.gs backend/appsscript.json /tmp/lib/
           echo "{\"scriptId\":\"$LIBRARY_SCRIPT_ID\",\"rootDir\":\"/tmp/lib\"}" > /tmp/lib/.clasp.json
           cd /tmp/lib && npx -y @google/clasp@2.4.2 push -f
+          [ "$GITHUB_EVENT_NAME" = schedule ] && exit 0
           npx -y @google/clasp@2.4.2 version "$(echo "$GITHUB_SHA" | cut -c1-7) $(git -C "$GITHUB_WORKSPACE" log -1 --format=%s | cut -c1-80)"
