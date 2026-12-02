@@ -32,3 +32,21 @@ The library's version numbers are printed by the Server library workflow ("Creat
    set up the shop from the app (Shop setup: name, branding, hours, wage rules, features).
 
 Cloudflare live chat and fast loading are not connected for client shops yet: their Messages run on the sheet.
+
+## Templates (Drive › The SHOP › Templates)
+
+Blank copies of the files a shop's Settings link to, with Peregrine's data stripped out (formulas and layout kept).
+Never link a shop to a template itself – copy it into the shop's own Drive folder first, because the app writes into these.
+
+| Setting | Template | Notes |
+|---|---|---|
+| Inventory sheet | The Shop – Inventory & Reorder (template) | Its *Prep Link* tab imports the Prep COGS sheet: after copying, point the IMPORTRANGE at the shop's own Prep COGS copy and click **Allow access** once |
+| Menu COGS sheet | The Shop – Menu COGS Calculator (template) | Menu Summary builds itself from the category tabs. *Prep Link* / *Inventory Link* tabs: repoint IMPORTRANGE like above |
+| Prep COGS sheet | The Shop – Prep COGS Calculator (template) | Simple Syrup is the example recipe tab – copy it per recipe and add a Summary row |
+| Test results sheet | The Shop – Test Results (template) | Written by a test portal. Client shops have no test portal yet |
+| Payroll template | The Shop – Payroll (template) | The app copies this every pay period, so a shop can point straight at the template |
+| Drink Build Menu doc | The Shop – Drink Build Menu (template) | Rewritten by the app from Recipes |
+
+Template IDs: Inventory `1JJ3OPYGosYExdioIKLKrOhxUswszJN0CN3OrItWeU-0` · Menu COGS `19SIQ-OxJw1a2dHXOADqAT1GowW6qFaHE19L_3UE6b70` ·
+Prep COGS `1ovwxK5s6DqMKiLT2QyctIivJW0QnfIEhwdtLb1-hVaA` · Test results `1yUGK4NIlJ-PK5O-AE3AeaKpwY1zFoj0eQ1U2hIPF3is` ·
+Payroll `1FntP1kJvD0fD-ESLwZVYVKh5mxIHReEqR-WJ7P_1az4` · Drink Build Menu `1C3LyvVOtZ0TkhP4HubV1xjnhu4xUdw1MhunGL_dUKWE`
