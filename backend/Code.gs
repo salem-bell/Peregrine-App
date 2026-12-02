@@ -457,7 +457,7 @@ function setup() {
     if (/authoriz|permission/i.test(String(e))) throw e;
   }
   const ss = SpreadsheetApp.getActive();
-  const props = PropertiesService.getScriptProperties();
+  const props = PROPS_();
   const isCopy = props.getProperty('SHEET_ID') !== ss.getId();
   writeStartHere_(ss);
   const hadShifts = !!ss.getSheetByName('Shifts');
@@ -487,8 +487,8 @@ function setup() {
   });
   const blank = ss.getSheetByName('Sheet1');
   if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
-  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'sendShiftReminders'))
-    ScriptApp.newTrigger('sendShiftReminders').timeBased().everyMinutes(15).create();
+  if (!APP_().getProjectTriggers().some((t) => t.getHandlerFunction() === 'sendShiftReminders'))
+    APP_().newTrigger('sendShiftReminders').timeBased().everyMinutes(15).create();
   salesTrigger_();
   try {
     trSeedContent_(ss); // Manual, Manual checks and Resource pages tabs, filled once from TrainingContent.gs
@@ -645,7 +645,7 @@ const TRAIN_ITEMS_ = [
   ['Shifts 5–8 (tipped)', 'Rush on bar', 'Holds bar through a rush'],
 ];
 function examples_(name) {
-  const tz = Session.getScriptTimeZone(),
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone(),
     d = (n) => Utilities.formatDate(new Date(Date.now() + n * 864e5), tz, 'yyyy-MM-dd');
   switch (name) {
     case 'Users':
@@ -931,7 +931,7 @@ function info_() {
 /** First name + 4-digit code → a signed sign-in token. 5 wrong tries locks that name 15 min; 25 in an hour pauses everyone for an hour. */
 function signIn_(name, code) {
   const ss = SpreadsheetApp.getActive();
-  if (PropertiesService.getScriptProperties().getProperty('SHEET_ID') !== ss.getId())
+  if (PROPS_().getProperty('SHEET_ID') !== ss.getId())
     throw new Error("The app isn't set up yet. Ask your manager.");
   const n = String(name || '')
       .trim()
@@ -940,7 +940,7 @@ function signIn_(name, code) {
       .slice(0, 60),
     c = String(code || '').trim();
   if (!n || !/^\d{4}$/.test(c)) throw new Error('Type your first name and your 4-digit code.');
-  const cache = CacheService.getScriptCache(),
+  const cache = CACHE_(),
     k1 = 'pin_' + Utilities.base64EncodeWebSafe(n).slice(0, 80);
   if (Number(cache.get('pin_all') || 0) >= 25) throw new Error('Too many wrong codes. Sign-in is paused for an hour.');
   if (Number(cache.get(k1) || 0) >= 5) throw new Error('Too many wrong codes for that name. Try again in 15 minutes.');
@@ -969,7 +969,7 @@ function signIn_(name, code) {
 function sig_(r, issued) {
   return Utilities.computeHmacSha256Signature(
     [r[6], String(r[2]).trim(), Number(r[7]) || 1, issued].join('|'),
-    PropertiesService.getScriptProperties().getProperty('SECRET') || 'x'
+    PROPS_().getProperty('SECRET') || 'x'
   )
     .map((b) => ('0' + ((b + 256) % 256).toString(16)).slice(-2))
     .join('')
@@ -991,7 +991,7 @@ function signInDays_(ss, role) {
 }
 function who_(ss, token) {
   const [t, id, issued, sig] = String(token || '').split('.');
-  if (t !== 'T' || !id || PropertiesService.getScriptProperties().getProperty('SHEET_ID') !== ss.getId())
+  if (t !== 'T' || !id || PROPS_().getProperty('SHEET_ID') !== ss.getId())
     throw new Error('signin: please sign in');
   const rows = rv_(ss, 'Users'),
     i = rows.findIndex((r) => String(r[6]) === id),
@@ -1007,7 +1007,7 @@ function who_(ss, token) {
 /* ----- "last active": kept in the script cache (cheap, every request) and written to Users › Last active at most every 10 minutes ----- */
 function touch_(ss, id, row) {
   try {
-    const c = CacheService.getScriptCache(),
+    const c = CACHE_(),
       now = Date.now();
     if (now - Number(c.get('seen_' + id) || 0) < 30000) return;
     c.put('seen_' + id, String(now), 21600);
@@ -1024,7 +1024,7 @@ function activeMap_(ss, users, me) {
     out = {};
   let c = {};
   try {
-    c = CacheService.getScriptCache().getAll(live.map((r) => 'seen_' + r[6]));
+    c = CACHE_().getAll(live.map((r) => 'seen_' + r[6]));
   } catch (e) {}
   live.forEach((r) => {
     const id = String(r[6]);
@@ -1043,7 +1043,7 @@ function api_(token, p) {
   const batch = Array.isArray(p.actions),
     list = batch ? p.actions.slice(0, 50) : p.action ? [p] : [];
   if (list.length) {
-    const lock = LockService.getScriptLock();
+    const lock = LOCK_();
     lock.waitLock(20000);
     const touched = [],
       ids = {},
@@ -1072,7 +1072,7 @@ function api_(token, p) {
     out.ms = Date.now() - t0;
     return out;
   } else {
-    const lock = LockService.getScriptLock();
+    const lock = LOCK_();
     if (lock.tryLock(1500)) lock.releaseLock();
   } // don't make readers wait long for someone else's save
   if (p.hoHist) {
@@ -2311,11 +2311,11 @@ function act_(ss, me, p, touched) {
             throw new Error('That inventory item moved – pull down to refresh');
           ish.getRange(r, 5).setValue(Number(n));
           ish.getRange(r, 8).setValue(atLocal_(today, '00:00', tz));
-          CacheService.getScriptCache().put('G:INV', String(Date.now()), 21600);
+          CACHE_().put('G:INV', String(Date.now()), 21600);
           map[normInv_(text)] = { k: p.inv, item: String(p.invItem).trim() };
           audit(asWho() + ' counted ' + String(p.invItem).trim() + ': ' + Number(n) + ' (after prep)');
         }
-        PropertiesService.getScriptProperties().setProperty('PREP_INV', JSON.stringify(map).slice(0, 8500));
+        PROPS_().setProperty('PREP_INV', JSON.stringify(map).slice(0, 8500));
       }
       return;
     }
@@ -2792,7 +2792,7 @@ function act_(ss, me, p, touched) {
     case 'kioskClock': {
       // Shop iPad: someone taps their name and types their own code to clock in or out
       if (!isShop) throw new Error('Only the shop iPad does that');
-      const cache = CacheService.getScriptCache(),
+      const cache = CACHE_(),
         k = 'kiosk_' + String(p.who).slice(0, 40);
       if (Number(cache.get(k) || 0) >= 5)
         throw new Error('Too many wrong codes – try again in 15 minutes, or use your phone');
@@ -3235,7 +3235,7 @@ function act_(ss, me, p, touched) {
 function ensureShiftIds_(ss) {
   const sh = ss.getSheetByName('Shifts');
   if (!sh) return;
-  const props = PropertiesService.getScriptProperties();
+  const props = PROPS_();
   if (props.getProperty('DRAFTS_V') !== '1') {
     // upgrading from before drafts: everything already on the schedule counts as published
     if (String(sh.getRange(1, 8).getValue()) !== TABS.Shifts[7]) {
@@ -3397,7 +3397,7 @@ function chat_(token, channel, text, photo, opt) {
       ? String(opt.replyTo)
       : '';
   const pid = photo ? savePhoto_(photo, channel) : ''; // Drive upload happens before the lock, so it never holds anyone else up
-  const lock = LockService.getScriptLock();
+  const lock = LOCK_();
   lock.waitLock(15000);
   try {
     if (sending) {
@@ -3533,7 +3533,7 @@ function chatSearch_(token, q) {
 
 /* ----- chat photos: one per message, kept in a private Drive folder, deleted after the set number of days ----- */
 function photoFolder_() {
-  const pr = PropertiesService.getScriptProperties(),
+  const pr = PROPS_(),
     id = pr.getProperty('PHOTO_FOLDER');
   if (id) {
     try {
@@ -3558,7 +3558,7 @@ function savePhoto_(dataUrl, channel) {
     'chat ' +
     channel +
     ' ' +
-    Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HHmmss') +
+    Utilities.formatDate(new Date(), SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd HHmmss') +
     '.' +
     (m[2] === 'jpeg' ? 'jpg' : m[2]);
   return photoFolder_()
@@ -3582,7 +3582,7 @@ function photo_(token, id) {
 function cleanPhotos_(ss) {
   const tz = ss.getSpreadsheetTimeZone(),
     today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
-    pr = PropertiesService.getScriptProperties();
+    pr = PROPS_();
   if (pr.getProperty('PHOTO_CLEANED') === today) return;
   pr.setProperty('PHOTO_CLEANED', today);
   const days = Number(setting_(ss, 'Delete chat photos after (days)')) || 60,
@@ -3665,7 +3665,7 @@ function training_(ss, tz, fresh) {
 }
 /** Level I test results by person, from the test results sheet (the Tests row with ?level=1, or named "Level I"). Cached 2 minutes. */
 function level1Results_(ss) {
-  const c = CacheService.getScriptCache(),
+  const c = CACHE_(),
     hit = c.get('L1RES');
   if (hit) {
     try {
@@ -4069,7 +4069,7 @@ function invManage_(ss, me, book, tabs, body) {
     if (!(pos ? n > 0 : n >= 0) || n >= 100000) throw new Error(label + ' should be a number');
     return n;
   };
-  const lock = LockService.getScriptLock();
+  const lock = LOCK_();
   lock.waitLock(15000);
   try {
     let msg;
@@ -4115,7 +4115,7 @@ function invManage_(ss, me, book, tabs, body) {
       msg = (a.on ? 'Reactivated' : 'Deactivated') + ' inventory item ' + a.item + ' (' + sh.getName() + ')';
     }
     SpreadsheetApp.flush();
-    CacheService.getScriptCache().put('G:INV', String(Date.now()), 21600);
+    CACHE_().put('G:INV', String(Date.now()), 21600);
     try {
       ss.getSheetByName('Audit') && ss.getSheetByName('Audit').appendRow([new Date(), me.name, msg]);
     } catch (_) {}
@@ -4136,11 +4136,11 @@ function inventory_(token, counts, body) {
     if (!isMgr) throw new Error('Only managers can add or deactivate inventory items');
     return invManage_(ss, me, book, tabs, body);
   }
-  const cache = CacheService.getScriptCache(),
+  const cache = CACHE_(),
     ck = 'INV:' + (isMgr ? 'm' : 'l') + ':' + (cache.get('G:INV') || '0');
   if (counts && counts.length) {
     // save counts: [{tab, row, item, onHand, par?, caseSize?}]
-    const lock = LockService.getScriptLock();
+    const lock = LOCK_();
     lock.waitLock(15000);
     try {
       const today = atLocal_(Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), '00:00', tz);
@@ -4264,7 +4264,7 @@ function recipeCosts_(token) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
   if (me.role !== 'Manager') throw new Error('Only managers see recipe costs');
-  const cache = CacheService.getScriptCache(),
+  const cache = CACHE_(),
     ck = 'RCOST:' + gen_('Settings'),
     hit = cache.get(ck);
   if (hit)
@@ -4543,7 +4543,7 @@ function shortDay_(ymd) {
 }
 /** Inventory item names and units (no costs) for the prep count question. Cached 10 minutes; [] when there's no inventory sheet. */
 function invNames_(ss) {
-  const c = CacheService.getScriptCache(),
+  const c = CACHE_(),
     k = 'INVN:' + (c.get('G:INV') || '0'),
     hit = c.get(k);
   if (hit) {
@@ -4605,7 +4605,7 @@ function prepInvMatch_(text, names, map) {
 }
 function prepInvMap_() {
   try {
-    return JSON.parse(PropertiesService.getScriptProperties().getProperty('PREP_INV') || '{}');
+    return JSON.parse(PROPS_().getProperty('PREP_INV') || '{}');
   } catch (_) {
     return {};
   }
@@ -5172,7 +5172,7 @@ function calKey_(r) {
   if (!r || !r[6]) return '';
   const sig = Utilities.computeHmacSha256Signature(
     ['cal', r[6], String(r[2]).trim(), Number(r[7]) || 1].join('|'),
-    PropertiesService.getScriptProperties().getProperty('SECRET') || 'x'
+    PROPS_().getProperty('SECRET') || 'x'
   )
     .map((b) => ('0' + ((b + 256) % 256).toString(16)).slice(-2))
     .join('')
@@ -5449,10 +5449,10 @@ function tail_(sh, n) {
 let MEMO_ = {};
 const CACHE_TTL_ = 600; // 10 min. Edits through the app and by hand in the sheet clear it right away; this only bounds other kinds of edits.
 function gen_(n) {
-  return CacheService.getScriptCache().get('G:' + n) || '0';
+  return CACHE_().get('G:' + n) || '0';
 }
 function dirty_(names) {
-  const c = CacheService.getScriptCache();
+  const c = CACHE_();
   if ([].concat(names).filter(Boolean).length)
     try {
       c.put('DATA_DIRTY', String(Date.now()), 21600);
@@ -5477,7 +5477,7 @@ function unpack_(v) {
 function rv_(ss, n, tailRows) {
   const k = n + (tailRows ? '#' + tailRows : '');
   if (MEMO_[k]) return MEMO_[k];
-  const c = CacheService.getScriptCache(),
+  const c = CACHE_(),
     key = 'V' + VERSION + ':' + k + ':' + gen_(n) + ':' + gen_('*');
   const hit = cacheGet_(c, key);
   if (hit) {
@@ -5623,7 +5623,7 @@ function nextId_(sh, prefix) {
   });
   // Never hand out an ID again after its row is deleted: a phone still showing the old row could otherwise
   // delete or change the new one that took its ID (this deleted people's new availability).
-  const props = PropertiesService.getScriptProperties(),
+  const props = PROPS_(),
     key = 'LASTID_' + sh.getName() + '_' + prefix;
   n = Math.max(n, Number(props.getProperty(key)) || 0) + 1;
   props.setProperty(key, String(n));
@@ -5654,7 +5654,7 @@ function chatTier_(role) {
 }
 function selfUrl_() {
   try {
-    return ScriptApp.getService()
+    return APP_().getService()
       .getUrl()
       .replace(/\/a\/macros\/[^/]+\//, '/macros/');
   } catch (e) {
@@ -5721,7 +5721,7 @@ function chatSyncRoster_(ss, force) {
         JSON.stringify(r.people) + JSON.stringify(r.rules) + r.relay
       )
     ),
-    c = CacheService.getScriptCache();
+    c = CACHE_();
   if (!force && c.get('chatRoster') === h) return;
   chatPost_(ss, 'roster', r);
   c.put('chatRoster', h, 21600);
@@ -5823,8 +5823,8 @@ function pushData_(force) {
   const ss = SpreadsheetApp.getActive();
   MEMO_ = {};
   if (!dataLive_(ss)) return { off: true };
-  const c = CacheService.getScriptCache(),
-    props = PropertiesService.getScriptProperties(),
+  const c = CACHE_(),
+    props = PROPS_(),
     tz = ss.getSpreadsheetTimeZone(),
     today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   const last = Number(props.getProperty('DATA_PUSHED') || 0),
@@ -5934,11 +5934,11 @@ function setupFastLoading() {
     rows = sh.getRange(1, 1, sh.getLastRow(), 2).getValues();
   const row = (l) => rows.findIndex((r) => String(r[0]).trim() === l) + 1;
   if (!setting_(ss, 'Data service secret')) {
-    PropertiesService.getScriptProperties().setProperty('Data service secret', newId_(40));
+    PROPS_().setProperty('Data service secret', newId_(40));
     hideSecretCell_(ss, 'Data service secret');
   }
-  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'pushDataTick'))
-    ScriptApp.newTrigger('pushDataTick').timeBased().everyMinutes(1).create();
+  if (!APP_().getProjectTriggers().some((t) => t.getHandlerFunction() === 'pushDataTick'))
+    APP_().newTrigger('pushDataTick').timeBased().everyMinutes(1).create();
   MEMO_ = {};
   if (!dataLive_(ss)) {
     ui.alert(
@@ -5984,7 +5984,7 @@ function phoneCode_(phone) {
 function inviteKey_(r) {
   const sig = Utilities.computeHmacSha256Signature(
     ['invite', r[6], Number(r[7]) || 1].join('|'),
-    PropertiesService.getScriptProperties().getProperty('SECRET') || 'x'
+    PROPS_().getProperty('SECRET') || 'x'
   )
     .map((b) => ('0' + ((b + 256) % 256).toString(16)).slice(-2))
     .join('')
@@ -6013,13 +6013,13 @@ function joinInfo_(invite) {
 }
 function join_(invite, phone, email) {
   const ss = SpreadsheetApp.getActive(),
-    cache = CacheService.getScriptCache();
+    cache = CACHE_();
   if (Number(cache.get('join_all') || 0) >= 30) throw new Error('Too many tries. Wait an hour and try again.');
   cache.put('join_all', String(Number(cache.get('join_all') || 0) + 1), 3600);
   const code = phoneCode_(phone),
     mail = clean_(email, 120);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new Error('Type your email address');
-  const lock = LockService.getScriptLock();
+  const lock = LOCK_();
   lock.waitLock(15000);
   try {
     const { r, row } = inviteRow_(ss, invite),
@@ -6186,7 +6186,7 @@ function driveId_2(v) {
 function payrollNames_(ss) {
   const id = driveId_2(setting_(ss, 'Payroll template'));
   if (!id) return [];
-  const c = CacheService.getScriptCache(),
+  const c = CACHE_(),
     k = 'PAYNAMES:' + id,
     hit = c.get(k);
   if (hit) return JSON.parse(hit);
@@ -6306,7 +6306,7 @@ function payrollTab_(ss) {
 }
 /** A copy of the payroll template for from..to, filled in. Remembers the file so it is made only once per pay period. */
 function payrollMake_(ss, from, to, again) {
-  const props = PropertiesService.getScriptProperties(),
+  const props = PROPS_(),
     key = 'PAYROLL_' + from,
     had = props.getProperty(key);
   const tplId = driveId_2(setting_(ss, 'Payroll template')),
@@ -6388,7 +6388,7 @@ function payrollMake_(ss, from, to, again) {
 }
 /** Every 15 minutes (from the reminders trigger): refresh the tab at most every 30 minutes, and make the workbook for a pay period that just ended. */
 function payrollTick_(ss, force) {
-  const props = PropertiesService.getScriptProperties(),
+  const props = PROPS_(),
     now = Date.now();
   if (force || now - Number(props.getProperty('PAYROLL_TAB_AT') || 0) > 30 * 60000) {
     payrollTab_(ss);
@@ -6458,7 +6458,7 @@ function payrollMakeUi_(which) {
 const SECRET_SETTINGS_ = ['Push service secret', 'Chat service secret', 'Data service secret', 'Training service secret'];
 const SECRET_NOTE_ = 'Hidden – in Apps Script › Project Settings › Script properties';
 function secret_(ss, label, cell) {
-  const props = PropertiesService.getScriptProperties();
+  const props = PROPS_();
   if (cell && cell.indexOf('Hidden') !== 0) {
     // a new value typed into the sheet: move it
     props.setProperty(label, cell);
@@ -6625,11 +6625,11 @@ function parseSalesCsv_(text, fallbackDay, tz) {
 }
 /** One importSales trigger, every 10 minutes (replaces the older hourly one). */
 function salesTrigger_() {
-  const t = ScriptApp.getProjectTriggers().filter((x) => x.getHandlerFunction() === 'importSales');
-  if (t.length === 1 && PropertiesService.getScriptProperties().getProperty('SALES_EVERY') === '10') return;
-  t.forEach((x) => ScriptApp.deleteTrigger(x));
-  ScriptApp.newTrigger('importSales').timeBased().everyMinutes(10).create();
-  PropertiesService.getScriptProperties().setProperty('SALES_EVERY', '10');
+  const t = APP_().getProjectTriggers().filter((x) => x.getHandlerFunction() === 'importSales');
+  if (t.length === 1 && PROPS_().getProperty('SALES_EVERY') === '10') return;
+  t.forEach((x) => APP_().deleteTrigger(x));
+  APP_().newTrigger('importSales').timeBased().everyMinutes(10).create();
+  PROPS_().setProperty('SALES_EVERY', '10');
 }
 function importSales() {
   if (!feat_('sales')) return;
@@ -6877,7 +6877,7 @@ function features_() {
   if (MEMO_.features) return MEMO_.features;
   let saved = {};
   try {
-    saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('FEATURES') || '{}');
+    saved = JSON.parse(PROPS_().getProperty('FEATURES') || '{}');
   } catch (e) {}
   const out = {};
   FEATURES_.forEach((f) => (out[f[0]] = f[0] in saved ? !!saved[f[0]] : f[3]));
@@ -6885,7 +6885,7 @@ function features_() {
 }
 const feat_ = (k) => features_()[k] !== false;
 function masters_() {
-  return String(PropertiesService.getScriptProperties().getProperty('MASTER_ADMINS') || '')
+  return String(PROPS_().getProperty('MASTER_ADMINS') || '')
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
@@ -6917,7 +6917,7 @@ function setFeatures_(ss, me, p) {
   Object.keys(p.features || {}).forEach((k) => {
     if (FEATURES_.some((f) => f[0] === k)) next[k] = !!p.features[k];
   });
-  PropertiesService.getScriptProperties().setProperty('FEATURES', JSON.stringify(next));
+  PROPS_().setProperty('FEATURES', JSON.stringify(next));
   MEMO_.features = next;
   const changed = Object.keys(next).filter((k) => next[k] !== cur[k]);
   if (changed.length) {
@@ -6938,7 +6938,7 @@ function addMasterAdmin() {
   if (!ok) return ui.alert('Nobody called "' + n + '" on the Users tab.');
   const list = masters_();
   if (list.indexOf(n) < 0) list.push(n);
-  PropertiesService.getScriptProperties().setProperty('MASTER_ADMINS', list.join(', '));
+  PROPS_().setProperty('MASTER_ADMINS', list.join(', '));
   dirty_('*');
   ui.alert(n + ' is a Master Admin. In the app: More › Master admin.');
 }

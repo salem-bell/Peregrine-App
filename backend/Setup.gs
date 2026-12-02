@@ -321,7 +321,7 @@ function setupApi_(token, call, a) {
       return Object.assign(brandUpload_(ss, me, a), setupLoad_(ss, me, master));
     case 'brandClear':
       setupWriteSetting_(ss, a.kind === 'icon' ? 'Brand icon' : 'Brand logo', '');
-      CacheService.getScriptCache().remove('BRAND_IMG');
+      CACHE_().remove('BRAND_IMG');
       setupAudit_(ss, me, 'Shop setup: removed the ' + (a.kind === 'icon' ? 'icon' : 'logo'));
       return setupLoad_(ss, me, master);
     case 'law':
@@ -403,7 +403,7 @@ function setupSaveSettings_(ss, me, master, values) {
     let v = String(values[label] == null ? '' : values[label]).trim();
     if (kind === 'secret') {
       if (!v || v === '(set)') return; // left as it was
-      PropertiesService.getScriptProperties().setProperty(label, v.slice(0, 500));
+      PROPS_().setProperty(label, v.slice(0, 500));
       const i = labels.indexOf(label);
       if (i >= 0) sh.getRange(i + 1, 2).setValue(SECRET_NOTE_);
       changed.push(label);
@@ -435,7 +435,7 @@ function setupSaveSettings_(ss, me, master, values) {
   if (changed.length) {
     dirty_('Settings');
     MEMO_ = {};
-    CacheService.getScriptCache().remove('BRAND_IMG');
+    CACHE_().remove('BRAND_IMG');
     setupAudit_(ss, me, 'Shop setup: changed ' + changed.join(', '));
     if (changed.some((l) => ['State', 'City or county', 'Follow state law'].indexOf(l) >= 0)) law = setupApplyLaw_(ss, me);
   }
@@ -661,14 +661,14 @@ function setupContentText_(ss) {
 
 /* ---------------- this shop's own documents ---------------- */
 /** A location made from a copy of another location's sheet (Team › Set up marks it). The first location's documents are its originals and are never copied. */
-const setupIsNew_ = () => PropertiesService.getScriptProperties().getProperty('NEW_LOCATION') === '1';
+const setupIsNew_ = () => PROPS_().getProperty('NEW_LOCATION') === '1';
 /** Links to files this shop shares on purpose (the test portal's results sheet), never copied. */
 function setupSharedIds_(ss) {
   return ['Test results sheet', 'Test portal'].map((l) => driveId_2(setting_(ss, l))).filter(Boolean);
 }
 function setupOwnIds_() {
   try {
-    return JSON.parse(PropertiesService.getScriptProperties().getProperty('OWN_DOCS') || '[]');
+    return JSON.parse(PROPS_().getProperty('OWN_DOCS') || '[]');
   } catch (e) {
     return [];
   }
@@ -730,7 +730,7 @@ function setupDocs_(ss, me) {
       failed.push(x.name + ' (' + String((e && e.message) || e).slice(0, 80) + ')');
     }
   });
-  PropertiesService.getScriptProperties().setProperty('OWN_DOCS', JSON.stringify([...new Set(own)].slice(-300)));
+  PROPS_().setProperty('OWN_DOCS', JSON.stringify([...new Set(own)].slice(-300)));
   // the Drink Build Menu doc: a new one for this shop, filled from its own Recipes tab once there are recipes
   let menu = '';
   if (!driveId_2(setting_(ss, 'Drink Build Menu doc'))) {
@@ -760,9 +760,9 @@ function setupNewLocation_(ss) {
   if (name) setupWriteSetting_(ss, 'Shop name', name);
   // folder settings copied from the other location must not be reused: clear them, then make this shop's own
   ['Drive folder', 'HR folder', 'Training records folder', 'Payroll folder', 'Drink Build Menu doc'].forEach((l) => setupWriteSetting_(ss, l, ''));
-  PropertiesService.getScriptProperties().deleteProperty('OWN_DOCS');
-  PropertiesService.getScriptProperties().setProperty('NEW_LOCATION', '1');
-  PropertiesService.getScriptProperties().deleteProperty('PHOTO_FOLDER');
+  PROPS_().deleteProperty('OWN_DOCS');
+  PROPS_().setProperty('NEW_LOCATION', '1');
+  PROPS_().deleteProperty('PHOTO_FOLDER');
   const out = setupDocs_(ss, null);
   ui.alert(
     'New location ready in Drive',
@@ -869,7 +869,7 @@ function setupApplyLaw_(ss, me) {
 function setupLawTick_(ss) {
   const tz = ss.getSpreadsheetTimeZone(),
     day = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
-    pr = PropertiesService.getScriptProperties();
+    pr = PROPS_();
   if (pr.getProperty('LAW_DAY') === day) return;
   pr.setProperty('LAW_DAY', day);
   const r = setupApplyLaw_(ss, null);
@@ -900,7 +900,7 @@ function brandState_(ss) {
 }
 /** The logo and icon as data URLs (fetched once per brand version by each phone; cached on the server too). */
 function brandImages_(ss) {
-  const cache = CacheService.getScriptCache(),
+  const cache = CACHE_(),
     hit = cache.get('BRAND_IMG');
   if (hit) return JSON.parse(hit);
   const one = (label) => {
@@ -935,7 +935,7 @@ function brandUpload_(ss, me, a) {
     try {
       DriveApp.getFileById(old).setTrashed(true);
     } catch (e) {}
-  CacheService.getScriptCache().remove('BRAND_IMG');
+  CACHE_().remove('BRAND_IMG');
   setupAudit_(ss, me, 'Shop setup: new ' + (kind === 'icon' ? 'app icon' : 'logo'));
   return { uploaded: kind };
 }

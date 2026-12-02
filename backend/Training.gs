@@ -174,7 +174,7 @@ function trManual_(ss, me) {
 function trManualStep_(ss, me, id) {
   const steps = trManualSteps_();
   if (steps.indexOf(id) < 0) throw new Error('Unknown section');
-  const lock = LockService.getScriptLock();
+  const lock = LOCK_();
   lock.waitLock(15000);
   try {
     const sh = trTab_(ss, 'Manual progress'),
@@ -210,7 +210,7 @@ function trManualAck_(ss, me, a) {
     L2 Level II, LD Lead, MG Manager; iv = passed Level IV. From the test results and the Proficiency tab. Cached 10 min. */
 function trLevels_(ss) {
   if (MEMO_.trLevels) return MEMO_.trLevels;
-  const c = CacheService.getScriptCache(),
+  const c = CACHE_(),
     k = 'TRLV:' + gen_('Proficiency') + ':' + gen_('Users'),
     hit = c.get(k);
   if (hit)
@@ -350,7 +350,7 @@ function trForm_(ss, me, a) {
       };
     const f = trPdf_(ss, trHrFolder_(ss, emp.name), trStamp_(ss) + ' Corrective Action – ' + w.step, 'Corrective Action', w.step + ' · ' + w.employee, trWuFields_(w), trWuSig_(w, null));
     w.fileId = f.getId();
-    PropertiesService.getScriptProperties().setProperty('HRDOC_' + id, JSON.stringify(w));
+    PROPS_().setProperty('HRDOC_' + id, JSON.stringify(w));
     trLog_(ss, 'Corrective Action · ' + w.step, emp.name, me.name, 'Awaiting employee signature', f.getUrl(), id);
     return { ok: true, msg: 'Saved to ' + emp.name + "'s HR folder. They'll be asked to sign it in the app." };
   }
@@ -394,7 +394,7 @@ function trWuSig_(w, sig) {
   );
 }
 function trMyDocs_(ss, me) {
-  const props = PropertiesService.getScriptProperties();
+  const props = PROPS_();
   return trRows_(ss, 'HR log')
     .filter((r) => String(r[5]) === 'Awaiting employee signature' && String(r[3]).trim() === me.name)
     .map((r) => {
@@ -406,7 +406,7 @@ function trMyDocs_(ss, me) {
     .filter(Boolean);
 }
 function trSign_(ss, me, a) {
-  const props = PropertiesService.getScriptProperties(),
+  const props = PROPS_(),
     raw = props.getProperty('HRDOC_' + a.id);
   if (!raw) throw new Error("That document isn't waiting for a signature");
   const w = JSON.parse(raw);
