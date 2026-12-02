@@ -50,7 +50,7 @@ jobs:
         if: env.SNAPSHOT != '1'
         run: |
           mkdir -p /tmp/chk
-          for f in test-portal/src/*.gs; do cp "$f" "/tmp/chk/$(basename "$f").js"; node --check "/tmp/chk/$(basename "$f").js"; done
+          for f in test-portal/src/*.gs test-portal/src/*.js; do [ -e "$f" ] || continue; cp "$f" "/tmp/chk/$(basename "$f").js"; node --check "/tmp/chk/$(basename "$f").js"; done
       - name: Push and move the web app to the new version
         if: env.SNAPSHOT != '1'
         run: |
