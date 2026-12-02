@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.19';
+const VERSION = '5.20';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -615,7 +615,7 @@ const TRAIN_ITEMS_ = [
     'Coffee Fundamentals session',
     'Attended; can explain seed, species, processing, brew methods',
   ],
-  ['Shifts 1–4 (untipped)', 'Steps of Service + 5ft/10ft', 'Greets and guides a guest the house way'],
+  ['Shifts 1–4 (untipped)', 'Steps of Service + 10/5ft', 'Greets and guides a guest the house way'],
   ['Shifts 1–4 (untipped)', 'Dress code, tip pool, shift drinks', 'Knows the rules'],
   ['Shifts 1–4 (untipped)', 'Food handler certificate', 'Copy given to the Manager by end of week 2'],
   ['Shifts 1–4 (untipped)', 'Drip coffee', 'Grind 9.5, 135g portions'],

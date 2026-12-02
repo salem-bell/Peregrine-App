@@ -32,11 +32,11 @@ function trManualChapters_() {
             title: 'Steps of service',
             b: [`
 <ol class="steps">
-<li><b>Enter a prepared environment.</b> The space looks great; lights, music and temperature are right. Smile.</li>
-<li><b>Greet your guests (5ft/10ft rule).</b> Within <b>10 feet</b>, make eye contact or give guests the grace to look around, and let them know you'll be right with them. Within <b>5 feet</b>, smile, say hello and invite them in.</li>
+<li><b>Guests should enter a prepared environment.</b> The space looks great; lights, music and temperature are inviting. Staff is smiling.</li>
+<li><b>Greet your guests (10/5ft rule).</b> Within <b>10 feet</b>, make eye contact, smile or give guests the grace to look around, always invite them in. Within <b>5 feet</b>, smile, let them know you'll be right with them, or ask them how they are doing today.</li>
 <li><b>Discover why they're here.</b> What brought them in? Have they been here before? Always look to extend the party.</li>
 <li><b>Guide them to a great product.</b> Know the menu and describe each style of coffee. Name a favorite or a best seller. Rising tides lift all ships: recommend great local shops and restaurants too.</li>
-<li><b>Engage and delight.</b> Chat while they wait, surprise them with hospitality, and anticipate their needs.</li>
+<li><b>Engage and delight.</b> Chat while they wait, surprise them with hospitality, always bring out drinks if you can and anticipate their needs (napkins, clearing dishes, etc).</li>
 <li><b>Check in.</b> Try to find out if the guest has feedback.</li>
 <li><b>Farewell.</b> Thank them for spending time with us. Be genuine and try to address them by name when possible.</li></ol>
 <h3>Reviews</h3>
@@ -44,7 +44,7 @@ function trManualChapters_() {
           }
         ],
         check: [
-          ['A guest is about 5 feet away. What do you do?', ['Smile, say hello and invite them in', 'Wait for them to speak first', 'Just make eye contact', 'Start taking their order immediately'], 'Within 5 feet: smile, hello, invite them in.'],
+          ['A guest is about 5 feet away. What do you do?', ['Smile, let them know you\'ll be right with them, or ask them how they are doing today.', 'Wait for them to speak first', 'Just make eye contact', 'Start taking their order immediately'], 'Within 5 feet: smile, and let them know you\'ll be right with them or ask how they\'re doing.'],
           ['A regular tells you this was the best latte they\'ve had. What\'s okay to say?', ['"We\'d love a review if you have a minute!"', '"Please mention my name in a review."', '"Leave us 5 stars and I\'ll get you a free cookie."', 'Nothing; we never mention reviews'], 'Invite a review, but never ask for names and never offer anything for one.']
         ]
       },
