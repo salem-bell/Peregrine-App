@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.18';
+const VERSION = '5.19';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -216,7 +216,7 @@ const SETTINGS = [
   ['Server address', '', 'Paste the Web app URL from Deploy › Manage deployments (ends in /exec). The menu uses it.'],
   [
     'App address',
-    'https://salem-bell.github.io/Peregrine-App/',
+    '',
     'Where staff open the app and add it to their home screen.',
   ],
   [
@@ -319,7 +319,7 @@ const SETTINGS = [
   ],
   [
     'Inventory sheet',
-    'https://docs.google.com/spreadsheets/d/1sSGRYl669jFxZ7-3dLYgNNNnR2QXvwgpBJ28o160szU/edit',
+    '',
     'The inventory & reorder sheet. Leads and managers count it in the app (Lists › Inventory).',
   ],
   [
@@ -329,12 +329,12 @@ const SETTINGS = [
   ],
   [
     'Menu COGS sheet',
-    'https://docs.google.com/spreadsheets/d/1GapugLoPkofJLd2PdmkbnYVFbT_uo_StxbdcNeWGQfg/edit',
+    '',
     "Optional. The Menu COGS Calculator. Managers see each drink recipe's price, cost and COGS % from its Menu Summary tab.",
   ],
   [
     'Prep COGS sheet',
-    'https://docs.google.com/spreadsheets/d/1xq43EDG04bjDTijyl9M_ttMAQD4ro5SJNxVW9hQPJPE/edit',
+    '',
     "Optional. The Prep COGS Calculator. Managers see each prep recipe's batch cost and cost per fl oz from its Summary tab.",
   ],
   [
@@ -412,7 +412,7 @@ const SETTINGS = [
   ],
   [
     'Test results sheet',
-    'https://docs.google.com/spreadsheets/d/1dl8gi2SkPfYOjBzX0syp2WkWssg7t-rpZChpeZNm5QQ/edit',
+    '',
     'The sheet the tests write results to. The app shows each person their own results.',
   ],
 ];
