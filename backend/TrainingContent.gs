@@ -150,7 +150,7 @@ function trManualChapters_() {
 <ul><li>Every team member needs {{food handler}}. {{food handler law}} We require it <b>within {{food handler days}} days of starting</b>. Upload it in the app (Training › Forms).</li>
 <li><b>Wash your hands</b> when you arrive, after breaks, after handling trash or cash, and whenever you switch tasks.</li>
 <li><b>Don't work</b> if you're vomiting, have diarrhea, a fever with sore throat, or jaundice. Tell the Manager before your shift.</li>
-<li><b>Allergies:</b> guests are responsible for telling us about allergies. Our milks are whole, half &amp; half, oat, almond, coconut, banana and pistachio; <b>almond and pistachio are tree nuts</b>. We use shared pitchers and steam wands, so if a guest asks, tell them exactly what's in the drink and that our equipment is shared.</li></ul>`]
+<li><b>Allergies:</b> guests are responsible for telling us about allergies. Know which of our milks and ingredients contain common allergens, especially <b>tree nuts (almond, pistachio, etc.)</b>, dairy and soy. We use shared pitchers and steam wands, so if a guest asks, tell them exactly what's in the drink and that our equipment is shared.</li></ul>`]
           }
         ],
         check: [
