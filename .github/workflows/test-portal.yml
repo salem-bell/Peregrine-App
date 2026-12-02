@@ -1,0 +1,61 @@
+# Keeps the test portal (the Apps Script bound to the test results sheet) in step with test-portal/src on main,
+# and moves its existing web app deployment to the new code so the /exec address stays the same.
+# Changing test-portal/PULL instead copies the live code from Apps Script into a test-portal-snapshot branch,
+# so nothing that only exists in the editor is ever overwritten unseen. See test-portal/README.md.
+# Needs the CLASPRC_JSON repository secret (same one the Server library Action uses).
+name: Test portal
+on:
+  push:
+    branches: [main]
+    paths: ['test-portal/**', '.github/workflows/test-portal.yml']
+  workflow_dispatch: {}
+concurrency: { group: test-portal, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Sign in and find the project
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          test -n "$CLASPRC_JSON" || { echo "Add the CLASPRC_JSON secret first"; exit 1; }
+          echo "$CLASPRC_JSON" > ~/.clasprc.json
+          SID=$(jq -r .scriptId test-portal/project.json)
+          if [ -z "$SID" ]; then
+            echo "test-portal/project.json has no scriptId yet. Your Apps Script projects:"
+            npx -y @google/clasp@3.4.1 list-scripts --noShorten
+            exit 1
+          fi
+          echo "SID=$SID" >> "$GITHUB_ENV"
+          echo "DEP=$(jq -r .deploymentId test-portal/project.json)" >> "$GITHUB_ENV"
+      - name: Copy the live code into a snapshot branch
+        if: ${{ !hashFiles('test-portal/src/appsscript.json') || contains(join(github.event.commits.*.modified, ' '), 'test-portal/PULL') || contains(join(github.event.commits.*.added, ' '), 'test-portal/PULL') }}
+        run: |
+          rm -rf /tmp/live && mkdir -p /tmp/live
+          echo "{\"scriptId\":\"$SID\",\"rootDir\":\"/tmp/live\"}" > /tmp/live/.clasp.json
+          (cd /tmp/live && npx -y @google/clasp@3.4.1 pull)
+          rm -f /tmp/live/.clasp.json
+          git checkout -B test-portal-snapshot
+          rm -rf test-portal/src && mkdir -p test-portal/src && cp -R /tmp/live/. test-portal/src/
+          git add -A test-portal/src
+          git -c user.name="Test portal Action" -c user.email=actions@github.com commit -m "Snapshot of the live test portal code" || echo "No differences from main"
+          git push -f origin test-portal-snapshot
+          echo "SNAPSHOT=1" >> "$GITHUB_ENV"
+      - name: Check the code
+        if: env.SNAPSHOT != '1'
+        run: |
+          mkdir -p /tmp/chk
+          for f in test-portal/src/*.gs; do cp "$f" "/tmp/chk/$(basename "$f").js"; node --check "/tmp/chk/$(basename "$f").js"; done
+      - name: Push and move the web app to the new version
+        if: env.SNAPSHOT != '1'
+        run: |
+          rm -rf /tmp/portal && mkdir -p /tmp/portal && cp -R test-portal/src/. /tmp/portal/
+          echo "{\"scriptId\":\"$SID\",\"rootDir\":\"/tmp/portal\"}" > /tmp/portal/.clasp.json
+          cd /tmp/portal
+          npx -y @google/clasp@3.4.1 push -f
+          npx -y @google/clasp@3.4.1 update-deployment "$DEP" -d "$(echo "$GITHUB_SHA" | cut -c1-7) $(git -C "$GITHUB_WORKSPACE" log -1 --format=%s | cut -c1-80)"
