@@ -9287,6 +9287,41 @@ const CG = { sub: 'menu', d: null, busy: '', err: '', open: {}, item: null, ings
 const cogsCan = () => mgrTab() && Number(data.version) >= 5.3;
 const cogsHere = () => tab === 'mgr' && moreView === 'cogs';
 const m4 = (x) => (x == null ? '—' : '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
+/* The COGS sheets work in oz. The app shows prices and amounts in the unit you pick (kept on this phone); f = that unit per oz. */
+const CGU = { oz: { f: 1, l: 'oz' }, g: { f: 28.3495, l: 'g' }, lb: { f: 1 / 16, l: 'lb' }, kg: { f: 0.0283495, l: 'kg' } };
+let cgU = (() => {
+  try {
+    return CGU[localStorage.getItem(NS + 'cg-unit')] ? localStorage.getItem(NS + 'cg-unit') : 'oz';
+  } catch (_) {
+    return 'oz';
+  }
+})();
+/** Ingredients bought by the piece (cups, lids, bottles, a shake of garnish): their "per oz" in the sheet is really per piece. */
+const cgEach = (unit) => /^(each|ea|ct|count|pcs?|pieces?|shakes?|bottles?|cups?|lids?|bags?|sleeves?)$/i.test(String(unit || '').trim());
+const cgEachName = (unit) => (/^shake/i.test(String(unit || '').trim()) ? 'shake' : 'each');
+/** Price for one of the chosen unit, from the sheet's cost per oz. */
+function cgPer(perOz, unit) {
+  if (perOz == null) return '—';
+  if (cgEach(unit)) return m4(perOz) + '/' + cgEachName(unit);
+  const v = perOz / CGU[cgU].f;
+  return '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: v < 0.1 ? 5 : 4 }) + '/' + CGU[cgU].l;
+}
+const cgConv = (l) => l.unit === 'oz' && !l.qtyLinked; // recipe columns in plain oz convert; oz/ea and sheet-worked amounts stay as they are
+const cgToU = (oz) => {
+  if (oz == null || oz === '') return '';
+  const d = cgU === 'oz' ? 10000 : cgU === 'g' ? 100 : 10000; // grams read better without the long tail
+  return Math.round(Number(oz) * CGU[cgU].f * d) / d;
+};
+/** An amount box's value in oz: the original number when it wasn't touched, so rounding never rewrites the sheet. */
+const cgBoxOz = (el, l) => (el && el.dataset.shown === el.value && el.dataset.oz !== undefined ? el.dataset.oz : cgConv(l) ? cgToOz(el ? el.value : '') : el ? el.value : '');
+const cgToOz = (v) => {
+  const t = String(v == null ? '' : v).replace(/[$,\s]/g, '');
+  return t === '' ? '' : Math.round((Number(t) / CGU[cgU].f) * 10000) / 10000;
+};
+const cgUnitBar = () =>
+  `<div class="seg" style="margin-bottom:10px" aria-label="Show prices per">${Object.keys(CGU)
+    .map((k) => `<button data-cgunit="${k}" aria-pressed="${cgU === k}">per ${CGU[k].l}</button>`)
+    .join('')}</div>`;
 async function cgCall(call, args, quiet) {
   try {
     return await post({ fn: 'cogs', token: TOKEN, call, args: args || {} });
@@ -9365,9 +9400,9 @@ function cgItemForm() {
   const line = (l, i) => {
     const opts = `<option value="">—</option>${names.map((n) => `<option ${n === l.ing ? 'selected' : ''}>${esc(n)}</option>`).join('')}${l.ing && names.indexOf(l.ing) < 0 ? `<option selected>${esc(l.ing)}</option>` : ''}`;
     return `<div class="two" style="grid-template-columns:1fr 110px;align-items:end"><label class="f">Ingredient ${l.n}<select name="ing${i}" data-cgest ${l.ingLinked ? 'disabled' : ''}>${opts}</select></label>
-      <label class="f">Amount (${esc(l.unit)})<input name="qty${i}" type="text" inputmode="decimal" data-cgest value="${l.qty == null ? '' : l.qty}" ${l.qtyLinked ? 'disabled title="Worked out in the sheet (Assumptions)"' : ''}></label></div>${l.qtyLinked ? '<div class="sub" style="margin:-6px 2px 6px">Amount comes from the Assumptions tab – change it in the sheet.</div>' : ''}`;
+      <label class="f">Amount (${esc(cgConv(l) ? CGU[cgU].l : l.unit)})<input name="qty${i}" type="text" inputmode="decimal" data-cgest value="${l.qty == null ? '' : cgConv(l) ? cgToU(l.qty) : l.qty}" data-oz="${l.qty == null ? '' : l.qty}" data-shown="${l.qty == null ? '' : cgConv(l) ? cgToU(l.qty) : l.qty}" ${l.qtyLinked ? 'disabled title="Worked out in the sheet (Assumptions)"' : ''}></label></div><div class="sub" id="cgl${i}" style="margin:-6px 2px 8px"></div>${l.qtyLinked ? '<div class="sub" style="margin:-6px 2px 6px">Amount comes from the Assumptions tab – change it in the sheet.</div>' : ''}`;
   };
-  return `<button class="btn sm" data-cgback style="margin-bottom:6px">‹ Menu</button>
+  return `<button class="btn sm" data-cgback style="margin-bottom:6px">‹ Menu</button>${cgUnitBar()}
     <h2>${I.isNew ? 'New item · ' + esc(I.tab) : esc(I.name) + ' <span class="sub" style="font-weight:400">· ' + esc(I.tab) + '</span>'}</h2>
     ${I.isNew ? '' : `<div class="card"><div class="row"><div class="txt"><b>Cost ${m4(I.cost)}</b><div class="sub">${I.pct == null ? 'No price yet' : I.pct.toFixed(1) + '% of the price'}${I.margin == null ? '' : ' · margin ' + I.margin.toFixed(1) + '%'}${I.ideal ? ' · price for 25%: ' + m4(I.ideal) : ''}</div></div>${cgPill(I)}</div></div>`}
     <div class="card"><form class="stack" id="cgform" onsubmit="return false" style="padding:14px">
@@ -9383,13 +9418,19 @@ function cgEstimate() {
   const f = $('#cgform'),
     out = $('#cgest');
   if (!f || !out || !CG.item) return;
-  const per = {};
-  (CG.item.ingredients || []).forEach((x) => (per[x.name] = x.perOz));
+  const per = {},
+    unitOf = {};
+  (CG.item.ingredients || []).forEach((x) => {
+    per[x.name] = x.perOz;
+    unitOf[x.name] = x.unit;
+  });
   let c = 0,
     unknown = 0;
   CG.item.lines.forEach((l, i) => {
     const ing = (f.elements['ing' + i] || {}).value,
-      q = Number(String((f.elements['qty' + i] || {}).value || '').replace(/[$,\s]/g, ''));
+      q = Number(String(cgBoxOz(f.elements['qty' + i], l) || '').replace(/[$,\s]/g, '')),
+      note = $('#cgl' + i);
+    if (note) note.innerHTML = ing && per[ing] != null ? `${cgPer(per[ing], unitOf[ing])}${q ? ` · this line <b>${m4(Math.round(q * per[ing] * 10000) / 10000)}</b>` : ''}` : ing ? 'No cost for this ingredient yet' : '';
     if (!ing || !q) return;
     if (per[ing] == null) unknown++;
     else c += q * per[ing];
@@ -9405,12 +9446,12 @@ function cgIngsView() {
     return CG.err ? '' : '<div class="hint">Loading ingredients…</div>';
   }
   const cats = [...new Set(CG.ings.map((x) => x.cat || 'Other'))];
-  return `<div class="card"><div class="row"><input type="search" data-cgq placeholder="Search ingredients" autocomplete="off" style="flex:1"><button class="btn sm go" data-cgingnew>+ Add</button></div></div>
+  return `${cgUnitBar()}<div class="card"><div class="row"><input type="search" data-cgq placeholder="Search ingredients" autocomplete="off" style="flex:1"><button class="btn sm go" data-cgingnew>+ Add</button></div></div>
     ${cats
       .map(
         (c) => `<h2 data-cgcathead>${esc(c)}</h2><div class="card">${CG.ings
           .filter((x) => (x.cat || 'Other') === c)
-          .map((x) => rowBtn(`data-cging="${x.row}" data-q="${esc((x.name + ' ' + x.cat).toLowerCase())}"`, `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${x.cost == null ? 'No cost' : m4(x.cost)} for ${x.qty == null ? '?' : x.qty} ${esc(x.unit)} · ${m4(x.perOz)}/oz${x.src === 'inv' ? ' · from Inventory' : x.src === 'prep' ? ' · from Prep' : x.costLinked ? ' · linked' : ''}${x.catchingUp ? ' · updating' : ''}</div></div>${x.cost == null || !x.cost ? '<span class="pill mute">No cost</span>' : ''}<span>›</span>`))
+          .map((x) => rowBtn(`data-cging="${x.row}" data-q="${esc((x.name + ' ' + x.cat).toLowerCase())}"`, `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${x.cost == null ? 'No cost' : m4(x.cost)} for ${x.qty == null ? '?' : x.qty} ${esc(x.unit)}${x.src === 'inv' ? ' · from Inventory' : x.src === 'prep' ? ' · from Prep' : x.costLinked ? ' · linked' : ''}${x.catchingUp ? ' · updating' : ''}</div></div>${x.cost == null || !x.cost ? '<span class="pill mute">No cost</span>' : `<span class="money">${cgPer(x.perOz, x.unit)}</span>`}<span>›</span>`))
           .join('')}</div>`
       )
       .join('')}`;
@@ -9438,7 +9479,7 @@ function cgIngForm() {
             : ''
       }`
       }
-      ${isNew ? '' : `<div class="sub">${m4(x.perOz)} per oz${x.perG != null ? ' · ' + m4(x.perG) + ' per g' : ''}. Renaming isn't done here because recipes look ingredients up by name.</div>`}
+      ${isNew ? '' : `<div class="sub">${cgEach(x.unit) ? cgPer(x.perOz, x.unit) : Object.keys(CGU).map((k) => { const u = cgU; cgU = k; const t = cgPer(x.perOz, x.unit); cgU = u; return t; }).join(' · ')}. Renaming isn't done here because recipes look ingredients up by name.</div>`}
       <button class="btn go" data-cgingsave ${CG.saving ? 'disabled' : ''}>${CG.saving ? 'Saving…' : isNew ? 'Add ingredient' : 'Save'}</button>
     </form></div>`;
 }
@@ -9494,9 +9535,29 @@ document.addEventListener('change', (e) => {
   if (e.target && e.target.dataset && e.target.dataset.cgest !== undefined) cgEstimate();
 });
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-cgsub],[data-cgreload],[data-cgcat],[data-cgitem],[data-cgadd],[data-cgback],[data-cgsave],[data-cgwiden],[data-cging],[data-cgingnew],[data-cgingsave],[data-cgrecipe],[data-cgprice],[data-cgpricenew],[data-cgpricesave],[data-cglinesave]');
+  const b = e.target.closest && e.target.closest('[data-cgsub],[data-cgreload],[data-cgcat],[data-cgitem],[data-cgadd],[data-cgback],[data-cgsave],[data-cgwiden],[data-cging],[data-cgingnew],[data-cgingsave],[data-cgrecipe],[data-cgprice],[data-cgpricenew],[data-cgpricesave],[data-cglinesave],[data-cgunit]');
   if (!b || !cogsCan() || b.disabled) return;
   const d = b.dataset;
+  if (d.cgunit) {
+    // keep what's typed in an open item: amounts go back to oz before the unit changes
+    const f = $('#cgform'),
+      I = CG.item;
+    if (f && I && I.lines && f.elements.price) {
+      I.name = f.elements.name.value;
+      if (!f.elements.price.disabled) I.price = f.elements.price.value;
+      I.lines.forEach((l, i) => {
+        if (f.elements['ing' + i] && !f.elements['ing' + i].disabled) l.ing = f.elements['ing' + i].value;
+        const q = f.elements['qty' + i];
+        if (q && !q.disabled) l.qty = cgBoxOz(q, l);
+      });
+    }
+    cgU = d.cgunit;
+    try {
+      localStorage.setItem(NS + 'cg-unit', cgU);
+    } catch (_) {}
+    render();
+    return setTimeout(cgEstimate, 0);
+  }
   if (d.cgsub) {
     CG.sub = d.cgsub;
     CG.item = CG.ing = CG.recipe = CG.price = null;
@@ -9542,7 +9603,8 @@ document.addEventListener('click', async (e) => {
     } catch (_) {
       CG.item = null;
     }
-    return render();
+    render();
+    return setTimeout(cgEstimate, 0);
   }
   if (d.cgsave !== undefined) {
     const f = $('#cgform'),
@@ -9553,7 +9615,9 @@ document.addEventListener('click', async (e) => {
       expect: I.isNew ? undefined : I.name,
       name: f.elements.name.value.trim(),
       price: cgVal(f, 'price'),
-      lines: I.lines.map((l, i) => ({ ing: (f.elements['ing' + i] || {}).value || '', qty: l.qtyLinked ? '' : (f.elements['qty' + i] || {}).value || '' })),
+      lines: I.lines.map((l, i) => {
+        return { ing: (f.elements['ing' + i] || {}).value || '', qty: l.qtyLinked ? '' : String(cgBoxOz(f.elements['qty' + i], l)) };
+      }),
     };
     if (!args.name) return toast('Give the item a name');
     CG.saving = true;

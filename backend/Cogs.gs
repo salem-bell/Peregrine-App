@@ -104,7 +104,8 @@ function cogsHead_(sh) {
 function cogsCats_(mss) {
   return mss
     .getSheets()
-    .map((sh) => ({ sh, tab: sh.getName(), H: /^(menu summary|ingredients|assumptions|prep link|inventory link)$/i.test(sh.getName()) ? null : cogsHead_(sh) }))
+    // a tab hidden in the sheet (an old copy, say) stays out of the app
+    .map((sh) => ({ sh, tab: sh.getName(), H: sh.isSheetHidden() || /^(menu summary|ingredients|assumptions|prep link|inventory link)$/i.test(sh.getName()) ? null : cogsHead_(sh) }))
     .filter((c) => c.H);
 }
 /** Last row (1-based) of a block that starts on row 4, by a column that must be filled. */
