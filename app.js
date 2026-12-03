@@ -9038,12 +9038,14 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs'];
 const mgrTab = () => !!data && mgr() && !shop();
 const mgrOwns = (k) => mgrTab() && MGR_KEYS.indexOf(k) >= 0;
 const repCan = () => mgrTab() && Number(data.version) >= 5.28;
 function viewMgr() {
   const views = {
+    sched: () => (on('schedule') ? back() + viewScheduleBuild('') : viewMgrHub()),
+    requests: () => (on('requests') ? viewRequests() : viewMgrHub()),
     time: viewTime,
     pay: () => (payCan() ? viewPay() : viewMgrHub()),
     team: viewTeam,
@@ -9060,10 +9062,15 @@ function viewMgrHub() {
     rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${extra || ''}<span>›</span>`);
   const S = data.sales && data.sales.days ? data.sales.days.filter((d) => d.net != null) : [],
     y = S.length ? S[S.length - 1] : null;
+  const unpub = data.unpublished || 0;
+  const sched = [
+    on('timeclock') ? item('time', 'Time sheets', 'Labor by day, week or pay period; fix punches') : '',
+    on('schedule') ? item('sched', 'Scheduling', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : 'Build, copy and publish the week', unpub ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
+    on('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – time off, swaps and covers' : 'Time off, swaps, covers and open shifts', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
+  ].join('');
   return `<h1>Manager</h1>
-    ${pendN && on('requests') ? `<div class="card">${rowBtn('data-more="requests"', `<div class="txt"><b>${pendN} request${pendN > 1 ? 's' : ''} waiting</b><div class="sub">Time off, swaps and covers to approve</div></div><span class="pill warn" style="margin-right:8px">${pendN}</span><span>›</span>`)}</div>` : ''}
+    ${sched ? `<h2>Time & scheduling</h2><div class="card">${sched}</div>` : ''}
     <h2>People & pay</h2><div class="card">
-      ${on('timeclock') ? item('time', 'Time sheets', 'Labor by day, week or pay period; fix punches') : ''}
       ${payCan() ? item('pay', 'Payroll', 'Hours, tips and pay for each pay period') : ''}
       ${item('team', 'Team & sign-in codes', 'People, roles, wages and codes')}</div>
     <h2>Numbers</h2><div class="card">
@@ -9764,7 +9771,7 @@ function viewMoreList() {
   return `<h1>More</h1><div class="card">
       ${on('news') ? item('news', 'Announcements', '', pill(unreadN)) : ''}
       ${on('timeclock') && !mgrTab() ? item('time', mgr() ? 'Time sheets' : 'My time', mgr() ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
-      ${on('requests') ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
+      ${on('requests') && !mgrTab() ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
       ${on('availability') ? item('avail', 'Availability', "When you can't work") : ''}
       ${on('dialin') ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
       ${hoCan() ? item('handoffs', 'Handoffs', mgr() ? 'Every shift handoff, by day or week' : 'Handoffs for your shifts, last 3 days', pill((data.handoffs || []).filter((h) => !h.read).length)) : ''}
@@ -9775,7 +9782,7 @@ function viewMoreList() {
       ${lead() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
-      ${mgrTab() ? rowBtn('data-tab="mgr"', '<div class="txt"><b>Manager</b><div class="sub">Time sheets, payroll, team, reports, shop setup</div></div><span>›</span>') : ''}</div>
+      ${mgrTab() ? rowBtn('data-tab="mgr"', '<div class="txt"><b>Manager</b><div class="sub">Time sheets, scheduling, requests, payroll, team, reports</div></div><span>›</span>') : ''}</div>
     <div class="card">${item('settings', 'Settings', 'Notifications, reminders, look, sign out')}</div>
     ${poweredLine()}`;
 }
@@ -10524,7 +10531,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrTab() ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrTab() ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrTab() ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {
@@ -10796,8 +10803,9 @@ function render() {
     lists: shop() ? 0 : prepMine().length,
     prep: shop() ? prepOpen().length : 0,
     chat: chatN,
+    mgr: mgrTab() ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length : 0,
     more:
-      (mgr() ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length : 0) +
+      (mgr() && !mgrTab() ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length : 0) +
       (data.announcements || []).filter((a) => !a.read).length,
     tests: data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0,
   };
@@ -10831,7 +10839,7 @@ function render() {
     document.activeElement && document.activeElement.closest && document.activeElement.closest('.composer');
   const draft = typingIn ? document.activeElement.value : null;
   document.body.classList.toggle('inchat', tab === 'chat' && !!chat.open);
-  document.body.classList.toggle('wide', wide() && tab === 'schedule' && lead() && schedView !== 'mine');
+  document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && lead() && schedView !== 'mine') || (tab === 'mgr' && moreView === 'sched')));
   const vkey = tab + '|' + schedView + '|' + week + '|' + moreView,
     same = vkey === lastView,
     gw = $('.gridwrap'),
@@ -11174,6 +11182,7 @@ document.addEventListener('click', async (e) => {
     if (d.more === 'time' && b.textContent.includes('Back')) tsPerson = '';
     window.scrollTo(0, 0);
     render();
+    if (d.more === 'sched') scrollToday();
     return;
   }
   if (d.list) {
