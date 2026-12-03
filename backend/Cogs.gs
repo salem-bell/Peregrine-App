@@ -14,7 +14,7 @@ const COGS_HEAD_ROW_ = 3;
 function cogs_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
-  if (me.role !== 'Manager') throw new Error('Only managers see COGS');
+  needCan_(me, 'cogs', 'COGS');
   args = args || {};
   const R = {
     overview: () => cogsOverview_(ss),

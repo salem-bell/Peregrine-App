@@ -32,8 +32,9 @@ const REPORT_MAX_ROWS_ = 20000,
 function reports_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
-  if (me.role !== 'Manager') throw new Error('Only managers run reports');
+  needCan_(me, 'reports', 'Reports');
   args = args || {};
+  const admin = me.role === 'Manager'; // the Admin reports (audit log, raw tabs) stay with managers
   const tz = ss.getSpreadsheetTimeZone(),
     today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   if (call === 'list') {
@@ -44,13 +45,14 @@ function reports_(token, call, args) {
       today,
       period: { from: pf, to: pt },
       lastPeriod: { from: lf, to: lt },
-      reports: REPORTS_.map(([key, name, desc, group]) => ({ key, name, desc, group })),
-      tabs: ss
+      reports: REPORTS_.filter((x) => admin || x[3] !== 'Admin').map(([key, name, desc, group]) => ({ key, name, desc, group })),
+      tabs: !admin ? [] : ss
         .getSheets()
         .map((s) => s.getName())
         .filter((n) => REPORT_HIDE_TABS_.indexOf(n) < 0),
     };
   }
+  if (!admin && REPORTS_.some((x) => x[0] === String(args.key) && x[3] === 'Admin')) throw new Error('Only managers can run that report');
   const R = reportRun_(ss, tz, args);
   if (call === 'run') return Object.assign({ ok: true }, R);
   if (call === 'pdf') return reportPdf_(ss, tz, R, args.logo);

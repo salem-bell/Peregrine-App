@@ -26,6 +26,14 @@ A phone app for the Peregrine Coffee Roasters team: checklists, schedule, announ
 | Schedule: add and remove shifts, approve requests | | | ✓ |
 | Team: add people, change roles, new codes, turn people off | | | ✓ |
 
+**Lead permissions (server 5.34+).** What each Lead can do is switched on and off per person by a manager: Manager ›
+Team & sign-in codes › the Lead › **Permissions**. Stored in Users › *Lead permissions* (blank = defaults). On by
+default: see the full schedule, approve swaps & covers, announcements, prep, training checklists, cuppings, channels,
+labor now. Off by default: edit & publish the schedule, time sheets, fix punches, payroll, team & codes, reports, COGS.
+A Lead never decides time off or their own request, never fixes their own or a manager's punches, and never sees or
+changes a manager's code, wage or role. Leads with any Manager-tab permission get the Manager tab with just those pages.
+`perms_()` / `can_()` in Code.gs are the only source of truth; the app's `can()` only hides what can't be used.
+
 ## Sign-in
 
 Everyone uses the same app address. Each person signs in with their **first name + their own 4-digit code**. A phone asks again every 60 days (Settings › *Ask for the code again every*).

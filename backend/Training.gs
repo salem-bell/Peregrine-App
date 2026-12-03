@@ -71,10 +71,10 @@ function hr_(token, call, a) {
       if (a.type === 'corrective') needMgr();
       return trForm_(ss, me, a);
     case 'dash':
-      needLead();
+      needCan_(me, 'train', 'Training checklists');
       return trDash_(ss, me);
     case 'ackProf':
-      needLead();
+      needCan_(me, 'train', 'Training checklists');
       return trAckProf_(ss, me, a);
     case 'voidReimb':
       needMgr();

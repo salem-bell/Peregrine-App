@@ -3972,7 +3972,7 @@ body.navhide main {
 
 /* Training tab: the training portal, signed in */
 .trainframe{margin:-4px 0 0}
-.trainframe iframe{display:block;width:100%;height:calc(100dvh - 150px);min-height:520px;border:0;border-radius:14px;background:var(--card,#fff)}
+.trainframe iframe{display:block;width:100%;height:calc(100dvh - 150px);min-height:320px;border:0;border-radius:14px;background:var(--card,#fff)}
 @media (max-width:700px){.trainframe iframe{height:calc(100dvh - 128px);border-radius:0}}
 /* ===== Training tab (built on the app's own pieces: h1/h2, .seg, .card + .row, form.stack, .pill) ===== */
 .trseg button{flex:none;padding:9px 12px}
@@ -4600,3 +4600,7 @@ button.row.later .sub {
 .payperson .txt {
   flex: 1 1 160px;
 }
+/* Manager › Team › a Lead › Permissions */
+.permcard{border-top:1px solid var(--line);margin-top:10px}
+.permcard h3{font:400 .72rem/1 var(--head);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:14px 0 2px}
+.permcard .row{padding-left:0;padding-right:0}

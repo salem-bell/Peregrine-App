@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.33';
+const VERSION = '5.34';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -39,6 +39,7 @@ const TABS = {
     'Payroll: min pay per tipped hour incl. tips (managers only)',
     'Payroll: never gets tips',
     'Payroll: salary per year (managers only; blank = hourly)',
+    'Lead permissions (blank = default; set in the app)',
   ],
   Checklists: ['List', 'Task', 'Order', 'Active', 'Notes', 'Days (blank = every day)', 'Section'],
   'Checklist log': ['Date', 'List', 'Task', 'Done by', 'Done at'],
@@ -1004,6 +1005,75 @@ function role_(v) {
   return ROLES.indexOf(String(v)) >= 0 ? String(v) : 'Staff';
 }
 
+/* ----- Lead permissions: what each Lead may do, switched on and off per person by a manager (Manager › Team › a Lead ›
+   Permissions). Stored in Users › Lead permissions as the keys that are on ("none" = all off; blank = the defaults below,
+   which match what Leads could do before 5.34 – except editing the schedule, now off unless a manager turns it on).
+   Managers can do everything; Staff and the shop iPad none of it. Every check is made here on the server. ----- */
+const LEAD_PERMS_ = [
+  // key, on by default
+  ['schedView', true], // the full schedule: everyone's shifts, drafts and changes, availability, 8 weeks ahead
+  ['schedEdit', false], // add, change, copy, clear and publish shifts (needs schedView)
+  ['swaps', true], // approve or deny swaps and covers (never time off); managers are notified
+  ['news', true], // post and remove announcements, see who has read them
+  ['prep', true], // remove anyone's prep requests
+  ['train', true], // Level I training checklists and the Progress dashboard
+  ['cup', true], // cupping records
+  ['channels', true], // create and edit chat channels
+  ['labor', true], // labor now: who is on the clock and today's running total (no wages)
+  ['timeView', false], // time sheets: everyone's punches and hours (no wages)
+  ['punches', false], // fix punches (needs timeView)
+  ['pay', false], // payroll (shows wages)
+  ['team', false], // Team & sign-in codes for Staff and Leads (shows wages; never managers' codes)
+  ['reports', false], // Manager › Reports
+  ['cogs', false], // Manager › COGS
+];
+const LEAD_PERM_KEYS_ = LEAD_PERMS_.map((x) => x[0]);
+/** A Lead's switches from their Users cell. */
+function leadPerms_(cell) {
+  const s = String(cell == null ? '' : cell).trim(),
+    list = /^none$/i.test(s) ? [] : s.split(/[\s,]+/),
+    on = {};
+  LEAD_PERMS_.forEach(([k, d]) => (on[k] = s ? list.indexOf(k) >= 0 : d));
+  if (!on.schedView) on.schedEdit = false;
+  if (!on.timeView) on.punches = false;
+  return on;
+}
+/** Everything this person may do: { schedView: true, … }. */
+function perms_(me) {
+  const out = {};
+  if (!me || (me.role !== 'Manager' && me.role !== 'Lead')) {
+    LEAD_PERM_KEYS_.forEach((k) => (out[k] = false));
+    return out;
+  }
+  if (me.role === 'Manager') {
+    LEAD_PERM_KEYS_.forEach((k) => (out[k] = true));
+    return out;
+  }
+  const key = 'perm:' + me.id;
+  if (MEMO_[key]) return MEMO_[key];
+  const r = rv_(SpreadsheetApp.getActive(), 'Users').find((x) => String(x[6]) === String(me.id));
+  return (MEMO_[key] = leadPerms_(r ? r[19] : ''));
+}
+const can_ = (me, k) => !!perms_(me)[k];
+/** A Lead fixing punches never changes their own or a manager's – those stay with a manager. */
+function punchGuard_(ss, me, name, id) {
+  const names = [String(name || '').trim()];
+  if (id) {
+    const sh = ss.getSheetByName('Time clock'),
+      r = sh && findRow_(sh, id);
+    if (r) names.push(String(sh.getRange(r, 2).getValue()).trim());
+  }
+  const us = vals_(ss.getSheetByName('Users'));
+  names.forEach((n) => {
+    if (n === me.name) throw new Error('Ask a manager to fix your own punches');
+    const u = us.find((x) => String(x[0]).trim() === n);
+    if (u && role_(u[1]) === 'Manager') throw new Error("Only a manager can change a manager's punches");
+  });
+}
+const needCan_ = (me, k, what) => {
+  if (!can_(me, k)) throw new Error(me.role === 'Lead' ? 'A manager needs to turn on “' + what + '” for you first' : 'Only managers and leads can do that');
+};
+
 /** Token → the signed-in person, or an error the app turns into the sign-in screen. */
 /** How long a sign-in lasts: Settings › Ask for the code again every, or the shorter manager limit (default 7 days) for managers. */
 function signInDays_(ss, role) {
@@ -1143,7 +1213,8 @@ const SECTIONS_ = {
 const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools' };
 const SLIM_SKIP_ = ['lists', 'news', 'clock', 'prep', 'chat', 'links', 'recipes'];
 function secVersion_(name, me, today) {
-  return [VERSION, name, me.id, me.role, today, Math.floor(Date.now() / 9e5), gen_('*')]
+  const P = perms_(me);
+  return [VERSION, name, me.id, me.role, LEAD_PERM_KEYS_.map((k) => (P[k] ? 1 : 0)).join(''), today, Math.floor(Date.now() / 9e5), gen_('*')]
     .concat(SECTIONS_[name].map(gen_))
     .join('|');
 }
@@ -1159,7 +1230,8 @@ function state_(ss, me, slim, have) {
     today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   const isMgr = me.role === 'Manager',
     isLead = me.role === 'Lead' || isMgr,
-    isShop = me.role === 'Shop';
+    isShop = me.role === 'Shop',
+    P = perms_(me); // what this Lead has been given (managers: everything)
   have = have && typeof have === 'object' ? have : {};
   const same = [],
     vers = {};
@@ -1196,6 +1268,7 @@ function state_(ss, me, slim, have) {
       name: me.name,
       role: me.role,
       id: me.id,
+      perms: me.role === 'Lead' || isMgr ? P : undefined, // Lead permissions (5.34+)
       email: String(users.find((r) => String(r[6]) === me.id)[5] || ''),
       reminders: remindMode_(
         ss,
@@ -1344,7 +1417,7 @@ function state_(ss, me, slim, have) {
           mustAck: truthy_(r[7]) && Date.now() - toMs_(r[1]) < 30 * 864e5,
           read: isShop || readers.indexOf(me.name) >= 0 || String(r[2] || '') === me.name, // the iPad never acknowledges for anyone
         }; // the poster has read their own; must-read lapses after 30 days
-        if (isLead) {
+        if (P.news) {
           a.readers = readers.filter((n) => active.indexOf(n) >= 0);
           a.notRead = active.filter((n) => readers.indexOf(n) < 0 && n !== a.from);
         }
@@ -1357,14 +1430,14 @@ function state_(ss, me, slim, have) {
   // Schedule
   const days = Math.min(Math.max(Number(setting_(ss, 'Schedule days shown')) || 60, 1), 60);
   const first = out.from,
-    last = addDays_(today, isLead ? 56 : days - 1);
+    last = addDays_(today, P.schedView ? 56 : days - 1);
   if (want('sched')) {
     out.shifts = shiftsFor_(ss, me, first, last, tz);
-    if (isLead) out.unpublished = out.shifts.filter((s) => s.status !== 'published' && s.date >= today).length;
+    if (P.schedView) out.unpublished = out.shifts.filter((s) => s.status !== 'published' && s.date >= today).length;
     out.positions = splitList_(setting_(ss, 'Positions'));
     out.presets = presets_(ss, tz);
     out.availability = !feat_('availability') ? [] : rv_(ss, 'Availability')
-      .filter((r) => r[0] && r[1] && (isLead || String(r[1]).trim() === me.name))
+      .filter((r) => r[0] && r[1] && (P.schedView || String(r[1]).trim() === me.name))
       .map((r) => ({
         id: String(r[0]),
         name: String(r[1]).trim(),
@@ -1415,7 +1488,7 @@ function state_(ss, me, slim, have) {
 
     // Labor now (leads + managers): who is on the clock and what today's labor has cost so far.
     // Managers get each person's cost; leads get names, times and the running total only (no one's wage).
-    if (isLead) out.floor = floor_(ss, users, today, tz, isMgr);
+    if (P.labor) out.floor = floor_(ss, users, today, tz, isMgr);
   }
 
   // Prep requests for upcoming shifts
@@ -1468,7 +1541,8 @@ function state_(ss, me, slim, have) {
           q.from === me.name ||
           (q.type === 'Cover' && q.status === 'Pending' && !isShop && q.date >= today) || // open shifts anyone can pick up
           (q.type === 'Cover' && q.takenBy === me.name) ||
-          (isLead && q.type === 'Time off' && (q.status === 'Approved' || q.status === 'Pending'))
+          (isLead && q.type === 'Time off' && (q.status === 'Approved' || q.status === 'Pending')) ||
+          (P.swaps && (q.type === 'Swap' || q.type === 'Cover')) // Leads who approve swaps and covers see them all
       )
       .filter((q) => q.status === 'Pending' || !q.date || (q.until || q.date) >= addDays_(today, -14))
       .sort((a, b) => String(b.created).localeCompare(String(a.created)));
@@ -1504,15 +1578,15 @@ function state_(ss, me, slim, have) {
   }
 
   if (want('dial')) out.dialin = dialFor_(ss);
-  if (want('cup')) out.cuppings = isLead ? cuppingsFor_(ss) : []; // cupping records: Leads and Managers only
+  if (want('cup')) out.cuppings = P.cup ? cuppingsFor_(ss) : []; // cupping records: Leads and Managers only
   if (want('drawer')) {
     out.drawer = drawerFor_(ss, me);
     out.drawerBase = Number(setting_(ss, 'Drawer starting cash') || 200) || 200;
   }
 
   // Training checklists – leads and managers only
-  if (isLead && want('train')) out.training = training_(ss, tz);
-  else if (!isLead && !isShop && want('train')) {
+  if (P.train && want('train')) out.training = training_(ss, tz);
+  else if (!P.train && !isShop && want('train')) {
     // staff see their own Level I checklist (read-only in the app), nobody else's
     const T = MEMO_.train || (MEMO_.train = training_(ss, tz)), // built once per load or per fast-loading push
       mine = T.active.find((t) => t.name === me.name) || null;
@@ -1521,23 +1595,29 @@ function state_(ss, me, slim, have) {
 
   // Team (managers), pay settings
   if (want('team')) {
-    if (isMgr)
-      out.users = users.map((r) => ({
-        invite: r[6] ? inviteKey_(r) : '',
-        joined: !!String(r[4] || '').replace(/\D/g, ''),
-        id: String(r[6] || ''),
-        name: String(r[0]),
-        role: role_(r[1]),
-        code: String(r[2] || ''),
-        active: truthy_(r[3]),
-        phone: String(r[4] || ''),
-        email: String(r[5] || ''),
-        reminders: remindMode_(ss, r),
-        wage: Number(r[10]) || 0,
-        onSchedule: onSched_(r),
-        order: Number(r[12]) || 0,
-        extra: splitList_(r[15]),
-      }));
+    if (isMgr || P.team)
+      out.users = users.map((r) => {
+        // a Lead with Team sees Staff and Leads in full; managers only by name and role (no code, invite link or wage)
+        const hide = !isMgr && role_(r[1]) === 'Manager';
+        return {
+          invite: r[6] && !hide ? inviteKey_(r) : '',
+          joined: !!String(r[4] || '').replace(/\D/g, ''),
+          id: String(r[6] || ''),
+          name: String(r[0]),
+          role: role_(r[1]),
+          code: hide ? '' : String(r[2] || ''),
+          active: truthy_(r[3]),
+          phone: String(r[4] || ''),
+          email: String(r[5] || ''),
+          reminders: remindMode_(ss, r),
+          wage: hide ? 0 : Number(r[10]) || 0,
+          onSchedule: onSched_(r),
+          order: Number(r[12]) || 0,
+          extra: splitList_(r[15]),
+          locked: hide || undefined, // the app shows no edit buttons for these
+          perms: isMgr && role_(r[1]) === 'Lead' ? leadPerms_(r[19]) : undefined, // the switches on a Lead's card (managers only)
+        };
+      });
     // Pay period + each person's own wage, so everyone can see their hours and estimated pay (never anyone else's wage)
     out.period = payRule_(ss);
     {
@@ -1556,7 +1636,7 @@ function state_(ss, me, slim, have) {
       out.trBadge = null;
     }
     if (isMgr && feat_('sales')) out.sales = salesFor_(ss, users, today, tz); // yesterday's sales vs labor (SkyTab daily email), managers only
-    if (isMgr)
+    if (isMgr || P.timeView || P.pay)
       out.pay = {
         ot: Number(setting_(ss, 'Overtime after (hours a week)')) || 40,
         otDay: Number(setting_(ss, 'Overtime after (hours a day)')) || 0,
@@ -1666,7 +1746,7 @@ function handoffsRange_(ss, me, h) {
 }
 /** Shifts between two days, as this person may see them. */
 function shiftsFor_(ss, me, first, last, tz) {
-  const isLead = me.role === 'Lead' || me.role === 'Manager';
+  const isLead = can_(me, 'schedView'); // the full working copy: managers, and Leads with "See the full schedule"
   ensureShiftIds_(ss);
   const srows = rv_(ss, 'Shifts');
   // Staff only ever see the published version. Managers and leads see the working copy, marked draft / changed / removed.
@@ -1698,9 +1778,9 @@ function shiftsFor_(ss, me, first, last, tz) {
   }
   return list;
 }
-/** Punches between two days: everyone's for managers, only their own for anyone else. */
+/** Punches between two days: everyone's for managers (and Leads with "See time sheets"), only their own for anyone else. */
 function punchesFor_(rows, me, first, last, tz) {
-  const isMgr = me.role === 'Manager';
+  const isMgr = can_(me, 'timeView');
   return rows
     .filter((r) => r[0] && r[1] && (isMgr || String(r[1]).trim() === me.name))
     .map((r) => ({
@@ -1729,8 +1809,8 @@ function hist_(ss, me, h) {
     to = String((h && h.to) || '');
   if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || to < from || daysBetween_(from, to) > 120)
     throw new Error('Pick a shorter stretch of dates');
-  const isLead = me.role === 'Lead' || me.role === 'Manager';
-  const oldest = addDays_(Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), me.role === 'Manager' ? -400 : -120); // how far back each role may look
+  const isLead = can_(me, 'schedView');
+  const oldest = addDays_(Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), me.role === 'Manager' || can_(me, 'timeView') ? -400 : -120); // how far back each role may look
   const f = from < oldest ? oldest : from;
   return {
     ok: true,
@@ -1767,6 +1847,7 @@ function act_(ss, me, p, touched) {
   const needLead = () => {
     if (!isLead) throw new Error('Only managers and leads can do that');
   };
+  const need = (k, what) => needCan_(me, k, what); // a Lead permission (managers always pass)
   const isShop = me.role === 'Shop';
   if (isShop && SHOP_ACTIONS_.indexOf(A) < 0) throw new Error("The shop iPad can't do that – use your own phone");
   needFeature_(ACTION_FEATURE_[A]);
@@ -1813,13 +1894,13 @@ function act_(ss, me, p, touched) {
     case 'drawerCount':
       return drawerCount_(ss, me, p, tab);
     case 'saveCupping':
-      if (!isLead) throw new Error('Only Leads and Managers can save cuppings');
+      need('cup', 'Cupping records');
       return saveCupping_(ss, me, p, tab, isLead);
     case 'delCupping': {
       const sh = tab('Cuppings'),
         r = findRow_(sh, p.id);
       if (!r) return;
-      if (!isLead) throw new Error('Only Leads and Managers can delete cuppings');
+      need('cup', 'Cupping records');
       sh.deleteRow(r);
       return;
     }
@@ -1843,7 +1924,7 @@ function act_(ss, me, p, touched) {
       return;
     }
     case 'announce': {
-      if (!isLead) throw new Error('Only leads and managers can post announcements');
+      need('news', 'Post announcements');
       const title = clean_(p.title, 150);
       if (!title) throw new Error('Add a title');
       const sh = tab('Announcements');
@@ -1876,7 +1957,7 @@ function act_(ss, me, p, touched) {
       return;
     }
     case 'unannounce': {
-      if (!isLead) throw new Error('Only leads and managers can do that');
+      need('news', 'Post announcements');
       const sh = tab('Announcements'),
         r = findRow_(sh, p.id);
       if (r) sh.getRange(r, 7).setValue(false);
@@ -2030,18 +2111,25 @@ function act_(ss, me, p, touched) {
         push_(
           ss,
           vals_(ss.getSheetByName('Users'))
-            .filter((u) => truthy_(u[3]) && u[6] && (role_(u[1]) === 'Manager' || String(u[0]).trim() === String(q[2]).trim()))
-            .map((u) => ({ uid: String(u[6]), kind: 'schedule', title: first_(me.name) + ' can take ' + first_(String(q[2])) + "'s shift", body: longDay_(ymd_(q[4], tz)) + ' · waiting on a manager', url: '?go=more:requests', tag: 'cover-' + r }))
+            .filter((u) => truthy_(u[3]) && u[6] && (role_(u[1]) === 'Manager' || (role_(u[1]) === 'Lead' && leadPerms_(u[19]).swaps && String(u[0]).trim() !== me.name) || String(u[0]).trim() === String(q[2]).trim()))
+            .map((u) => ({ uid: String(u[6]), kind: 'schedule', title: first_(me.name) + ' can take ' + first_(String(q[2])) + "'s shift", body: longDay_(ymd_(q[4], tz)) + ' · waiting for approval', url: '?go=more:requests', tag: 'cover-' + r }))
         );
       } catch (e) {}
       return;
     }
     case 'decide': {
-      needMgr();
       const sh = tab('Requests'),
         r = findRow_(sh, p.id);
       if (!r) throw new Error('That request was removed');
-      const st = p.approve === '1' ? 'Approved' : 'Denied';
+      const st = p.approve === '1' ? 'Approved' : 'Denied',
+        qType = String(sh.getRange(r, 4).getValue()),
+        qFrom = String(sh.getRange(r, 3).getValue()).trim();
+      // Leads with "Approve swaps & covers" decide swaps and covers – never time off, and never their own
+      if (!isMgr) {
+        if (qType !== 'Swap' && qType !== 'Cover') throw new Error('Only managers can decide time off');
+        need('swaps', 'Approve swaps & covers');
+        if (qFrom === me.name) throw new Error('Ask a manager to decide your own request');
+      }
       sh.getRange(r, 7, 1, 4).setValues([[st, me.name, new Date(), clean_(p.note, 300)]]);
       // an approved cover with someone who took it: the shift moves to them and is published right away
       if (st === 'Approved' && sh.getLastColumn() >= 13) {
@@ -2082,11 +2170,29 @@ function act_(ss, me, p, touched) {
           ymd_(sh.getRange(r, 5).getValue(), tz) +
           (last && /^\d{4}-/.test(last) ? ' to ' + last : '')
       );
+      if (!isMgr)
+        try {
+          // a Lead decided it: every manager hears about it
+          push_(
+            ss,
+            vals_(ss.getSheetByName('Users'))
+              .filter((u) => truthy_(u[3]) && u[6] && role_(u[1]) === 'Manager')
+              .map((u) => ({
+                uid: String(u[6]),
+                kind: 'schedule',
+                title: first_(me.name) + ' ' + st.toLowerCase() + ' a ' + qType.toLowerCase(),
+                body: first_(qFrom) + "'s " + qType.toLowerCase() + ' for ' + longDay_(ymd_(sh.getRange(r, 5).getValue(), tz)),
+                url: '?go=more:requests',
+                tag: 'lead-decide-' + r,
+              }))
+          );
+        } catch (e) {}
       return;
     }
-    // ----- team management (managers) -----
+    // ----- team management (managers, and Leads with "Team & sign-in codes" for Staff and Leads) -----
     case 'addUser': {
-      needMgr();
+      need('team', 'Team & sign-in codes');
+      if (!isMgr && role_(p.role) === 'Manager') throw new Error('Only a manager can add a manager');
       const name = clean_(p.name, 60);
       if (!name) throw new Error('Add a name');
       const sh = tab('Users'),
@@ -2121,7 +2227,7 @@ function act_(ss, me, p, touched) {
     }
     case 'scheduleOrder': {
       // the order people appear on the schedule (drag to arrange)
-      needMgr();
+      need('team', 'Team & sign-in codes');
       const ids = String(p.ids || '')
           .split(',')
           .filter(Boolean),
@@ -2143,7 +2249,7 @@ function act_(ss, me, p, touched) {
     case 'setActive':
     case 'setWage':
     case 'setOnSchedule': {
-      needMgr();
+      need('team', 'Team & sign-in codes');
       const sh = tab('Users'),
         rows = vals_(sh),
         i = rows.findIndex((r) => String(r[6]) === String(p.id));
@@ -2151,6 +2257,14 @@ function act_(ss, me, p, touched) {
       const row = i + 2,
         r = rows[i],
         name = String(r[0]);
+      if (!isMgr) {
+        // a Lead with Team: Staff and Leads only, never a manager (or making someone one), and never their own row's role
+        if (role_(r[1]) === 'Manager') throw new Error("Only a manager can change a manager's details");
+        if (A === 'editUser' && role_(p.role) === 'Manager') throw new Error('Only a manager can make someone a manager');
+        if (A === 'editUser' && String(r[6]) === me.id && role_(p.role) !== role_(r[1])) throw new Error('Ask a manager to change your own role');
+        if (String(r[6]) === me.id && A === 'setWage') throw new Error('Ask a manager to change your own wage');
+        if (String(r[6]) === me.id) delete p.wage; // editing your own details never changes your wage
+      }
       const managersLeft = rows.filter((x, j) => j !== i && truthy_(x[3]) && role_(x[1]) === 'Manager').length;
       if (A === 'newCode') {
         const used = {};
@@ -2223,10 +2337,30 @@ function act_(ss, me, p, touched) {
       audit('Updated ' + name + (newName !== name ? ' → ' + newName : '') + ' (' + role + ')');
       return;
     }
+    case 'setPerms': {
+      // a manager switches one Lead's permissions on or off (Team › the Lead's card)
+      needMgr();
+      const sh = tab('Users'),
+        rows = vals_(sh),
+        i = rows.findIndex((r) => String(r[6]) === String(p.id));
+      if (i < 0) throw new Error('That person was removed');
+      if (role_(rows[i][1]) !== 'Lead') throw new Error('Permissions are for Leads – managers can already do everything');
+      const want = {};
+      String(p.on || '')
+        .split(',')
+        .forEach((k) => (want[k.trim()] = true));
+      const keys = LEAD_PERM_KEYS_.filter((k) => want[k]);
+      if (want.schedEdit && !want.schedView) keys.push('schedView');
+      if (want.punches && !want.timeView) keys.push('timeView');
+      if (sh.getLastColumn() < TABS.Users.length) buildTab_(ss, 'Users');
+      sh.getRange(i + 2, 20).setValue(keys.length ? LEAD_PERM_KEYS_.filter((k) => keys.indexOf(k) >= 0).join(', ') : 'none');
+      audit('Lead permissions for ' + rows[i][0] + ': ' + (keys.length ? keys.join(', ') : 'none'));
+      return;
+    }
     // ----- schedule (managers) -----
     case 'addShift':
     case 'saveShift': {
-      needLead();
+      need('schedEdit', 'Edit & publish the schedule');
       if (
         !/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || '')) ||
         !/^\d{2}:\d{2}$/.test(String(p.start || '')) ||
@@ -2252,7 +2386,7 @@ function act_(ss, me, p, touched) {
       return { id: nid };
     }
     case 'deleteShift': {
-      needLead();
+      need('schedEdit', 'Edit & publish the schedule');
       const sh = tab('Shifts'),
         v = vals_(sh);
       const i = p.id
@@ -2439,13 +2573,13 @@ function act_(ss, me, p, touched) {
       const sh = tab('Prep'),
         row = findRow_(sh, p.id);
       if (!row) return;
-      if (!isLead && String(sh.getRange(row, 7).getValue()) !== me.name)
+      if (!can_(me, 'prep') && String(sh.getRange(row, 7).getValue()) !== me.name)
         throw new Error('Only the person who added it, or a lead, can remove it');
       sh.deleteRow(row);
       return;
     }
     case 'restoreShift': {
-      needLead();
+      need('schedEdit', 'Edit & publish the schedule');
       const sh = tab('Shifts'),
         v = vals_(sh),
         i = v.findIndex((r) => String(r[6]) === String(p.id));
@@ -2454,7 +2588,7 @@ function act_(ss, me, p, touched) {
     }
     case 'publish': {
       // put the working schedule for a date range in front of the team
-      if (!isLead) throw new Error('Only managers and leads can publish the schedule');
+      need('schedEdit', 'Edit & publish the schedule');
       const from = String(p.from || ''),
         to = /^\d{4}-\d{2}-\d{2}$/.test(String(p.to || '')) ? String(p.to) : addDays_(from, 6);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || to < from) throw new Error('Pick the week to publish');
@@ -2702,7 +2836,7 @@ function act_(ss, me, p, touched) {
     }
     case 'copyWeek': {
       // copy one week's shifts onto another week (skips exact duplicates)
-      needLead();
+      need('schedEdit', 'Edit & publish the schedule');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.from || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.to || '')))
         throw new Error('Pick the weeks');
       const sh = tab('Shifts'),
@@ -2735,7 +2869,7 @@ function act_(ss, me, p, touched) {
       return;
     }
     case 'clearWeek': {
-      needLead();
+      need('schedEdit', 'Edit & publish the schedule');
       const sh = tab('Shifts'),
         v = vals_(sh);
       for (let i = v.length - 1; i >= 0; i--) {
@@ -2925,10 +3059,11 @@ function act_(ss, me, p, touched) {
       return;
     }
     case 'savePunch': {
-      // managers fix or add a punch
-      needMgr();
+      // managers (and Leads with "Fix punches") fix or add a punch
+      need('punches', 'Fix punches');
       const name = String(p.name || ''),
         date = String(p.date || '');
+      if (!isMgr) punchGuard_(ss, me, name, p.id);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(p.in || ''))
         throw new Error('A punch needs a date and a clock-in time');
       if (!vals_(ss.getSheetByName('Users')).some((r) => String(r[0]) === name))
@@ -2966,9 +3101,10 @@ function act_(ss, me, p, touched) {
       return;
     }
     case 'deletePunch': {
-      needMgr();
+      need('punches', 'Fix punches');
       const sh = tab('Time clock'),
         r = findRow_(sh, p.id);
+      if (r && !isMgr) punchGuard_(ss, me, String(sh.getRange(r, 2).getValue()).trim(), '');
       if (r) {
         audit('Deleted punch ' + p.id + ' for ' + sh.getRange(r, 2).getValue());
         sh.deleteRow(r);
@@ -2978,8 +3114,8 @@ function act_(ss, me, p, touched) {
     // ----- chat -----
     case 'newChannel': {
       const kind = p.kind === 'group' ? 'group' : 'channel';
-      if (kind === 'channel' && !isLead)
-        throw new Error('Only leads and managers can make channels – start a group instead');
+      if (kind === 'channel' && !can_(me, 'channels'))
+        throw new Error(isLead ? 'A manager needs to turn on “Create & edit channels” for you – start a group instead' : 'Only leads and managers can make channels – start a group instead');
       const name = clean_(p.name, 40);
       if (!name) throw new Error('Give it a name');
       const ids = vals_(ss.getSheetByName('Users'))
@@ -3012,7 +3148,7 @@ function act_(ss, me, p, touched) {
         kind = String(row[2] || 'channel'),
         old = String(row[1]);
       if (kind === 'channel') {
-        if (!isLead) throw new Error('Only leads and managers can edit channels');
+        need('channels', 'Create & edit channels');
       } else if (
         String(row[3] || '')
           .split(',')
@@ -3071,7 +3207,7 @@ function act_(ss, me, p, touched) {
     }
     case 'trainStart': {
       // a new trainee checklist
-      if (!isLead) throw new Error('Only leads and managers can start a training checklist');
+      need('train', 'Training checklists');
       const name = clean_(p.name, 80);
       if (!name) throw new Error('Who is the trainee?');
       const sh = tab('Trainees');
@@ -3089,7 +3225,7 @@ function act_(ss, me, p, touched) {
     }
     case 'trainCheck': {
       // check off (or un-check) one skill
-      if (!isLead) throw new Error('Only leads and managers can check off training');
+      need('train', 'Training checklists');
       const id = String(p.id || ''),
         skill = String(p.skill || '').trim();
       if (!skill) throw new Error('Which skill?');
@@ -3112,7 +3248,7 @@ function act_(ss, me, p, touched) {
     }
     case 'trainEdit': {
       // trainer, start date, test score, notes
-      if (!isLead) throw new Error('Only leads and managers can edit training');
+      need('train', 'Training checklists');
       const sh = tab('Trainees'),
         v = vals_(sh),
         i = v.findIndex((r) => String(r[0]) === String(p.id || ''));
@@ -5522,7 +5658,7 @@ function dirty_(names) {
     .filter(Boolean)
     .forEach((n) => {
       Object.keys(MEMO_).forEach((k) => {
-        if (n === '*' || k === n || k.indexOf(n + '#') === 0) delete MEMO_[k];
+        if (n === '*' || k === n || k.indexOf(n + '#') === 0 || (n === 'Users' && k.indexOf('perm:') === 0)) delete MEMO_[k];
       });
       c.put('G:' + n, String(Date.now()) + Math.random().toString(36).slice(2, 6), 21600);
     });
@@ -6880,7 +7016,9 @@ function payReport_(ss, date) {
 function payroll_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
-  if (me.role !== 'Manager') throw new Error('Only managers see payroll');
+  needCan_(me, 'pay', 'Payroll');
+  // Leads with Payroll see the report and make the workbook; entering tips, pay settings and marking paid stay with managers
+  if (me.role !== 'Manager' && call !== 'get' && call !== 'workbook') throw new Error('Only managers can change payroll');
   if (call === 'get') return payReport_(ss, String(args.date || ''));
   const tz = ss.getSpreadsheetTimeZone(),
     lock = LOCK_();
@@ -7647,7 +7785,7 @@ function cupPdf_(token, ids, logo) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token),
     tz = ss.getSpreadsheetTimeZone();
-  if (me.role !== 'Lead' && me.role !== 'Manager') throw new Error('Cupping records are for Leads and Managers');
+  needCan_(me, 'cup', 'Cupping records');
   ids = (Array.isArray(ids) ? ids : []).map(String).slice(0, 40);
   if (!ids.length) throw new Error('Pick at least one cupping');
   const sh = ss.getSheetByName('Cuppings');

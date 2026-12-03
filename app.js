@@ -934,6 +934,29 @@ const hmOf = (iso) => {
 const mgr = () => data && data.me.role === 'Manager',
   lead = () => data && (data.me.role === 'Lead' || mgr()),
   shop = () => !!data && data.me.role === 'Shop'; // the shared counter iPad
+/* Lead permissions (server 5.34+): a manager switches each one on or off per Lead on the Lead's Team card. Managers can do
+   everything. Before 5.34 the server sends none, and Leads keep what they always had (LEAD_LEGACY). The server checks
+   every one of these; the app only hides what someone can't use. */
+const LEAD_PERMS = [
+  ['schedView', 'See the full schedule', "Everyone's shifts, drafts and availability, 8 weeks ahead", 'Schedule & requests'],
+  ['schedEdit', 'Edit & publish the schedule', 'Add, change, copy, clear and publish shifts', 'Schedule & requests'],
+  ['swaps', 'Approve swaps & covers', 'Never time off or their own. Managers get a notification each time', 'Schedule & requests'],
+  ['news', 'Post announcements', 'And see who has read them', 'Lead tools'],
+  ['prep', "Remove anyone's prep requests", '', 'Lead tools'],
+  ['train', 'Training checklists', 'Check off skills and see team progress', 'Lead tools'],
+  ['cup', 'Cupping records', '', 'Lead tools'],
+  ['channels', 'Create & edit channels', '', 'Lead tools'],
+  ['labor', 'Labor now', "Who's on the clock and today's labor total (no wages)", 'Lead tools'],
+  ['timeView', 'See time sheets', "Everyone's punches and hours (no wages)", 'Time sheets'],
+  ['punches', 'Fix punches', "Not their own or a manager's", 'Time sheets'],
+  ['pay', 'Payroll', 'See the report and make the workbook (shows wages). Tips and pay settings stay with managers', 'Pay, team & reports'],
+  ['team', 'Team & sign-in codes', 'Add and edit Staff and Leads, codes and wages. Never managers', 'Pay, team & reports'],
+  ['reports', 'Reports', 'Every report except the audit log and raw tabs', 'Pay, team & reports'],
+  ['cogs', 'COGS', 'Menu and prep costs', 'Pay, team & reports'],
+];
+const LEAD_LEGACY = { schedView: 1, schedEdit: 1, news: 1, prep: 1, train: 1, cup: 1, channels: 1, labor: 1 };
+const can = (k) =>
+  !!data && !!data.me && (mgr() || (data.me.role === 'Lead' && (data.me.perms ? !!data.me.perms[k] : !!LEAD_LEGACY[k])));
 const first = (n) => String(n || '').split(' ')[0];
 function toast(m) {
   const t = $('#toast');
@@ -1502,7 +1525,7 @@ function clockCard() {
 /* ---------- Labor now (leads + managers): who is on the clock and today's running wage cost ---------- */
 function laborCard() {
   const F = data.floor;
-  if (!F || !lead()) return '';
+  if (!F || !can('labor')) return '';
   const M = mgr(),
     k = 1 + (Number(F.extra) || 0) / 100,
     now = new Date(),
@@ -1645,7 +1668,7 @@ function viewToday() {
       ? `<div class="hint"><b>Get a reminder before your shifts.</b> Add your email and pick when. <div class="btns" style="margin-top:8px"><button class="btn sm go" data-more="reminders">Set up reminders</button><button class="btn sm" data-nohint>Not now</button></div></div>`
       : '';
   const pubHint =
-    lead() && d.unpublished
+    can('schedEdit') && d.unpublished
       ? `<div class="hint"><b>${d.unpublished} schedule change${d.unpublished > 1 ? 's' : ''} not published yet.</b> The team can't see ${d.unpublished > 1 ? 'them' : 'it'} until you publish. <div class="btns" style="margin-top:8px"><button class="btn sm go" data-tab="schedule">Review & publish</button></div></div>`
       : '';
   const pm = prepMine();
@@ -1970,7 +1993,7 @@ const tabLists = (side) => {
 const sideLists = () => (shop() ? tabLists(true) : []);
 function prepRow(x) {
   const on = !!x.doneAt,
-    canDel = x.by === data.me.name || lead();
+    canDel = x.by === data.me.name || can('prep');
   return `<div class="row ${on ? 'done' : ''}"><button class="chk ${on ? 'on' : ''}" data-prepdone="${esc(x.id)}" data-on="${on ? 1 : 0}" aria-label="${on ? 'Undo' : 'Done'}: ${esc(x.item)}">${on ? '✓' : ''}</button>
     <div class="txt">${((r) => (r ? `<button class="prep-rec" data-recipe="${esc(r.id)}"><b>${esc(x.item)}</b> <span class="pill">Recipe ›</span></button>` : `<b>${esc(x.item)}</b>`))(recipeFor(x.item, x.recipe))}${x.mine && !on ? ' <span class="pill warn">Your shift</span>' : ''}${x.details ? `<div class="sub">${esc(x.details)}</div>` : ''}
       <div class="sub">For ${esc(x.label || 'next shift')}${x.for.length ? ' · ' + x.for.map((n) => esc(first(n))).join(', ') : ''} · from ${esc(first(x.by))} ${ago(x.at)}</div>
@@ -2184,16 +2207,16 @@ function viewMyList() {
     <div class="btns" style="margin-top:14px"><button class="btn" data-more="requests">Requests</button><button class="btn" data-more="avail">My availability</button><button class="btn" data-more="reminders">Reminders & calendar</button></div></div>`;
 }
 function weekBounds() {
-  return [monday(plus(T(), -21)), monday(plus(T(), lead() ? 49 : 7))];
+  return [monday(plus(T(), -21)), monday(plus(T(), can('schedView') ? 49 : 7))];
 }
 function viewSchedule() {
   if (shop()) return viewShopSchedule();
-  const seg = lead()
-    ? `<div class="seg" style="max-width:420px;margin-left:0"><button data-sview="build" aria-pressed="${schedView !== 'mine'}">Build schedule</button><button data-sview="mine" aria-pressed="${schedView === 'mine'}">My shifts</button></div>`
+  const seg = can('schedView')
+    ? `<div class="seg" style="max-width:420px;margin-left:0"><button data-sview="build" aria-pressed="${schedView !== 'mine'}">${can('schedEdit') ? 'Build schedule' : 'Full schedule'}</button><button data-sview="mine" aria-pressed="${schedView === 'mine'}">My shifts</button></div>`
     : '';
-  if (!lead() || schedView === 'mine') {
+  if (!can('schedView') || schedView === 'mine') {
     document.body.classList.remove('wide');
-    return `<h1>${lead() ? 'Schedule' : 'My shifts'}</h1>${seg}${viewMyShifts()}`;
+    return `<h1>${can('schedView') ? 'Schedule' : 'My shifts'}</h1>${seg}${viewMyShifts()}`;
   }
   return viewScheduleBuild(seg);
 }
@@ -2215,23 +2238,23 @@ function viewScheduleBuild(seg) {
   const mineOnly = schedMine && !mgr();
   const dayCard = (d) => {
     const list = shiftsOn(d).filter((s) => !mineOnly || s.name === data.me.name);
-    const offs = lead()
+    const offs = can('schedView')
       ? (data.requests || []).filter((q) => offOn(q, d) && q.status === 'Approved').map((q) => first(q.from))
       : [];
     return `<h2 ${d === T() ? 'id="todayh" class="today-h"' : ''}>${dayName(d)}${d !== T() && d !== plus(T(), 1) ? '' : ' · ' + shortDay(d)}</h2><div class="card">
       ${
         list
           .map((s) => {
-            const cf = lead() ? conflicts(s) : [];
+            const cf = can('schedView') ? conflicts(s) : [];
             const inner = `<div class="txt ${s.status === 'removed' ? 'gone' : ''}"><b>${esc(s.name)}</b>${levelPill(s.name)} ${statusPill(s)}<div class="sub">${t12(s.start)}–${t12(s.end)} · ${hrs(mins(s.end) - mins(s.start))}${s.position ? ' · ' + esc(s.position) : ''}${s.notes ? ' · ' + esc(s.notes) : ''}</div>${cf.length ? `<div style="margin-top:4px">${cf.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join(' ')}</div>` : ''}</div>${mgr() ? '<span class="sub">Edit</span>' : ''}`;
-            return lead()
+            return can('schedEdit')
               ? rowBtn(`data-editshift="${esc(s.id)}" class="${s.name === data.me.name ? 'mine' : ''}"`, inner)
               : `<div class="row ${s.name === data.me.name ? 'mine' : ''}">${inner}</div>`;
           })
           .join('') || '<div class="empty" style="padding:14px">No shifts.</div>'
       }
       ${offs.length ? `<div class="row"><div class="txt sub">Off: ${offs.map(esc).join(', ')}</div></div>` : ''}
-      ${lead() ? rowBtn(`data-addshift="${d}"`, '<div class="txt accent"><b>+ Add shift</b></div>') : ''}</div>`;
+      ${can('schedEdit') ? rowBtn(`data-addshift="${d}"`, '<div class="txt accent"><b>+ Add shift</b></div>') : ''}</div>`;
   };
   const totals = mgr()
     ? (() => {
@@ -2252,15 +2275,19 @@ function viewScheduleBuild(seg) {
       })()
     : '';
   const pend = weekPending(week).length;
-  const pubBtn = lead()
+  const pubBtn = can('schedEdit')
     ? pend
       ? `<button class="btn sm go" data-publish>Publish week (${pend})</button>`
       : '<span class="pill ok">Published</span>'
+    : can('schedView')
+      ? pend
+        ? `<span class="pill warn">${pend} not published yet</span>`
+        : '<span class="pill ok">Published</span>'
+      : '';
+  const tools = can('schedView')
+    ? `<div class="btns" style="margin:10px 0 4px">${pubBtn}${can('schedEdit') ? '<button class="btn sm" data-copyweek>Copy last week here</button><button class="btn sm" data-clearweek>Clear this week</button>' : ''}</div>`
     : '';
-  const tools = lead()
-    ? `<div class="btns" style="margin:10px 0 4px">${pubBtn}${lead() ? '<button class="btn sm" data-copyweek>Copy last week here</button><button class="btn sm" data-clearweek>Clear this week</button>' : ''}</div>`
-    : '';
-  return `<h1>Schedule</h1>${seg || ''}${nav}${lead() && pend ? '<p class="sub" style="margin:0 4px 6px">Drafts and changes stay hidden from the team until you publish.</p>' : ''}${mgr() ? '' : `<div class="seg"><button data-mine="0" aria-pressed="${!schedMine}">Everyone</button><button data-mine="1" aria-pressed="${schedMine}">My shifts</button></div>`}
+  return `<h1>Schedule</h1>${seg || ''}${nav}${can('schedEdit') && pend ? '<p class="sub" style="margin:0 4px 6px">Drafts and changes stay hidden from the team until you publish.</p>' : ''}${mgr() ? '' : `<div class="seg"><button data-mine="0" aria-pressed="${!schedMine}">Everyone</button><button data-mine="1" aria-pressed="${schedMine}">My shifts</button></div>`}
     ${tools}${days.map(dayCard).join('')}${totals}
     <div class="btns" style="margin-top:14px"><button class="btn" data-more="requests">Requests</button><button class="btn" data-more="avail">My availability</button></div>`;
 }
@@ -2270,7 +2297,7 @@ function viewScheduleGrid(seg) {
   const [lo, hi] = weekBounds(),
     days = Array.from({ length: 7 }, (_, i) => plus(week, i)),
     M = mgr(),
-    E = lead();
+    E = can('schedEdit');
   const label =
     week === monday(T())
       ? 'This week'
@@ -2352,7 +2379,7 @@ function viewScheduleGrid(seg) {
   return `${seg || ''}<div class="gridhead"><h1 style="margin:0">Schedule</h1>
       <div class="weeknav" style="margin:0"><button class="btn sm" data-week="-7" ${week <= lo ? 'disabled' : ''} aria-label="Previous week">‹</button><div style="min-width:170px"><b>${label}</b><div class="sub">${shortDay(days[0])} – ${shortDay(days[6])}</div></div><button class="btn sm" data-week="7" ${week >= hi ? 'disabled' : ''} aria-label="Next week">›</button>${week !== monday(T()) ? '<button class="btn sm" data-thisweek>Today</button>' : ''}</div>
       ${M ? `<div class="labor"><span class="sub">Est. wages</span><b>${money(L.total)}</b><span class="sub">${hrs(total)}${data.pay && data.pay.extra ? ' · incl. ' + data.pay.extra + '% extra' : ''}</span></div>` : ''}
-      <div class="btns">${E ? '<button class="btn sm" data-copyweek>Copy last week</button><button class="btn sm" data-clearweek>Clear week</button>' : ''}${lead() ? (weekPending(week).length ? `<button class="btn sm go" data-publish>Publish week (${weekPending(week).length})</button>` : '<span class="pill ok">Published</span>') : ''}<button class="btn sm" data-print>Print</button></div></div>
+      <div class="btns">${E ? '<button class="btn sm" data-copyweek>Copy last week</button><button class="btn sm" data-clearweek>Clear week</button>' : ''}${E ? (weekPending(week).length ? `<button class="btn sm go" data-publish>Publish week (${weekPending(week).length})</button>` : '<span class="pill ok">Published</span>') : weekPending(week).length ? `<span class="pill warn">${weekPending(week).length} not published yet</span>` : '<span class="pill ok">Published</span>'}<button class="btn sm" data-print>Print</button></div></div>
     <div class="gridwrap"><table class="grid"><thead><tr><th class="corner">${E ? '<span class="sub">Click a box to add. Drag to move, Alt-drag to copy.</span>' : ''}</th>${days.map((d) => `<th class="${d === T() ? 'today' : ''}"><b>${DOW[pd(d).getDay()]}</b> ${pd(d).getDate()}<span class="sub">${hrs(dayMins(d))}</span></th>`).join('')}<th class="tot">Hours</th></tr></thead>
       <tbody data-reorder>${rows || `<tr><td colspan="9" class="empty">No one on the team yet.</td></tr>`}</tbody>
       <tfoot><tr><th scope="row">Total${M ? '<span class="sub">Estimated wages</span>' : ''}</th>${days.map((d) => `<td class="tot">${inWeekLive.filter((s) => s.date === d).length} shift${inWeekLive.filter((s) => s.date === d).length === 1 ? '' : 's'}${M ? `<div class="money">${money(L.byDay[d] || 0)}</div>` : ''}</td>`).join('')}<td class="tot"><b>${hrs(total)}</b>${M ? `<div class="money"><b>${money(L.total)}</b></div>` : ''}</td></tr></tfoot></table></div>
@@ -2437,11 +2464,22 @@ function viewAvail() {
 }
 
 /* ----- time sheet: day, week or pay period; a person's hours and pay, or (managers) everyone's labor ----- */
+/** May I fix this person's punches? Managers: anyone. Leads with "Fix punches": not their own and not a manager's (the server checks too). */
+function punchFixable(who) {
+  if (mgr()) return true;
+  if (!can('punches') || who === data.me.name) return false;
+  const u = (data.users || []).find((x) => x.name === who),
+    L = data.levels && data.levels[who];
+  return !(u ? u.role === 'Manager' : L && L.code === 'MG');
+}
 function viewTime() {
   if (!tsDate) tsDate = T();
+  // TV: everyone's time sheets (managers, and Leads with "See time sheets" – hours only, no wages or costs)
+  const TV = mgrCan('time'),
+    M = mgr();
   const [from, to] = rangeOf(tsMode, tsDate),
-    lo = HIST.limit || plus(T(), mgr() ? -399 : -119),
-    hi = plus(T(), mgr() ? 55 : 13),
+    lo = HIST.limit || plus(T(), TV ? -399 : -119),
+    hi = plus(T(), TV ? 55 : 13),
     today = T();
   const ready = needFrom(from),
     wait = ready ? '' : '<div class="hint">Loading earlier weeks…</div>';
@@ -2496,24 +2534,25 @@ function viewTime() {
   };
   const shiftsIn = (name) => (data.shifts || []).filter((s) => notGone(s) && (!name || s.name === name));
 
-  if (!mgr() || tsPerson) {
+  if (!TV || tsPerson) {
     // one person: hours and estimated pay (what they take home before taxes, no employer extras)
-    const who = mgr() ? tsPerson : data.me.name,
+    const who = TV ? tsPerson : data.me.name,
       r = rangeReport(from, to, who)[0] || { sched: 0, worked: 0, lines: [] },
-      w = wageOf(who);
+      w = M || who === data.me.name ? wageOf(who) : 0, // a Lead looking at someone else's time sees hours, never pay
+      fix = punchFixable(who);
     const PW = costIn(punchItems(punchesNow(who)), from, to, { noExtra: true }),
       PS = costIn(shiftItems(shiftsIn(who)), from, to, { noExtra: true });
     const future = from > today,
       ot = PW.ot[who];
-    return `${back(mgr() ? 'time' : '')}<h1>${mgr() ? esc(who) : 'My time'}</h1>${nav}${wait}
+    return `${back(TV ? 'time' : '')}<h1>${TV ? esc(who) : 'My time'}</h1>${nav}${wait}
       <div class="card laborcard"><div class="row lc-top">
         <div class="lc-stat"><b>${future ? '–' : hrs(r.worked)}</b><span class="sub">worked</span></div>
         ${w ? `<div class="lc-stat"><b>${future ? '–' : money(PW.total, true)}</b><span class="sub">est. pay</span></div>` : ''}
         <div class="lc-stat"><b>${hrs(r.sched)}</b><span class="sub">scheduled${w ? ' · ' + money(PS.total) : ''}</span></div></div>
         ${r.running ? '<div class="row"><div class="txt sub">On the clock now – this keeps counting until you clock out.</div><span class="pill ok">Live</span></div>' : ''}
-        <div class="row"><div class="txt sub">${w ? `At ${money(w, true)}/h${ot ? ' · includes ' + hrs(ot * 60) + ' overtime at ' + ((data.pay || data.myPay || {}).otRate || 1.5) + '×' : ''}. Before taxes – an estimate, payroll decides.` : mgr() ? `No wage set for ${esc(first(who))} – add it in Team to see pay.` : "Your wage isn't in the app yet, so pay can't be estimated. Ask a manager to add it."}</div></div></div>
-      <div class="card">${r.lines.map((l) => line(l, mgr() && l.date <= today)).join('') || `<div class="empty">Nothing ${tsMode === 'day' ? 'this day' : 'in this ' + (tsMode === 'week' ? 'week' : 'pay period')}.</div>`}</div>
-      ${mgr() ? `<button class="btn" data-editpunch="" data-pdate="${from <= today && to >= today ? today : from}" data-pname="${esc(who)}">+ Add a missed punch</button>` : '<p class="sub">Something wrong? Tell a manager – they can fix punches.</p>'}`;
+        <div class="row"><div class="txt sub">${w ? `At ${money(w, true)}/h${ot ? ' · includes ' + hrs(ot * 60) + ' overtime at ' + ((data.pay || data.myPay || {}).otRate || 1.5) + '×' : ''}. Before taxes – an estimate, payroll decides.` : M ? `No wage set for ${esc(first(who))} – add it in Team to see pay.` : who !== data.me.name ? 'Hours only – pay stays with managers.' : "Your wage isn't in the app yet, so pay can't be estimated. Ask a manager to add it."}</div></div></div>
+      <div class="card">${r.lines.map((l) => line(l, fix && l.date <= today)).join('') || `<div class="empty">Nothing ${tsMode === 'day' ? 'this day' : 'in this ' + (tsMode === 'week' ? 'week' : 'pay period')}.</div>`}</div>
+      ${fix ? `<button class="btn" data-editpunch="" data-pdate="${from <= today && to >= today ? today : from}" data-pname="${esc(who)}">+ Add a missed punch</button>` : '<p class="sub">Something wrong? Tell a manager – they can fix punches.</p>'}`;
   }
 
   // Managers: everyone's labor for the day / week / pay period – worked so far (live today) vs. scheduled
@@ -2535,7 +2574,7 @@ function viewTime() {
               sh = (LS.hoursByDay[d] || 0) * 60;
             return rowBtn(
               `data-tsday="${d}" class="${d === today ? 'mine' : ''}"`,
-              `<div class="txt"><b>${d === today ? 'Today' : shortDay(d)}</b><div class="sub">${past ? hrs(wh) + ' worked of ' + hrs(sh) + ' scheduled' : hrs(sh) + ' scheduled'}</div></div><span class="money">${past ? money(LW.byDay[d] || 0) : '<span class="sub">' + money(LS.byDay[d] || 0) + ' sched.</span>'}</span><span>›</span>`
+              `<div class="txt"><b>${d === today ? 'Today' : shortDay(d)}</b><div class="sub">${past ? hrs(wh) + ' worked of ' + hrs(sh) + ' scheduled' : hrs(sh) + ' scheduled'}</div></div>${M ? `<span class="money">${past ? money(LW.byDay[d] || 0) : '<span class="sub">' + money(LS.byDay[d] || 0) + ' sched.</span>'}</span>` : ''}<span>›</span>`
             );
           })
           .join('')}</div>`;
@@ -2543,17 +2582,17 @@ function viewTime() {
   return `${back()}<h1>Time sheets</h1>${nav}${wait}
     <div class="card laborcard"><div class="row lc-top">
       <div class="lc-stat"><b>${future ? '–' : hrs(tot.w)}</b><span class="sub">worked</span></div>
-      <div class="lc-stat"><b>${future ? '–' : money(LW.total)}</b><span class="sub">labor cost</span></div>
-      <div class="lc-stat"><b>${hrs(tot.s)}</b><span class="sub">scheduled · ${money(LS.total)}</span></div></div>
+      ${M ? `<div class="lc-stat"><b>${future ? '–' : money(LW.total)}</b><span class="sub">labor cost</span></div>` : ''}
+      <div class="lc-stat"><b>${hrs(tot.s)}</b><span class="sub">scheduled${M ? ' · ' + money(LS.total) : ''}</span></div></div>
       ${rep.some((r) => r.running) && from <= today && to >= today ? `<div class="row"><div class="txt sub">${rep.filter((r) => r.running).length} on the clock now – worked hours and cost keep counting.</div><span class="pill ok">Live</span></div>` : ''}
-      ${!future ? `<div class="row"><div class="txt sub">${to < today && LS.total ? money(Math.abs(LW.total - LS.total)) + (LW.total >= LS.total ? ' over' : ' under') + ' the schedule. ' : ''}Hours × wage${k > 1 ? ' + ' + Math.round((k - 1) * 100) + '%' : ''}, overtime included. Estimate.${LW.missing.length || LS.missing.length ? ' No wage set for ' + [...new Set(LW.missing.concat(LS.missing))].map(first).map(esc).join(', ') + '.' : ''}</div></div>` : ''}</div>
+      ${!future && M ? `<div class="row"><div class="txt sub">${to < today && LS.total ? money(Math.abs(LW.total - LS.total)) + (LW.total >= LS.total ? ' over' : ' under') + ' the schedule. ' : ''}Hours × wage${k > 1 ? ' + ' + Math.round((k - 1) * 100) + '%' : ''}, overtime included. Estimate.${LW.missing.length || LS.missing.length ? ' No wage set for ' + [...new Set(LW.missing.concat(LS.missing))].map(first).map(esc).join(', ') + '.' : ''}</div></div>` : ''}</div>
     ${byDay}
     <h2>People</h2><div class="card">${
       ppl
         .map((r) =>
           rowBtn(
             `data-tsperson="${esc(r.name)}"`,
-            `<div class="txt"><b>${esc(r.name)}${r.running ? ' <span class="pill ok">On</span>' : ''}</b><div class="sub">${future ? hrs((LS.hoursByPerson[r.name] || 0) * 60) + ' scheduled' : hrs(r.worked) + ' worked of ' + hrs((LS.hoursByPerson[r.name] || 0) * 60) + ' scheduled'}${wageOf(r.name) ? ` · ${future ? money(LS.byPerson[r.name] || 0) + ' sched.' : money(LW.byPerson[r.name] || 0) + ' of ' + money(LS.byPerson[r.name] || 0)}${LW.ot[r.name] ? ' · ' + hrs(LW.ot[r.name] * 60) + ' OT' : ''}` : ' · no wage set'}</div>
+            `<div class="txt"><b>${esc(r.name)}${r.running ? ' <span class="pill ok">On</span>' : ''}</b><div class="sub">${future ? hrs((LS.hoursByPerson[r.name] || 0) * 60) + ' scheduled' : hrs(r.worked) + ' worked of ' + hrs((LS.hoursByPerson[r.name] || 0) * 60) + ' scheduled'}${M && wageOf(r.name) ? ` · ${future ? money(LS.byPerson[r.name] || 0) + ' sched.' : money(LW.byPerson[r.name] || 0) + ' of ' + money(LS.byPerson[r.name] || 0)}${LW.ot[r.name] ? ' · ' + hrs(LW.ot[r.name] * 60) + ' OT' : ''}` : M ? ' · no wage set' : ''}</div>
       ${
         r.lates || r.noShow || r.missingOut || r.unscheduled || r.overs || r.autos
           ? `<div style="margin-top:4px">${[
@@ -2580,7 +2619,7 @@ function punchSheet() {
     p = s.id ? (data.punches || []).find((x) => x.id === s.id) : null;
   return `<div class="sheet" role="dialog"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">${p ? 'Fix punch' : 'Add punch'}</h1><button class="btn sm" data-closesheet>Close</button></div>
     <form class="stack" data-form="punch" style="padding:0">
-      <label class="f">Who<select name="name">${(data.users || []).map((u) => `<option ${u.name === s.name ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
+      <label class="f">Who<select name="name">${(mgr() && data.users ? data.users.map((u) => u.name) : [s.name]).map((n) => `<option ${n === s.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label class="f">Date<input name="date" type="date" value="${esc(p ? p.date : s.date)}"></label>
       <div class="two"><label class="f">In<input name="in" type="time" value="${esc(p && p.in ? hmOf(p.in) : s.start || '')}"></label><label class="f">Out<input name="out" type="time" value="${esc(p && p.out ? hmOf(p.out) : s.end || '')}"></label></div>
       ${p && p.as ? `<p class="sub" style="margin:0">Clocked in as <b>${esc(p.as)}</b>.</p>` : ''}
@@ -3001,7 +3040,7 @@ function setWhen(ms) {
 }
 function canEditChat() {
   const c = curChat();
-  return !!c && Number(data.version) >= 2.9 && (c.kind === 'group' || (c.kind === 'channel' && lead()));
+  return !!c && Number(data.version) >= 2.9 && (c.kind === 'group' || (c.kind === 'channel' && can('channels')));
 }
 function editChatSheet() {
   const c = curChat();
@@ -3670,7 +3709,7 @@ function pickSheet(kind) {
   return `<div class="sheet" role="dialog"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">${kind === 'dm' ? 'New message' : kind === 'group' ? 'New group' : 'New channel'}</h1><button class="btn sm" data-closesheet>Close</button></div>
     ${
       kind === 'dm'
-        ? `<div class="card"><button class="row rb" data-newgroup><span class="av grp sm" style="--av:#2B7A8A" aria-hidden="true">+</span><div class="txt"><b>New group</b></div><span>›</span></button>${lead() ? '<button class="row rb" data-newchannel><span class="av ch sm" style="--av:#1E5662" aria-hidden="true">#</span><div class="txt"><b>New channel</b></div><span>›</span></button>' : ''}</div><h2>People</h2><div class="card">${people.map((p) => rowBtn(`data-dm="${esc(p.id)}" data-dmname="${esc(p.name)}"`, `${avatar({ id: p.id, name: p.name }, 36)}<div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}${activeLabel(p.id) ? `<div class="sub">${activeLabel(p.id)}</div>` : ''}</div><span>›</span>`)).join('')}</div>`
+        ? `<div class="card"><button class="row rb" data-newgroup><span class="av grp sm" style="--av:#2B7A8A" aria-hidden="true">+</span><div class="txt"><b>New group</b></div><span>›</span></button>${can('channels') ? '<button class="row rb" data-newchannel><span class="av ch sm" style="--av:#1E5662" aria-hidden="true">#</span><div class="txt"><b>New channel</b></div><span>›</span></button>' : ''}</div><h2>People</h2><div class="card">${people.map((p) => rowBtn(`data-dm="${esc(p.id)}" data-dmname="${esc(p.name)}"`, `${avatar({ id: p.id, name: p.name }, 36)}<div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}${activeLabel(p.id) ? `<div class="sub">${activeLabel(p.id)}</div>` : ''}</div><span>›</span>`)).join('')}</div>`
         : `<form class="stack" data-form="${kind}" style="padding:0"><label class="f">Name<input name="name" maxlength="40" placeholder="${kind === 'group' ? 'e.g. Weekend crew' : 'e.g. Catering'}"></label>
         ${
           kind === 'group'
@@ -4022,11 +4061,11 @@ function annRow(a) {
   return `<div class="row" style="display:block"><div style="display:flex;gap:8px;align-items:baseline"><b style="flex:1">${a.pinned ? '📌 ' : ''}${esc(a.title)}</b><span class="sub">${ago(a.posted)}</span></div>
     ${a.message ? `<div class="msg">${linkify(esc(a.message))}</div>` : ''}<div class="sub">From ${esc(a.from)}${a.mustAck ? ' · must acknowledge' : ''}</div>
     <div class="btns" style="margin-top:8px">${a.read ? '<span class="pill ok">Seen</span>' : `<button class="btn sm go" data-read="${esc(a.id)}">Got it</button>`}
-      ${lead() && a.notRead ? `<span class="sub" style="align-self:center">${a.notRead.length ? 'Not seen: ' + a.notRead.map(esc).join(', ') : 'Everyone has seen it'}</span>` : ''}
-      ${lead() ? `<button class="btn sm" data-unann="${esc(a.id)}">Remove</button>` : ''}</div></div>`;
+      ${can('news') && a.notRead ? `<span class="sub" style="align-self:center">${a.notRead.length ? 'Not seen: ' + a.notRead.map(esc).join(', ') : 'Everyone has seen it'}</span>` : ''}
+      ${can('news') ? `<button class="btn sm" data-unann="${esc(a.id)}">Remove</button>` : ''}</div></div>`;
 }
 function viewNews() {
-  const postF = lead()
+  const postF = can('news')
     ? `<h2>Post an announcement</h2><div class="card"><form class="stack" data-form="announce"><label class="f">Title<input name="title" maxlength="150"></label>
       <label class="f">Message<textarea name="message" maxlength="3000"></textarea></label>
       <label style="display:flex;gap:8px;align-items:center;font-size:.9rem"><input type="checkbox" name="mustAck" ${mgr() ? 'checked' : ''} style="width:auto;min-height:0"> Everyone must read it before using the app</label>
@@ -4036,12 +4075,15 @@ function viewNews() {
 }
 
 /* ----- requests ----- */
+/** Managers decide every request; Leads with "Approve swaps & covers" decide other people's swaps and covers. */
+const swapReq = (q) => q.type === 'Swap' || q.type === 'Cover';
+const canDecide = (q) => q.status === 'Pending' && q.from !== data.me.name && (mgr() || (can('swaps') && swapReq(q)));
 function reqRow(q) {
   const cls = q.status === 'Approved' ? 'ok' : q.status === 'Denied' ? 'warn' : 'mute';
   return `<div class="row" style="display:block"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(q.type)} · ${reqWhen(q)}</b><span class="pill ${cls}">${esc(q.status)}</span></div>
-    <div class="sub">${mgr() && q.from !== data.me.name ? esc(q.from) + ' · ' : ''}${esc(q.details)}${q.note ? ' — ' + esc(q.by) + ': ' + esc(q.note) : ''}</div>
+    <div class="sub">${(mgr() || can('swaps')) && q.from !== data.me.name ? esc(q.from) + ' · ' : ''}${esc(q.details)}${q.note ? ' — ' + esc(q.by) + ': ' + esc(q.note) : ''}</div>
     ${q.type === 'Cover' && q.takenBy ? `<div class="sub"><b>${esc(q.takenBy)}</b> offered to take it${q.status === 'Approved' ? ' · the shift is theirs now' : ''}</div>` : ''}
-    ${q.status === 'Pending' && mgr() ? `<div class="btns" style="margin-top:8px"><button class="btn sm go" data-decide="${esc(q.id)}" data-ok="1">${q.type === 'Cover' && q.takenBy && q.shift ? 'Approve · give it to ' + esc(first(q.takenBy)) : 'Approve'}</button><button class="btn sm" data-decide="${esc(q.id)}" data-ok="0">Deny</button>${((n) => (n ? `<span class="pill warn" style="align-self:center">Scheduled ${q.until ? n + (n > 1 ? ' shifts' : ' shift') + ' in this time' : 'that day'}</span>` : ''))(Array.from({ length: offDays(q) }, (_, k) => plus(q.date, k)).reduce((a, d) => a + shiftsOn(d).filter((s) => s.name === q.from).length, 0))}</div>` : ''}
+    ${canDecide(q) ? `<div class="btns" style="margin-top:8px"><button class="btn sm go" data-decide="${esc(q.id)}" data-ok="1">${q.type === 'Cover' && q.takenBy && q.shift ? 'Approve · give it to ' + esc(first(q.takenBy)) : 'Approve'}</button><button class="btn sm" data-decide="${esc(q.id)}" data-ok="0">Deny</button>${((n) => (n ? `<span class="pill warn" style="align-self:center">Scheduled ${q.until ? n + (n > 1 ? ' shifts' : ' shift') + ' in this time' : 'that day'}</span>` : ''))(Array.from({ length: offDays(q) }, (_, k) => plus(q.date, k)).reduce((a, d) => a + shiftsOn(d).filter((s) => s.name === q.from).length, 0))}</div>` : ''}
     ${reqCanChange(q) ? `<div class="btns" style="margin-top:8px"><button class="btn sm" data-editreq="${esc(q.id)}">Edit</button><button class="btn sm" data-cancelreq="${esc(q.id)}">${q.status === 'Approved' ? 'Cancel time off' : 'Cancel request'}</button></div>` : ''}</div>`;
 }
 /** Your own pending or approved request that hasn't finished yet – or anyone's, for a manager. */
@@ -4162,13 +4204,14 @@ function openShiftRow(q) {
 }
 function viewRequests() {
   const all = (data.requests || []).filter((q) => q.status !== 'Cancelled'),
-    pend = mgr() ? all.filter((q) => q.status === 'Pending' && q.from !== data.me.name) : [];
+    pend = all.filter(canDecide),
+    decider = mgr() || can('swaps');
   const open = all.filter((q) => q.type === 'Cover' && q.status === 'Pending' && q.date >= T() && q.from !== data.me.name && !mgr());
   const myShifts = (data.shifts || []).filter((x) => x.name === data.me.name && x.date >= T() && x.status !== 'draft').slice(0, 20);
   const mine = all.filter((q) => q.from === data.me.name),
-    others = mgr() ? all.filter((q) => q.status !== 'Pending' && q.from !== data.me.name) : [];
+    others = all.filter((q) => q.status !== 'Pending' && q.from !== data.me.name && (mgr() || (can('swaps') && swapReq(q))));
   return `${back()}<h1>Requests</h1>
-    ${mgr() ? `<h2>Waiting for you</h2><div class="card">${pend.map(reqRow).join('') || '<div class="empty">All caught up. Nothing to approve.</div>'}</div>` : ''}
+    ${decider ? `<h2>Waiting for you</h2><div class="card">${pend.map(reqRow).join('') || '<div class="empty">All caught up. Nothing to approve.</div>'}</div>${mgr() ? '' : '<p class="sub" style="margin:-4px 4px 10px">You can approve swaps and covers. Time off goes to a manager, and managers hear about each one you decide.</p>'}` : ''}
     ${open.length ? `<h2>Open shifts</h2><div class="card">${open.map(openShiftRow).join('')}</div>` : ''}
     <h2>New request</h2><div class="card"><form class="stack" data-form="request">
       <label class="f">What<select name="type"><option>Time off</option><option>Swap</option><option value="Cover">Cover (post my shift for pickup)</option></select></label>
@@ -5226,7 +5269,7 @@ function drawerMath() {
 }
 /* ---------- payroll (managers only): More › Payroll – everything the payroll workbook did, straight from the time clock.
    The server works it all out (payReport_ in Code.gs); wages and pay never reach anyone but managers. ---------- */
-const payCan = () => !!data && mgr() && !shop() && on('payroll') && Number(data.version) >= 5.26;
+const payCan = () => !!data && mgrCan('pay') && on('payroll') && Number(data.version) >= 5.26;
 const paySal = (D) => Number(data && data.version) >= 5.26 && D && D.perYear; // salary option (server 5.26+)
 const PAY = { date: '', d: null, busy: false, err: '', errFor: '', sub: 'sum', saving: '', at: 0 };
 const payHere = () => (tab === 'more' || tab === 'mgr') && moreView === 'pay';
@@ -5277,12 +5320,15 @@ function viewPay() {
   const [from, to] = D ? [D.from, D.to] : periodOf(PAY.date),
     isNow = today >= from && today <= to;
   const nav = `<div class="weeknav"><button class="btn sm" data-paystep="-1" aria-label="Earlier pay period">‹</button><div><b>${isNow ? 'This pay period' : to < today ? 'Past pay period' : 'Next pay period'}</b><div class="sub">${shortDay(from)} – ${shortDay(to)}${isNow ? '' : ' · <button class="linkbtn" data-paystep="0">Back to this one</button>'}</div></div><button class="btn sm" data-paystep="1" ${from > today ? 'disabled' : ''} aria-label="Later pay period">›</button></div>`;
+  // Leads with Payroll see the numbers; entering tips, tip settings and marking paid stay with managers (the server checks too)
+  if (!mgr() && /^(tips|people)$/.test(PAY.sub)) PAY.sub = 'sum';
   const seg = `<div class="seg">${[
     ['sum', 'Summary'],
     ['tips', 'Tips'],
     ['shifts', 'Shifts'],
     ['people', 'People'],
   ]
+    .filter(([k]) => mgr() || !/^(tips|people)$/.test(k))
     .map(([k, n]) => `<button data-paysub="${k}" aria-pressed="${PAY.sub === k}">${n}</button>`)
     .join('')}</div>`;
   const body = D
@@ -5290,7 +5336,7 @@ function viewPay() {
     : PAY.err
       ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load payroll</b><div class="sub">${esc(PAY.err)}</div></div><button class="btn sm" data-payreload>Try again</button></div></div>`
       : '<div class="hint">Working out payroll…</div>';
-  return `${back()}<h1>Payroll</h1>${nav}${D ? payPaidBar(D) : ''}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
+  return `${back()}<h1>Payroll</h1>${nav}${D && mgr() ? payPaidBar(D) : ''}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
 }
 /** Mark as paid: once payroll is run, the pay period's numbers are kept as they are and reports use them (server 5.29+). */
 function payPaidBar(D) {
@@ -5565,8 +5611,8 @@ function viewTools() {
   if (!on('tools')) return viewMoreList();
   const V = { strength: toolStrength, ratio: toolRatio, dialhelp: toolDialHelp, wheel: toolWheel, cupping: toolCupping, cuplog: toolCupLog, cuprec: toolCupRec, drawer: toolDrawer, units: toolUnits };
   if (V[TOOL.v]) return V[TOOL.v]();
-  return `${back()}<h1>Tools</h1><p class="sub" style="margin:-4px 4px 12px">Calculators and guides for the bar. ${lead() ? 'Only Cupping records are saved – the rest stays on this phone.' : 'Nothing here is saved or sent anywhere.'}</p>
-    <div class="tlgrid">${TOOLS_LIST.filter((t) => t[4] !== 'lead' || lead()).map(([k, ic, n, s]) => `<button class="tlcard" data-tool="${k}"><span class="tlic" aria-hidden="true">${ic}</span><b>${n}</b><span class="sub">${s}</span></button>`).join('')}</div>`;
+  return `${back()}<h1>Tools</h1><p class="sub" style="margin:-4px 4px 12px">Calculators and guides for the bar. ${can('cup') ? 'Only Cupping records are saved – the rest stays on this phone.' : 'Nothing here is saved or sent anywhere.'}</p>
+    <div class="tlgrid">${TOOLS_LIST.filter((t) => t[4] !== 'lead' || can('cup')).map(([k, ic, n, s]) => `<button class="tlcard" data-tool="${k}"><span class="tlic" aria-hidden="true">${ic}</span><b>${n}</b><span class="sub">${s}</span></button>`).join('')}</div>`;
 }
 
 /* ----- coffee strength: brewing control chart ----- */
@@ -5851,7 +5897,7 @@ function toolCupping() {
       ${notesText() ? `<button type="button" class="btn sm" data-cupwheel style="justify-self:start">＋ Add flavor wheel notes (${esc(notesText().slice(0, 40))}${notesText().length > 40 ? '…' : ''})</button>` : ''}
     </form><div id="tlout" class="hint tlres" style="margin:0 14px 10px">${cupOut()}</div>
     <div class="btns" style="padding:0 14px 14px">${cupSaveCan() ? `<button class="btn go" data-cupsave ${TOOL.busy ? 'disabled' : ''}>${TOOL.busy ? 'Saving…' : TOOL.edit ? 'Save changes' : 'Save cupping'}</button>` : ''}<button class="btn" data-tlcopy="cup">Copy scores</button><button class="btn" data-cupclear>Clear sheet</button></div>
-    ${cupSaveCan() || !lead() ? '' : '<p class="sub" style="margin:0 14px 14px">Saving cuppings needs the server update (Code.gs 5.24). Copy the scores for now.</p>'}</div>
+    ${cupSaveCan() || !can('cup') ? '' : '<p class="sub" style="margin:0 14px 14px">Saving cuppings needs the server update (Code.gs 5.24). Copy the scores for now.</p>'}</div>
     <p class="sub" style="margin:0 4px">Follows the classic SCA cupping form (100 points; 80+ is specialty). The SCA's newer CVA form scores differently.</p>`;
 }
 
@@ -5928,8 +5974,8 @@ function toolUnits() {
 }
 
 /* ----- cupping records: saved in the sheet's Cuppings tab, revisited here, downloaded as a branded PDF ----- */
-const cupSaveCan = () => Number(data && data.version) >= 5.24 && lead(); // cupping records: Leads and Managers only
-const cupMine = () => lead();
+const cupSaveCan = () => Number(data && data.version) >= 5.24 && can('cup'); // cupping records: Leads and Managers (Lead permission)
+const cupMine = () => can('cup');
 const cupDay = (r) => (r.date ? shortDay(r.date) : '');
 function cupGroups() {
   const out = [];
@@ -5942,7 +5988,7 @@ function cupGroups() {
   return out;
 }
 function toolCupLog() {
-  if (!cupSaveCan()) return `${tBack()}<h1>Cupping records</h1><div class="card"><div class="empty">${lead() ? 'Saving cuppings needs the server update (Code.gs 5.24).' : 'Cupping records are for Leads and Managers.'}</div></div>`;
+  if (!cupSaveCan()) return `${tBack()}<h1>Cupping records</h1><div class="card"><div class="empty">${can('cup') ? 'Saving cuppings needs the server update (Code.gs 5.24).' : 'Cupping records are for Leads and Managers.'}</div></div>`;
   const sel = TOOL.sel || (TOOL.sel = {}),
     n = Object.keys(sel).filter((k) => sel[k]).length,
     G = cupGroups();
@@ -8090,12 +8136,12 @@ function forYouCard() {
     else if (code === 'L1') add('data-tab="tests" data-trsub="study"', 'Next: Level II and Coffee Knowledge', 'Study guides first, then the tests', '');
     else if (code === 'L2P') items.push(`<div class="row"><span class="fydot" aria-hidden="true"></span><div class="txt"><b>Level II passed</b><div class="sub">A Lead or Manager acknowledges your proficiency on shift for the raise</div></div></div>`);
   }
-  if (lead() && TRN.dash) {
+  if (can('train') && TRN.dash) {
     const ack = TRN.dash.team.filter((p) => p.level.code === 'L2P').length;
     if (ack) add('data-tab="tests" data-trsub="dash"', ack + ' waiting on a Level II acknowledgment', 'Training › Progress', '');
   }
-  const swaps = (d.requests || []).filter((q) => q.status === 'Pending' && q.from !== d.me.name && (mgr() || (q.type !== 'Time off' && String(q.details || '').indexOf(d.me.name) >= 0)));
-  if (swaps.length) add('data-more="requests"', swaps.length + ' request' + (swaps.length > 1 ? 's' : '') + ' waiting on you', mgr() ? 'To approve' : 'Swaps and covers that name you', '');
+  const swaps = (d.requests || []).filter((q) => q.status === 'Pending' && q.from !== d.me.name && (mgr() || (can('swaps') && q.type !== 'Time off') || (q.type !== 'Time off' && String(q.details || '').indexOf(d.me.name) >= 0)));
+  if (swaps.length) add('data-more="requests"', swaps.length + ' request' + (swaps.length > 1 ? 's' : '') + ' waiting on you', mgr() ? 'To approve' : can('swaps') ? 'Swaps and covers to approve' : 'Swaps and covers that name you', '');
   return items.length ? `<h2>For you</h2><div class="card">${items.join('')}</div>` : '';
 }
 document.addEventListener('input', (e) => {
@@ -8232,10 +8278,10 @@ async function trLoadHome(force) {
 const trEsc = (s) => esc(s == null ? '' : s);
 function trPillsHtml() {
   const subs = [['skills', 'Checklist', 'training'], ['study', 'Study & tests', 'tests'], ['manual', 'Manual', 'manual'], ['res', 'Resources', 'library'], ['forms', 'Forms', '']]
-    .concat(lead() ? [['dash', 'Progress', 'progress']] : [])
+    .concat(can('train') ? [['dash', 'Progress', 'progress']] : [])
     .filter(([k, , f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)));
   const H = TRN.home || {},
-    n = { skills: lead() ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
+    n = { skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
   return `<div class="seg trseg">${subs.map(([k, l]) => `<button data-trsub="${k}" aria-pressed="${TRN.sub === k}">${l}${n[k] ? ' ' + n[k] : ''}</button>`).join('')}</div>`;
 }
 function trDiff(a, b) {
@@ -8252,16 +8298,16 @@ function trAlertHtml() {
 }
 function viewTests() {
   trLoadHome();
-  const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || lead())).map((x) => x[0]);
+  const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train'))).map((x) => x[0]);
   if (!TRN.sub || okSubs.indexOf(TRN.sub) < 0) TRN.sub = okSubs[0] || '';
   if (!TRN.sub) return '<h1>Training</h1><div class="card"><div class="empty">Training is turned off for this shop.</div></div>';
-  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && lead() ? testAccCard() + trDashView() : trStudyView();
+  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? testAccCard() + trDashView() : trStudyView();
   setTimeout(trAfter, 0);
   return `<div class="trhub"><h1>Training ${levelPill(data.me.name)}</h1>${trPillsHtml()}${trAlertHtml()}${body}</div>`;
 }
 /* --- Checklist: the Level I skill checklist. Leads and managers: every trainee, editable. Staff: their own, read-only. --- */
 function trSkillsView() {
-  if (lead()) return viewTraining(true);
+  if (can('train')) return viewTraining(true);
   const M = data.myTraining,
     t = M && M.me;
   if (!t) return '<div class="card"><div class="empty">You don\'t have a training checklist right now. Your trainer starts one when you begin, and you\'ll see your progress here.</div></div>';
@@ -8280,6 +8326,23 @@ function trSkillsView() {
     ${secs.map((sec) => `<h2>${esc(sec)}</h2><div class="card">${items.filter((x) => x.section === sec).map(row).join('')}</div>`).join('')}
     <p class="sub">Your trainer checks skills off as you show them on shift. Ask them if something looks wrong.</p>`;
 }
+/* Study & tests: the portal's own Next / Back buttons sit at the bottom of the frame. A fixed CSS height (screen minus a
+   guess) let the frame run under the bottom tab bar on phones (notch, home bar, the menu above the frame), so Next was
+   hidden until the page itself was scrolled. Size the frame to end exactly above the tab bar instead. */
+function fitTrainFrame() {
+  const f = document.querySelector('.trainframe iframe');
+  if (!f) return;
+  if (window.innerWidth >= 1000) {
+    f.style.height = '';
+    return;
+  } // desktop: tab bar is a sidebar, the CSS height is right
+  const tabs = $('#tabs'),
+    tabH = tabs && !tabs.hidden ? tabs.getBoundingClientRect().height : 0,
+    top = f.getBoundingClientRect().top + window.scrollY; // where the frame starts with the page scrolled to the top
+  f.style.height = Math.max(320, Math.floor(window.innerHeight - top - tabH - 6)) + 'px';
+}
+window.addEventListener('resize', fitTrainFrame);
+window.addEventListener('orientationchange', () => setTimeout(fitTrainFrame, 300));
 function trStudyView() {
   if (!tdata || Date.now() - tAt > 60000) loadTests();
   const H = TRN.home || {};
@@ -8987,6 +9050,26 @@ function ctExtraField(u) {
       <input name="extraother" maxlength="120" placeholder="Something else? e.g. Roasting, Catering (commas between)">
     </div>`;
 }
+/* Manager › Team › a Lead › Permissions: one switch per Lead permission, grouped. Saved as soon as it's flipped. */
+let permOpen = '';
+function permCard(u) {
+  const P = u.perms || {},
+    groups = [...new Set(LEAD_PERMS.map((x) => x[3]))];
+  const sw = ([k, name, sub]) => {
+    const dep = (k === 'schedEdit' && !P.schedView) || (k === 'punches' && !P.timeView);
+    return `<div class="row"><div class="txt"><b>${esc(name)}</b>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${dep ? `<div class="sub">Turns on “${k === 'schedEdit' ? 'See the full schedule' : 'See time sheets'}” too</div>` : ''}</div><button class="tgl" data-perm="${esc(u.id)}" data-key="${k}" aria-pressed="${!!P[k]}" aria-label="${esc(name)} for ${esc(first(u.name))}"><i></i></button></div>`;
+  };
+  return `<div class="permcard"><p class="sub" style="margin:10px 0 4px">What ${esc(first(u.name))} can do as a Lead. Changes apply on their next refresh (within about a minute).</p>
+    ${groups.map((g) => `<h3>${esc(g)}</h3>${LEAD_PERMS.filter((x) => x[3] === g).map(sw).join('')}`).join('')}
+    <div class="btns" style="margin-top:8px"><button class="btn sm" data-permall="${esc(u.id)}" data-to="1">Turn all on</button><button class="btn sm" data-permall="${esc(u.id)}" data-to="0">Turn all off</button></div></div>`;
+}
+function savePerms(u, P) {
+  if (!P.schedView) P.schedEdit = false;
+  if (!P.timeView) P.punches = false;
+  u.perms = P;
+  render();
+  act('setPerms', { id: u.id, on: LEAD_PERMS.map((x) => x[0]).filter((k) => P[k]).join(',') });
+}
 function viewTeam() {
   const us = (data.users || []).slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
   const added = justAdded && us.find((u) => u.name === justAdded),
@@ -9010,20 +9093,22 @@ function viewTeam() {
         : '';
   const form = (u) => `<form class="stack" data-form="user" ${u ? `data-id="${esc(u.id)}"` : ''}>
       <label class="f">Name<input name="name" maxlength="60" value="${esc(u ? u.name : '')}" placeholder="First and last name"></label>
-      <label class="f">Role<select name="role">${['Staff', 'Lead', 'Manager', 'Shop'].map((r) => `<option value="${r}" ${u && u.role === r ? 'selected' : ''}>${r === 'Shop' ? 'Shop iPad (shared device)' : r}</option>`).join('')}</select></label>
+      <label class="f">Role<select name="role">${(mgr() ? ['Staff', 'Lead', 'Manager', 'Shop'] : ['Staff', 'Lead']).map((r) => `<option value="${r}" ${u && u.role === r ? 'selected' : ''}>${r === 'Shop' ? 'Shop iPad (shared device)' : r}</option>`).join('')}</select></label>
       <div class="two"><label class="f">Phone${u ? '' : ' (optional)'}<input name="phone" type="tel" maxlength="40" value="${esc(u ? u.phone : '')}"></label><label class="f">Email${u ? '' : ' (optional)'}<input name="email" type="email" maxlength="120" value="${esc(u ? u.email : '')}"></label></div>
       ${u ? '' : '<p class="sub" style="margin:0">Leave these blank and they\'ll add them from their invite link. Their code is always the last 4 digits of their phone.</p>'}
       ${u && data.clockSets && u.role !== 'Shop' ? ctExtraField(u) : ''}
-      <label class="f">Hourly wage ($) – only managers see this<input name="wage" inputmode="decimal" maxlength="8" value="${u && u.wage ? Number(u.wage).toFixed(2) : ''}" placeholder="e.g. 15.50"></label>
+      <label class="f">Hourly wage ($) – ${mgr() ? 'only managers see this' : 'only managers and Leads with Team access see this'}<input name="wage" inputmode="decimal" maxlength="8" value="${u && u.wage ? Number(u.wage).toFixed(2) : ''}" placeholder="e.g. 15.50"></label>
       <div class="btns"><button class="btn go">${u ? 'Save' : 'Add to the team'}</button>${u ? '<button type="button" class="btn" data-canceledit>Cancel</button>' : ''}</div></form>`;
   const row = (u) =>
-    editUser === u.id
+    u.locked
+      ? `<div class="row" style="display:block;${u.active ? '' : 'opacity:.55'}"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(u.name)}</b><span class="pill warn">${esc(u.role)}</span>${u.active ? '' : '<span class="pill mute">Off</span>'}</div><div class="sub">Only a manager can change a manager.</div></div>`
+      : editUser === u.id
       ? `<div class="row" style="display:block;padding:0">${form(u)}</div>`
       : `<div class="row" style="display:block;${u.active ? '' : 'opacity:.55'}">
       <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(u.name)}</b><span class="pill ${u.role === 'Manager' ? 'warn' : u.role === 'Lead' ? 'ok' : 'mute'}">${esc(u.role)}</span>${u.active ? '' : '<span class="pill mute">Off</span>'}${u.active && u.invite && !u.joined ? '<span class="pill warn">Not set up yet</span>' : ''}</div>
       <div class="sub">${u.wage ? money(u.wage, true) + '/h · ' : ''}${u.email ? (u.reminders === 'Off' ? 'Reminders off' : 'Reminders: ' + esc(u.reminders)) : 'No email – no reminders'}</div><div class="sub">${u.phone ? esc(u.phone) + ' · ' : ''}Code ${showCode[u.id] ? `<b>${esc(u.code)}</b>` : '••••'} <button class="btn sm" data-showcode="${esc(u.id)}" style="padding:4px 8px;min-height:0">${showCode[u.id] ? 'Hide' : 'Show'}</button></div>
       <div class="btns" style="margin-top:8px">${u.active ? `<button class="btn sm go" data-invite="${esc(u.id)}">Invite link</button>` : ''}<button class="btn sm" data-edit="${esc(u.id)}">Edit</button><button class="btn sm" data-newcode="${esc(u.id)}" data-name="${esc(u.name)}">New code</button>
-        <button class="btn sm" data-active="${esc(u.id)}" data-to="${u.active ? 0 : 1}" data-name="${esc(u.name)}">${u.active ? 'Turn off' : 'Turn on'}</button></div></div>`;
+        <button class="btn sm" data-active="${esc(u.id)}" data-to="${u.active ? 0 : 1}" data-name="${esc(u.name)}">${u.active ? 'Turn off' : 'Turn on'}</button>${mgr() && u.role === 'Lead' && u.perms ? `<button class="btn sm" data-permopen="${esc(u.id)}" aria-expanded="${permOpen === u.id}">Permissions</button>` : ''}</div>${mgr() && u.role === 'Lead' && u.perms && permOpen === u.id ? permCard(u) : ''}</div>`;
   return `${back()}<h1>Team</h1>${addedCard}<div class="card">${us.map(row).join('')}</div>
     <h2>Schedule lineup</h2><p class="sub" style="margin:0 4px 8px">Drag ⠿ to set the order people appear on the schedule. Hidden people stay on the team (they can still sign in); they just don't take up a row.</p>
     <div class="card" data-reorder>${lineup()
@@ -9039,17 +9124,20 @@ function viewTeam() {
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
 const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs'];
-const mgrTab = () => !!data && mgr() && !shop();
-const mgrOwns = (k) => mgrTab() && MGR_KEYS.indexOf(k) >= 0;
-const repCan = () => mgrTab() && Number(data.version) >= 5.28;
+// Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
+const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
+const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
+const mgrTab = () => !!data && !shop() && (mgr() || Object.keys(MGR_PERM).some(mgrCan));
+const mgrOwns = (k) => mgrTab() && MGR_KEYS.indexOf(k) >= 0 && mgrCan(k);
+const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
 function viewMgr() {
   const views = {
-    sched: () => (on('schedule') ? back() + viewScheduleBuild('') : viewMgrHub()),
+    sched: () => (on('schedule') && mgrCan('sched') ? back() + viewScheduleBuild('') : viewMgrHub()),
     requests: () => (on('requests') ? viewRequests() : viewMgrHub()),
-    time: viewTime,
+    time: () => (mgrCan('time') || !mgrTab() ? viewTime() : viewMgrHub()),
     pay: () => (payCan() ? viewPay() : viewMgrHub()),
-    team: viewTeam,
-    setup: viewSetup,
+    team: () => (mgrCan('team') ? viewTeam() : viewMgrHub()),
+    setup: () => (mgr() ? viewSetup() : viewMgrHub()),
     master: () => (data.master ? viewMaster() : viewMgrHub()),
     reports: () => (repCan() ? viewReports() : viewMgrHub()),
     cogs: () => (cogsCan() ? viewCogs() : viewMgrHub()),
@@ -9057,30 +9145,31 @@ function viewMgr() {
   return views[moreView] ? views[moreView]() : viewMgrHub();
 }
 function viewMgrHub() {
-  const pendN = (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length;
+  const pendN = (data.requests || []).filter(canDecide).length;
   const item = (k, label, sub, extra) =>
     rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${extra || ''}<span>›</span>`);
   const S = data.sales && data.sales.days ? data.sales.days.filter((d) => d.net != null) : [],
     y = S.length ? S[S.length - 1] : null;
   const unpub = data.unpublished || 0;
+  const M = mgr(),
+    edit = can('schedEdit');
   const sched = [
-    on('timeclock') ? item('time', 'Time sheets', 'Labor by day, week or pay period; fix punches') : '',
-    on('schedule') ? item('sched', 'Scheduling', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : 'Build, copy and publish the week', unpub ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
-    on('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – time off, swaps and covers' : 'Time off, swaps, covers and open shifts', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
+    on('timeclock') && mgrCan('time') ? item('time', 'Time sheets', M || can('punches') ? 'Labor by day, week or pay period; fix punches' : 'Hours by day, week or pay period') : '',
+    on('schedule') && mgrCan('sched') ? item('sched', edit ? 'Scheduling' : 'Full schedule', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : edit ? 'Build, copy and publish the week' : "Everyone's shifts, drafts and availability", unpub && edit ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
+    on('requests') && mgrCan('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – ' + (M ? 'time off, swaps and covers' : 'swaps and covers') : M ? 'Time off, swaps, covers and open shifts' : 'Approve swaps and covers', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
   ].join('');
-  return `<h1>Manager</h1>
+  const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '');
+  const numbers =
+    (repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
+    (repCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
+    (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
+    (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
+  const shopRows = (setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
+  return `<h1>Manager</h1>${M ? '' : '<p class="sub" style="margin:-4px 4px 12px">What a manager has opened up for you. Ask a manager if you need something else.</p>'}
     ${sched ? `<h2>Time & scheduling</h2><div class="card">${sched}</div>` : ''}
-    <h2>People & pay</h2><div class="card">
-      ${payCan() ? item('pay', 'Payroll', 'Hours, tips and pay for each pay period') : ''}
-      ${item('team', 'Team & sign-in codes', 'People, roles, wages and codes')}</div>
-    <h2>Numbers</h2><div class="card">
-      ${repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : ''}
-      ${repCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>`}
-      ${cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : ''}
-      ${y ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : ''}</div>
-    <h2>Shop</h2><div class="card">
-      ${setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : ''}
-      ${data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : ''}</div>`;
+    ${people ? `<h2>People & pay</h2><div class="card">${people}</div>` : ''}
+    ${numbers ? `<h2>Numbers</h2><div class="card">${numbers}</div>` : ''}
+    ${shopRows ? `<h2>Shop</h2><div class="card">${shopRows}</div>` : ''}`;
 }
 
 /* ---------- Manager › Reports: pick a report and dates, preview it, download CSV or PDF.
@@ -9291,7 +9380,7 @@ document.addEventListener('click', (e) => {
 /* ---------- Manager › COGS: the Menu COGS and Prep COGS sheets, in the app. The sheets still do the math – the app
    writes only the cells you'd type in (names, ingredients, amounts, prices, pack sizes) and never a formula. ---------- */
 const CG = { sub: 'menu', d: null, busy: '', err: '', open: {}, item: null, ings: null, ing: null, prep: null, recipe: null, price: null, saving: false };
-const cogsCan = () => mgrTab() && Number(data.version) >= 5.3;
+const cogsCan = () => mgrCan('cogs') && Number(data.version) >= 5.3;
 const cogsHere = () => tab === 'mgr' && moreView === 'cogs';
 const m4 = (x) => (x == null ? '—' : '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
 /* The COGS sheets work in oz. The app shows prices and amounts in the unit you pick (kept on this phone); f = that unit per oz. */
@@ -9740,7 +9829,7 @@ function viewMore() {
     news: viewNews,
     resources: viewResources,
     recipes: () => viewRecipes({ back: back() }),
-    training: () => (lead() ? viewTraining() : viewMoreList()),
+    training: () => (can('train') ? viewTraining() : viewMoreList()),
     dialin: () => (on('dialin') ? viewDialIn() : viewMoreList()),
     handoffs: () => (hoCan() ? viewHandoffs() : viewMoreList()),
     drawer: () => (on('drawer') ? viewDrawer() : viewMoreList()),
@@ -9758,9 +9847,7 @@ function viewMoreList() {
   if (shop())
     return `<h1>More</h1><div class="card">${rowBtn('data-more="news"', '<div class="txt"><b>Announcements</b></div><span>›</span>')}${(data.links || []).some((l) => !l.group) ? rowBtn('data-more="resources"', '<div class="txt"><b>Other resources</b></div><span>›</span>') : ''}${on('tools') ? rowBtn('data-more="tools"', '<div class="txt"><b>Tools</b><div class="sub">Strength, drawer, flavor wheel, cupping</div></div><span>›</span>') : ''}</div>
     <div class="card">${rowBtn('data-more="settings"', '<div class="txt"><b>Settings</b><div class="sub">Look, sign out</div></div><span>›</span>')}</div>`;
-  const pendN = mgr()
-    ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length
-    : 0;
+  const pendN = (data.requests || []).filter(canDecide).length;
   const unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const item = (k, label, sub, extra) =>
     rowBtn(
@@ -9770,8 +9857,8 @@ function viewMoreList() {
   const pill = (n) => (n ? `<span class="pill warn" style="margin-right:8px">${n}</span>` : '');
   return `<h1>More</h1><div class="card">
       ${on('news') ? item('news', 'Announcements', '', pill(unreadN)) : ''}
-      ${on('timeclock') && !mgrTab() ? item('time', mgr() ? 'Time sheets' : 'My time', mgr() ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
-      ${on('requests') && !mgrTab() ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
+      ${on('timeclock') && !mgrOwns('time') ? item('time', mgrCan('time') ? 'Time sheets' : 'My time', mgrCan('time') ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
+      ${on('requests') && !mgrOwns('requests') ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
       ${on('availability') ? item('avail', 'Availability', "When you can't work") : ''}
       ${on('dialin') ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
       ${hoCan() ? item('handoffs', 'Handoffs', mgr() ? 'Every shift handoff, by day or week' : 'Handoffs for your shifts, last 3 days', pill((data.handoffs || []).filter((h) => !h.read).length)) : ''}
@@ -9782,7 +9869,7 @@ function viewMoreList() {
       ${lead() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
-      ${mgrTab() ? rowBtn('data-tab="mgr"', '<div class="txt"><b>Manager</b><div class="sub">Time sheets, scheduling, requests, payroll, team, reports</div></div><span>›</span>') : ''}</div>
+      ${mgrTab() ? rowBtn('data-tab="mgr"', `<div class="txt"><b>Manager</b><div class="sub">${mgr() ? 'Time sheets, scheduling, requests, payroll, team, reports' : 'The manager pages opened up for you'}</div></div><span>›</span>`) : ''}</div>
     <div class="card">${item('settings', 'Settings', 'Notifications, reminders, look, sign out')}</div>
     ${poweredLine()}`;
 }
@@ -10525,13 +10612,11 @@ function deskMore() {
       `<button data-more="${k}" class="deskonly" ${tab === 'more' && moreView === k ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}</button>`;
     return `<div class="tabsep deskonly" aria-hidden="true"></div>${it('news', 'Announcements', '⚑')}${(data.links || []).some((l) => !l.group) ? it('resources', 'Other resources', '❏') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}<div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
   }
-  const pendN = mgr()
-      ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length
-      : 0,
+  const pendN = (data.requests || []).filter(canDecide).length,
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrTab() ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrTab() ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {
@@ -10803,9 +10888,9 @@ function render() {
     lists: shop() ? 0 : prepMine().length,
     prep: shop() ? prepOpen().length : 0,
     chat: chatN,
-    mgr: mgrTab() ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length : 0,
+    mgr: mgrOwns('requests') ? (data.requests || []).filter(canDecide).length : 0,
     more:
-      (mgr() && !mgrTab() ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length : 0) +
+      (!mgrOwns('requests') ? (data.requests || []).filter(canDecide).length : 0) +
       (data.announcements || []).filter((a) => !a.read).length,
     tests: data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0,
   };
@@ -10839,7 +10924,7 @@ function render() {
     document.activeElement && document.activeElement.closest && document.activeElement.closest('.composer');
   const draft = typingIn ? document.activeElement.value : null;
   document.body.classList.toggle('inchat', tab === 'chat' && !!chat.open);
-  document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && lead() && schedView !== 'mine') || (tab === 'mgr' && moreView === 'sched')));
+  document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && can('schedView') && schedView !== 'mine') || (tab === 'mgr' && moreView === 'sched')));
   const vkey = tab + '|' + schedView + '|' + week + '|' + moreView,
     same = vkey === lastView,
     gw = $('.gridwrap'),
@@ -10882,6 +10967,7 @@ function render() {
     $('#main').innerHTML = mainHtml;
     lastMainHtml = mainHtml;
   }
+  fitTrainFrame();
   if (keepMs && chat.open === keepMs[0]) {
     const ms = $('#msgs');
     if (ms) ms.scrollTop = keepMs[2] < 80 ? ms.scrollHeight : keepMs[1];
@@ -11029,7 +11115,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button, a[data-x]');
   if (!b) {
     const td = e.target.closest && e.target.closest('td[data-cell]');
-    if (td && lead()) {
+    if (td && can('schedEdit')) {
       const [who, date] = td.dataset.cell.split('|');
       sheet = {
         kind: 'shift',
@@ -11299,7 +11385,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (d.tsday) {
-    tab = mgrTab() ? 'mgr' : 'more';
+    tab = mgrOwns('time') ? 'mgr' : 'more';
     save('pt-tab', tab);
     moreView = 'time';
     tsMode = 'day';
@@ -11323,6 +11409,24 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (confirm('Sign out on this phone?')) signOut();
+    return;
+  }
+  if (d.permopen) {
+    permOpen = permOpen === d.permopen ? '' : d.permopen;
+    render();
+    return;
+  }
+  if (d.perm || d.permall) {
+    const u = (data.users || []).find((x) => x.id === (d.perm || d.permall));
+    if (!u || !u.perms) return;
+    const P = Object.assign({}, u.perms);
+    if (d.permall) LEAD_PERMS.forEach(([k]) => (P[k] = d.to === '1'));
+    else {
+      P[d.key] = !P[d.key];
+      if (P[d.key] && d.key === 'schedEdit') P.schedView = true;
+      if (P[d.key] && d.key === 'punches') P.timeView = true;
+    }
+    savePerms(u, P);
     return;
   }
   if (d.showcode) {
