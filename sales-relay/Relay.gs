@@ -62,10 +62,11 @@ function relaySales() {
   });
   if (rows.length) {
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, 6).setValues(rows);
-    if (typeof importSales_ === 'function') {
-      SpreadsheetApp.flush();
-      importSales_(ss);
-    } // same project as Code.gs: import now
+    SpreadsheetApp.flush();
+    // Import now with the live server code: the shared library when the sheet runs the stub (host_), else a pasted Code.gs.
+    // (A leftover pasted Code.gs next to the stub is old – never call its importSales_ directly.)
+    if (typeof host_ === 'function') host_().importSales();
+    else if (typeof importSales_ === 'function') importSales_(ss);
   }
   return rows.length;
 }
