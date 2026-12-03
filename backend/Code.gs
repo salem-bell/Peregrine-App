@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.23';
+const VERSION = '5.24';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -162,6 +162,8 @@ const TABS = {
   'Manual progress': ['Name', 'Done (step ids)', 'Completed', 'Updated'],
   // Shift handoff: left when someone clocks out, read by the next people on (Today › Shift handoff).
   'Dial-in': ['ID', 'When', 'By', 'Coffee', 'Grind', 'Dose (g)', 'Yield (g)', 'Time (s)', 'Taste / notes'],
+  // Tools › Cupping guide: saved score sheets (one row per coffee; Leads and Managers only). Details holds the cup marks; the other columns are for reading.
+  Cuppings: ['ID', 'When', 'Cupper', 'Session', 'Coffee', 'Fragrance / aroma', 'Flavor', 'Aftertaste', 'Acidity', 'Body', 'Balance', 'Overall', 'Uniformity', 'Clean cup', 'Sweetness', 'Defects', 'Total', 'Notes', 'Details (do not edit)'],
   'Drawer counts': ['ID', 'When', 'Counted by', 'Counted ($)', 'Deposit ($)', 'POS expected ($)', 'Over / short ($)', 'Note', 'Bills (do not edit)'],
   Handoffs: ['ID', 'Date', 'Name', 'Punch ID', 'Ran out or running low', 'Prepped', 'Equipment or issues', 'Note', 'Read by', 'Left at', 'For (next shift)'],
   'Manual acks': ['Name', 'Manual version', 'Signed as', 'Acknowledged'],
@@ -904,6 +906,10 @@ function doPost(e) {
     if (body.fn === 'file') return json_(file_(body.token, body.id));
     if (body.fn === 'inventory') return json_(inventory_(body.token, body.counts, body));
     if (body.fn === 'recipeCosts') return json_(recipeCosts_(body.token));
+    if (body.fn === 'cupPdf') {
+      if (!feat_('tools')) return json_({ error: 'That part of the app is turned off for this shop' });
+      return json_(cupPdf_(body.token, body.ids, body.logo));
+    }
     if (body.fn === 'tests') {
       const ss = SpreadsheetApp.getActive(),
         me = who_(ss, body.token);
@@ -1113,9 +1119,10 @@ const SECTIONS_ = {
   train: ['Training items', 'Trainees', 'Training log'],
   dial: ['Dial-in'],
   drawer: ['Drawer counts', 'Settings'],
+  cup: ['Cuppings'],
 };
 /** The feature switch behind each section of the app's data (sections not listed are core). */
-const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer' };
+const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools' };
 const SLIM_SKIP_ = ['lists', 'news', 'clock', 'prep', 'chat', 'links', 'recipes'];
 function secVersion_(name, me, today) {
   return [VERSION, name, me.id, me.role, today, Math.floor(Date.now() / 9e5), gen_('*')]
@@ -1479,6 +1486,7 @@ function state_(ss, me, slim, have) {
   }
 
   if (want('dial')) out.dialin = dialFor_(ss);
+  if (want('cup')) out.cuppings = isLead ? cuppingsFor_(ss) : []; // cupping records: Leads and Managers only
   if (want('drawer')) {
     out.drawer = drawerFor_(ss, me);
     out.drawerBase = Number(setting_(ss, 'Drawer starting cash') || 200) || 200;
@@ -1786,6 +1794,17 @@ function act_(ss, me, p, touched) {
       return dialIn_(ss, me, p, tab, asWho());
     case 'drawerCount':
       return drawerCount_(ss, me, p, tab);
+    case 'saveCupping':
+      if (!isLead) throw new Error('Only Leads and Managers can save cuppings');
+      return saveCupping_(ss, me, p, tab, isLead);
+    case 'delCupping': {
+      const sh = tab('Cuppings'),
+        r = findRow_(sh, p.id);
+      if (!r) return;
+      if (!isLead) throw new Error('Only Leads and Managers can delete cuppings');
+      sh.deleteRow(r);
+      return;
+    }
     case 'readHandoff': {
       const sh = tab('Handoffs'),
         r = findRow_(sh, p.id);
@@ -6873,6 +6892,7 @@ const FEATURES_ = [
   ['dialin', 'Dial-in log', "Today's espresso settings and history", true, 'Shift'],
   ['drawer', 'Drawer count', 'Count the drawer in the app; flags differences over $5', false, 'Shift'],
   ['inventory', 'Inventory', 'Counts and reorder', true, 'Shift'],
+  ['tools', 'Tools', 'Coffee strength, ratios, dial-in helper, flavor wheel, cupping guide, drawer calculator, unit converter', true, 'Shift'],
   ['chat', 'Messages', 'Channels, groups and direct messages', true, 'Team'],
   ['news', 'Announcements', 'Posts with must-acknowledge', true, 'Team'],
   ['recipes', 'Recipes', 'The recipe book and bar mode', true, 'Menu'],
@@ -6918,7 +6938,7 @@ const ACTION_FEATURE_ = {
   newChannel: 'chat', editChannel: 'chat', deleteMessage: 'chat', pinChat: 'chat',
   saveRecipe: 'recipes', showRecipe: 'recipes', delRecipe: 'recipes',
   trainStart: 'training', trainCheck: 'training', trainEdit: 'training', trainFile: 'training', trainDelete: 'training',
-  dialIn: 'dialin', drawerCount: 'drawer',
+  dialIn: 'dialin', drawerCount: 'drawer', saveCupping: 'tools', delCupping: 'tools',
 };
 function needFeature_(k) {
   if (k && !feat_(k)) throw new Error('That part of the app is turned off for this shop');
@@ -6991,6 +7011,140 @@ function dialIn_(ss, me, p, tab, by) {
   const grind = clean_(p.grind, 20);
   if (!grind) throw new Error('Add the grind setting');
   tab('Dial-in').appendRow(['d' + newId_(8), new Date(), by || me.name, clean_(p.coffee, 80) || 'House', grind, n(p.dose, 5, 30), n(p.yield, 10, 80), n(p.time, 5, 60), clean_(p.note, 300)]);
+}
+
+/* ---------------- Cupping records (Tools › Cupping guide) ---------------- */
+const CUP_ATTR_ = [['frag', 'Fragrance / aroma'], ['flav', 'Flavor'], ['after', 'Aftertaste'], ['acid', 'Acidity'], ['body', 'Body'], ['bal', 'Balance'], ['over', 'Overall']];
+const CUP_CUPS_ = [['uni', 'Uniformity'], ['clean', 'Clean cup'], ['sweet', 'Sweetness']];
+/** One saved score sheet, scored here (not trusted from the phone). */
+function cupRec_(r, tz) {
+  let d = {};
+  try {
+    d = JSON.parse(String(r[18] || '{}'));
+  } catch (e) {}
+  return { id: String(r[0]), at: toIso_(r[1]), date: ymd_(r[1], tz), by: String(r[2] || ''), session: String(r[3] || ''), coffee: String(r[4] || ''), s: d.s || {}, cups: d.cups || {}, taint: Number(d.taint) || 0, fault: Number(d.fault) || 0, total: Number(r[16]) || 0, notes: String(r[17] || '') };
+}
+function cuppingsFor_(ss) {
+  if (!ss.getSheetByName('Cuppings')) return [];
+  const tz = ss.getSpreadsheetTimeZone();
+  return rv_(ss, 'Cuppings', 200)
+    .filter((r) => r[0] && r[1])
+    .slice(-150)
+    .reverse()
+    .map((r) => cupRec_(r, tz));
+}
+function cupGrade_(t) {
+  return t >= 90 ? 'Outstanding' : t >= 85 ? 'Excellent' : t >= 80 ? 'Very good (specialty)' : 'Below specialty';
+}
+function saveCupping_(ss, me, p, tab, isLead) {
+  const coffee = clean_(p.coffee, 80);
+  if (!coffee) throw new Error('Name the coffee first');
+  const s = {};
+  let att = 0;
+  CUP_ATTR_.forEach(([k, n]) => {
+    const v = p.s && p.s[k] != null && p.s[k] !== '' ? Number(p.s[k]) : 7.5;
+    if (!(v >= 6 && v <= 10) || Math.round(v * 4) !== v * 4) throw new Error('Check the ' + n + ' score (6 to 10, in quarters)');
+    s[k] = v;
+    att += v;
+  });
+  const cups = {};
+  let cupPts = 0;
+  CUP_CUPS_.forEach(([k]) => {
+    const a = (p.cups && p.cups[k]) || [1, 1, 1, 1, 1];
+    cups[k] = [0, 1, 2, 3, 4].map((i) => (a[i] ? 1 : 0));
+    cupPts += cups[k].reduce((x, y) => x + y, 0) * 2;
+  });
+  const whole = (v, n) => {
+    const x = Number(v || 0);
+    if (!(x >= 0 && x <= 5) || Math.floor(x) !== x) throw new Error(n + ' is 0 to 5 cups');
+    return x;
+  };
+  const taint = whole(p.taint, 'Cups with a taint'),
+    fault = whole(p.fault, 'Cups with a fault'),
+    def = 2 * taint + 4 * fault,
+    total = Math.round((att + cupPts - def) * 100) / 100;
+  const row = ['', '', '', clean_(p.session, 80), coffee].concat(
+    CUP_ATTR_.map(([k]) => s[k]),
+    CUP_CUPS_.map(([k]) => cups[k].reduce((x, y) => x + y, 0) * 2),
+    [def, total, clean_(p.notes, 1500), JSON.stringify({ s, cups, taint, fault })]
+  );
+  const sh = tab('Cuppings');
+  if (p.id) {
+    const r = findRow_(sh, p.id);
+    if (!r) throw new Error('That cupping was deleted');
+    const cur = sh.getRange(r, 1, 1, 3).getValues()[0];
+    row[0] = cur[0];
+    row[1] = cur[1];
+    row[2] = cur[2];
+    sh.getRange(r, 1, 1, row.length).setValues([row]);
+    return { id: String(cur[0]), total };
+  }
+  const id = 'k' + newId_(8);
+  row[0] = id;
+  row[1] = new Date();
+  row[2] = me.name;
+  sh.appendRow(row);
+  return { id, total };
+}
+/** A branded PDF of one or more saved cuppings: filed in the shop's Drive folder › Cupping records, and sent back to download. */
+function cupPdf_(token, ids, logo) {
+  const ss = SpreadsheetApp.getActive(),
+    me = who_(ss, token),
+    tz = ss.getSpreadsheetTimeZone();
+  if (me.role !== 'Lead' && me.role !== 'Manager') throw new Error('Cupping records are for Leads and Managers');
+  ids = (Array.isArray(ids) ? ids : []).map(String).slice(0, 40);
+  if (!ids.length) throw new Error('Pick at least one cupping');
+  const sh = ss.getSheetByName('Cuppings');
+  if (!sh) throw new Error('No cuppings saved yet');
+  const recs = vals_(sh)
+    .filter((r) => ids.indexOf(String(r[0])) >= 0)
+    .map((r) => cupRec_(r, tz))
+    .sort((a, b) => (a.session + a.at < b.session + b.at ? -1 : 1));
+  if (!recs.length) throw new Error('Those cuppings were deleted');
+  const shop = setting_(ss, 'Shop name') || 'Team',
+    color = /^#[0-9a-f]{6}$/i.test(String(setting_(ss, 'Brand color') || '')) ? setting_(ss, 'Brand color') : '#1e5662',
+    img = /^data:image\/(png|jpe?g|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(String(logo || '')) && String(logo).length < 400000 ? String(logo) : '',
+    e = (x) => esc_(String(x == null ? '' : x)).replace(/\n/g, '<br>'),
+    q = (n) => Number(n).toFixed(2),
+    day = (r) => Utilities.formatDate(new Date(r.at || Date.now()), tz, 'MMM d, yyyy'),
+    sessions = [...new Set(recs.map((r) => r.session || ''))],
+    title = sessions.length === 1 && sessions[0] ? sessions[0] : recs.length === 1 ? recs[0].coffee : 'Cupping records';
+  const sample = (r) => {
+    const cupCell = (k) => (r.cups[k] || [1, 1, 1, 1, 1]).map((c) => (c ? '●' : '○')).join(' ');
+    return (
+      '<div class="rec"><table class="hd"><tr><td><div class="cof">' + e(r.coffee) + '</div><div class="meta">' + e(r.by) + ' · ' + day(r) + (r.session ? ' · ' + e(r.session) : '') + '</div></td>' +
+      '<td class="tot"><div class="big">' + q(r.total) + '</div><div class="gr">' + e(cupGrade_(r.total)) + '</div></td></tr></table>' +
+      '<table class="sc"><tr>' + CUP_ATTR_.map(([, n]) => '<th>' + e(n) + '</th>').join('') + '</tr><tr>' + CUP_ATTR_.map(([k]) => '<td>' + q(r.s[k] == null ? 7.5 : r.s[k]) + '</td>').join('') + '</tr></table>' +
+      '<table class="sc"><tr>' + CUP_CUPS_.map(([, n]) => '<th>' + e(n) + '</th>').join('') + '<th>Defects</th></tr><tr>' +
+      CUP_CUPS_.map(([k]) => '<td>' + cupCell(k) + '<br><b>' + (r.cups[k] || [1, 1, 1, 1, 1]).reduce((x, y) => x + (y ? 2 : 0), 0) + '</b></td>').join('') +
+      '<td>' + (r.taint ? r.taint + ' taint' : '') + (r.taint && r.fault ? ', ' : '') + (r.fault ? r.fault + ' fault' : '') + (r.taint || r.fault ? '<br><b>−' + (2 * r.taint + 4 * r.fault) + '</b>' : 'None') + '</td></tr></table>' +
+      (r.notes ? '<div class="notes"><b>Notes</b><br>' + e(r.notes) + '</div>' : '') + '</div>'
+    );
+  };
+  const summary =
+    recs.length > 1
+      ? '<table class="sum"><tr><th>Coffee</th><th>Cupper</th><th>Date</th><th>Total</th></tr>' + recs.map((r) => '<tr><td>' + e(r.coffee) + '</td><td>' + e(r.by) + '</td><td>' + day(r) + '</td><td><b>' + q(r.total) + '</b></td></tr>').join('') + '</table>'
+      : '';
+  const html =
+    '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:10pt;color:#231f20;margin:26px}' +
+    '.top{border-bottom:3px solid ' + color + ';padding-bottom:10px;margin-bottom:16px}.top td{vertical-align:middle;border:0;padding:0}.logo{height:54px}' +
+    '.shop{font-size:9pt;letter-spacing:3px;color:' + color + ';font-weight:bold}h1{font-size:19pt;margin:2px 0 0;color:#231f20}.sub{color:#6b6661;font-size:9pt;margin-top:3px}' +
+    'table{width:100%;border-collapse:collapse}.rec{border:1px solid #d9d3c8;border-radius:6px;padding:12px;margin:0 0 14px;page-break-inside:avoid}' +
+    '.hd td{border:0;padding:0;vertical-align:top}.cof{font-size:14pt;font-weight:bold}.meta{color:#6b6661;font-size:9pt;margin-top:2px}.tot{text-align:right;width:150px}' +
+    '.big{font-size:22pt;font-weight:bold;color:' + color + '}.gr{font-size:8.5pt;color:#6b6661}' +
+    '.sc{margin-top:10px}.sc th{background:#f3f0ea;font-size:7.5pt;font-weight:bold;padding:5px 3px;border:1px solid #d9d3c8;text-align:center}.sc td{border:1px solid #d9d3c8;padding:6px 3px;text-align:center;font-size:10pt}' +
+    '.notes{margin-top:10px;background:#f7f5f0;padding:8px 10px;font-size:9.5pt}.sum{margin-bottom:16px}.sum th{background:' + color + ';color:#fff;font-size:8.5pt;padding:6px;text-align:left}.sum td{border-bottom:1px solid #d9d3c8;padding:6px;font-size:9.5pt}' +
+    '.foot{margin-top:18px;font-size:7.5pt;color:#8a847c}</style></head><body>' +
+    '<table class="top"><tr>' + (img ? '<td style="width:78px;padding-right:14px"><img class="logo" src="' + img + '"></td>' : '') + '<td><div class="shop">' + e(shop.toUpperCase()) + '</div><h1>' + e(title) + '</h1><div class="sub">Cupping record · ' + recs.length + ' coffee' + (recs.length > 1 ? 's' : '') + ' · ' + e(Utilities.formatDate(new Date(), tz, 'MMM d, yyyy')) + '</div></td></tr></table>' +
+    summary + recs.map(sample).join('') +
+    '<div class="foot">Classic SCA cupping form: seven attributes scored 6–10, plus 2 points per cup for uniformity, clean cup and sweetness, minus defects (taint 2, fault 4 per cup). 80+ is specialty. Made with the team app by ' + e(me.name) + '.</div></body></html>';
+  const name = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd') + ' Cupping – ' + String(title).replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
+  const blob = Utilities.newBlob(html, 'text/html', name + '.html').getAs(MimeType.PDF).setName(name + '.pdf');
+  let url = '';
+  try {
+    url = DriveApp.getFolderById(shopFolder_(ss, '', 'Cupping records')).createFile(blob).getUrl();
+  } catch (err) {} // no Drive folder yet: still hand the PDF back
+  return { ok: true, name: name + '.pdf', url, data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 /* ---------------- Drawer count (off until a Master Admin turns it on) ---------------- */

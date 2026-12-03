@@ -4450,3 +4450,57 @@ button.row.later .sub {
 .edresign{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0}
 .edresign legend{font-size:.8rem;color:var(--muted);padding:0 4px}
 .clhead{display:flex;justify-content:space-between;align-items:center;gap:10px}.clhead h1{margin-right:auto}
+
+/* ===== Tools (calculators, flavor wheel, cupping) ===== */
+.tlgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+@media (min-width: 760px) { .tlgrid { grid-template-columns: repeat(3, 1fr); } }
+.tlcard { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 14px; min-height: 118px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.tlcard:active { transform: scale(0.98); }
+.tlcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tlcard b { font: 400 1rem/1.15 var(--head); letter-spacing: 0.04em; text-transform: uppercase; }
+.tlcard .sub { font-size: 0.8rem; line-height: 1.3; }
+.tlic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 1.25rem; margin-bottom: 4px; }
+.tltwo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tlu { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.tlu select { width: auto; }
+.tlres { line-height: 1.55; }
+.tlchart { width: 100%; max-width: 520px; display: block; margin: 0 auto; }
+.tlgl { stroke: var(--line); stroke-width: 1; }
+.tltk { fill: var(--muted); font: 9px var(--body); }
+.tlax { fill: var(--muted); font: 600 9.5px var(--body); }
+.tlbox { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.5; }
+.tlzone { fill: var(--muted); font: 8px var(--body); opacity: 0.85; }
+.tlzi { fill: var(--ok); font-weight: 700; }
+.tlline { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
+.tlpt { fill: var(--gold); stroke: var(--card); stroke-width: 2.5; }
+.tlmore summary { cursor: pointer; padding: 12px 14px; font-weight: 600; }
+.seg.tlwrap { flex-wrap: wrap; }
+.seg.tlwrap button { flex: 1 1 auto; }
+.tlwheel { width: 100%; max-width: 380px; display: block; margin: 0 auto; }
+.tlwseg { cursor: pointer; transition: transform 0.18s, opacity 0.18s; outline: none; }
+.tlwseg:focus-visible path { stroke: var(--ink); stroke-width: 2; }
+.tlwt { fill: #fff; font: 600 10.5px var(--body); pointer-events: none; }
+.tlwc { fill: var(--card); stroke: var(--line); cursor: pointer; }
+.tlwcn { fill: var(--ink); font: 400 20px var(--head); pointer-events: none; }
+.tlwcs { fill: var(--muted); font: 9px var(--body); pointer-events: none; }
+.tlsub { padding-top: 10px; }
+.tlsub > b { display: block; font-size: 0.85rem; margin-bottom: 6px; }
+.tlchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tlchip { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); font-size: 0.85rem; }
+.tlchip[aria-pressed='true'] { background: var(--go-bg); border-color: var(--go-bg); color: var(--go-fg); }
+.tlchip:focus-visible { outline: 2px solid var(--accent); }
+.tlclock { font: 400 2.6rem/1 var(--head); letter-spacing: 0.04em; margin-bottom: 4px; }
+.tlstep .tlnum { flex: 0 0 auto; min-width: 42px; font: 400 0.85rem/1.6 var(--head); color: var(--accent); }
+.tlstep.tlnow { background: var(--accent-soft); }
+.tlrange span { display: flex; justify-content: space-between; color: var(--ink); }
+.tlrange input[type='range'] { padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.tlrv { font: 400 1rem var(--head); color: var(--accent); }
+.tlcups { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; }
+.tlcups span { display: flex; gap: 6px; }
+.tlcupb { all: unset; cursor: pointer; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+.tlcupb[aria-pressed='true'] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.tlunit { opacity: 0.8; font-size: 0.75rem; }
+.tlpick { display: grid; place-items: center; padding-right: 4px; }
+.tlpick input { width: 22px; height: 22px; accent-color: var(--accent); }
+.tlrecbtn { all: unset; cursor: pointer; flex: 1; min-width: 0; }
+.viewer .vbar a.btn { text-decoration: none; }

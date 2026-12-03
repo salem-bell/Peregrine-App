@@ -526,6 +526,7 @@ const SECTION_FIELDS = {
   train: ['training', 'myTraining'],
   dial: ['dialin'],
   drawer: ['drawer', 'drawerBase'],
+  cup: ['cuppings'],
 };
 const haveNow = () => (data && data.v && data.me ? data.v : undefined);
 let HIST = { key: '', from: '', shifts: [], punches: [] },
@@ -4877,6 +4878,10 @@ async function openPdf(id) {
   viewer.state = 'ready';
   viewer.cached = fromCache;
   render();
+  return drawPdf(id, bytes);
+}
+/** Draw a PDF's pages into the open viewer (pdf.js), or hand it to the phone's own viewer. */
+async function drawPdf(id, bytes) {
   try {
     const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.mjs';
@@ -4906,7 +4911,8 @@ async function openPdf(id) {
   }
 }
 function viewViewer() {
-  return `<div class="viewer"><div class="vbar"><button class="btn sm" data-closeviewer>‹ Back</button><b>${esc(viewer.name)}</b><span style="width:52px"></span></div>
+  return `<div class="viewer"><div class="vbar"><button class="btn sm" data-closeviewer>‹ Back</button><b>${esc(viewer.name)}</b>${viewer.dl ? `<a class="btn sm go" href="${esc(viewer.dl)}" download="${esc(viewer.file || viewer.name)}">Download</a>` : '<span style="width:52px"></span>'}</div>
+    ${viewer.drive ? `<div class="sub" style="margin:6px 12px;text-align:center">Also filed in Drive · <a href="${esc(viewer.drive)}" target="_blank" rel="noopener">Open in Drive</a></div>` : ''}
     ${viewer.cached ? '<div class="offline" style="margin:8px">Offline – showing the saved copy</div>' : ''}
     <div id="pages" class="pages">${viewer.state === 'loading' ? '<div class="empty">Opening…</div>' : ''}</div></div>`;
 }
@@ -5215,6 +5221,723 @@ function drawerMath() {
     o.innerHTML = `<b>Counted $${t.toFixed(2)}</b> · deposit <b>$${dep}</b> · $${(t - dep).toFixed(2)} stays in the drawer${diff == null ? '' : `<br>${Math.abs(diff) < 0.005 ? 'Matches the POS.' : (diff < 0 ? 'Short' : 'Over') + ' $' + Math.abs(diff).toFixed(2) + (Math.abs(diff) > 5 ? ' — recount. If it stands, the manager is told the same day.' : ' — note it with the deposit.')}`}`;
   return { t, exp };
 }
+/* ---------- tools (barista calculators and guides; nothing here saves to the sheet) ---------- */
+const TOOL = { v: '', val: {}, mode: { strength: 'filter', ratio: 'c2w' }, cat: -1, notes: [], st: {}, cups: { uni: [1, 1, 1, 1, 1], clean: [1, 1, 1, 1, 1], sweet: [1, 1, 1, 1, 1] }, cup: { start: 0, held: 0 }, dial: { taste: '', time: '' } };
+const TOOLS_LIST = [
+  ['strength', '◉', 'Coffee strength', 'Ratio, TDS and extraction on a brewing chart'],
+  ['ratio', '⚖', 'Ratio & batch', 'Coffee to water, water to coffee, cold brew'],
+  ['dialhelp', '◎', 'Dial-in helper', "Shot tastes off? What to change"],
+  ['wheel', '❀', 'Flavor wheel', 'Find the words and build tasting notes'],
+  ['cupping', '☕︎', 'Cupping guide', 'Protocol steps, timer and score sheet'],
+  ['cuplog', '▤', 'Cupping records', 'Saved score sheets and branded PDFs', 'lead'],
+  ['drawer', '$', 'Drawer calculator', 'Count, deposit and which bills to pull'],
+  ['units', '⇄', 'Unit converter', 'Grams, ounces, cups, gallons, °F and °C'],
+];
+const tNum = (k) => {
+  const v = parseFloat(TOOL.val[k]);
+  return isFinite(v) ? v : null;
+};
+const tFix = (n, d) => (n == null || !isFinite(n) ? '–' : Number(n.toFixed(d == null ? 1 : d)).toLocaleString(undefined, { maximumFractionDigits: d == null ? 1 : d }));
+/** A number field that remembers its value while you move between tools. */
+const tIn = (k, label, ph, unit, extra) =>
+  `<label class="f"><span>${label}${unit ? ` <span class="tlunit">(${unit})</span>` : ''}</span><input name="${k}" data-tl="${k}" type="number" inputmode="decimal" step="any" min="0" placeholder="${esc(ph || '')}" value="${esc(TOOL.val[k] == null ? '' : TOOL.val[k])}" ${extra || ''}></label>`;
+const tSel = (k, opts, def) => {
+  const cur = TOOL.val[k] || def;
+  return `<select name="${k}" data-tl="${k}" aria-label="Unit">${opts.map(([v, n]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+};
+const tSeg = (group, opts) => `<div class="seg">${opts.map(([k, n]) => `<button data-tlmode="${group}:${k}" aria-pressed="${TOOL.mode[group] === k}">${n}</button>`).join('')}</div>`;
+const tBack = () => `<button class="btn sm" data-tool="" style="margin-bottom:6px">‹ Tools</button>`;
+
+/** The shop's espresso spec, read from the Recipes tab (e.g. "18g … 26–30 sec"), so the tools follow the recipe. */
+function espSpec() {
+  const R = (typeof RECIPES === 'function' ? RECIPES() : []).filter((r) => r.type !== 'Prep' && /espresso/i.test(r.name || ''));
+  const r = R.find((x) => /^(double\s+)?espresso(\s+shot)?s?$/i.test(String(x.name).trim())) || R[0];
+  if (!r) return null;
+  const txt = [r.size, ...(r.ing || []), ...(r.steps || []), r.notes].filter(Boolean).join(' · ');
+  const tm = txt.match(/(\d{2})\s*(?:–|-|to)\s*(\d{2})\s*(?:s\b|sec)/i),
+    yl = txt.match(/(\d+(?:\.\d+)?)\s*g\s*(?:out|yield|in the cup|liquid|beverage)/i) || txt.match(/(?:yield|out)[^\d]{0,12}(\d+(?:\.\d+)?)\s*g\b/i),
+    ds = txt.match(/(\d+(?:\.\d+)?)\s*g\s*(?:in\b|dose|of (?:ground )?coffee)/i) || txt.match(/(?:dose|in)[^\d]{0,12}(\d+(?:\.\d+)?)\s*g\b/i) || txt.match(/(\d+(?:\.\d+)?)\s*g\b/i);
+  const o = { name: r.name, id: r.id, dose: ds ? Number(ds[1]) : null, yield: yl ? Number(yl[1]) : null, t0: tm ? Number(tm[1]) : null, t1: tm ? Number(tm[2]) : null };
+  if (o.yield && o.dose && o.yield === o.dose) o.yield = null; // the same number matched twice
+  return o.dose || o.t0 ? o : null;
+}
+const specLine = (s) => [s.dose && s.dose + ' g in', s.yield && s.yield + ' g out', s.t0 && s.t0 + '–' + s.t1 + ' sec'].filter(Boolean).join(' · ');
+
+function viewTools() {
+  if (!on('tools')) return viewMoreList();
+  const V = { strength: toolStrength, ratio: toolRatio, dialhelp: toolDialHelp, wheel: toolWheel, cupping: toolCupping, cuplog: toolCupLog, cuprec: toolCupRec, drawer: toolDrawer, units: toolUnits };
+  if (V[TOOL.v]) return V[TOOL.v]();
+  return `${back()}<h1>Tools</h1><p class="sub" style="margin:-4px 4px 12px">Calculators and guides for the bar. ${lead() ? 'Only Cupping records are saved – the rest stays on this phone.' : 'Nothing here is saved or sent anywhere.'}</p>
+    <div class="tlgrid">${TOOLS_LIST.filter((t) => t[4] !== 'lead' || lead()).map(([k, ic, n, s]) => `<button class="tlcard" data-tool="${k}"><span class="tlic" aria-hidden="true">${ic}</span><b>${n}</b><span class="sub">${s}</span></button>`).join('')}</div>`;
+}
+
+/* ----- coffee strength: brewing control chart ----- */
+function strengthCalc() {
+  const esp = TOOL.mode.strength === 'esp';
+  if (esp) {
+    const d = tNum('ed'), y = tNum('ey'), s = tNum('es'), t = tNum('et');
+    const o = { esp, d, y, s, t, ratio: d && y ? y / d : null, bev: y };
+    o.ey = d && y && t ? (y * t) / d : null;
+    return o;
+  }
+  const d = tNum('fd'), w = tNum('fw'), b = tNum('fb'), t = tNum('ft');
+  const o = { esp, d, w, t, ratio: d && w ? w / d : null };
+  o.bevEst = !b && d && w ? Math.max(0, w - 2 * d) : null;
+  o.bev = b || o.bevEst;
+  o.ey = d && o.bev && t ? (o.bev * t) / d : null;
+  return o;
+}
+/** x = extraction %, y = TDS %. k is the ratio line's slope: TDS = EY × dose ÷ beverage. */
+function brewChart(c) {
+  const W = 320, H = 240, L = 40, Rr = 10, Tp = 10, B = 34, pw = W - L - Rr, ph = H - Tp - B;
+  const X = (v) => L + ((v - c.x0) / (c.x1 - c.x0)) * pw, Y = (v) => Tp + ph - ((v - c.y0) / (c.y1 - c.y0)) * ph;
+  let g = '';
+  for (let v = c.x0; v <= c.x1 + 1e-9; v += c.xs) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${Tp}" y2="${Tp + ph}" class="tlgl"/><text x="${X(v)}" y="${Tp + ph + 14}" text-anchor="middle" class="tltk">${v}</text>`;
+  for (let v = c.y0; v <= c.y1 + 1e-9; v += c.ys) g += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}" class="tlgl"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end" class="tltk">${Number(v.toFixed(2))}</text>`;
+  const [bx0, bx1, by0, by1] = c.box;
+  g += `<rect x="${X(bx0)}" y="${Y(by1)}" width="${X(bx1) - X(bx0)}" height="${Y(by0) - Y(by1)}" class="tlbox"/>`;
+  const zx = [(c.x0 + bx0) / 2, (bx0 + bx1) / 2, (bx1 + c.x1) / 2], zy = [(by1 + c.y1) / 2, (by0 + by1) / 2, (c.y0 + by0) / 2];
+  const zn = [['Strong · under', 'Strong', 'Strong · bitter'], ['Under-extracted', 'Ideal', 'Over-extracted'], ['Weak · under', 'Weak', 'Weak · bitter']];
+  zy.forEach((yy, r) => zx.forEach((xx, i) => (g += `<text x="${X(xx)}" y="${Y(yy) + 3}" text-anchor="middle" class="tlzone${r === 1 && i === 1 ? ' tlzi' : ''}">${zn[r][i]}</text>`)));
+  if (c.k) g += `<g clip-path="url(#tlclip)"><line x1="${X(c.x0)}" y1="${Y(c.x0 * c.k)}" x2="${X(c.x1)}" y2="${Y(c.x1 * c.k)}" class="tlline"/></g>`;
+  if (c.pt) {
+    const px = Math.min(Math.max(c.pt[0], c.x0), c.x1), py = Math.min(Math.max(c.pt[1], c.y0), c.y1);
+    g += `<circle cx="${X(px)}" cy="${Y(py)}" r="6.5" class="tlpt"/>`;
+  }
+  g += `<text x="${L + pw / 2}" y="${H - 4}" text-anchor="middle" class="tlax">Extraction %</text><text x="11" y="${Tp + ph / 2}" text-anchor="middle" class="tlax" transform="rotate(-90 11 ${Tp + ph / 2})">Strength (TDS %)</text>`;
+  return `<svg class="tlchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Brewing control chart"><defs><clipPath id="tlclip"><rect x="${L}" y="${Tp}" width="${pw}" height="${ph}"/></clipPath></defs>${g}</svg>`;
+}
+function strengthOut() {
+  const o = strengthCalc();
+  const C = o.esp ? { x0: 14, x1: 26, xs: 2, y0: 6, y1: 14, ys: 2, box: [18, 22, 8, 12] } : { x0: 14, x1: 26, xs: 2, y0: 0.8, y1: 1.8, ys: 0.2, box: [18, 22, 1.15, 1.35] };
+  C.k = o.d && o.bev ? o.d / o.bev : null;
+  C.pt = o.ey != null ? [o.ey, o.t] : null;
+  const [ex0, ex1, ty0, ty1] = C.box;
+  let lines = [];
+  if (o.ratio) lines.push(`<b>Ratio 1:${tFix(o.ratio, 1)}</b>${o.bevEst ? ` · about ${tFix(o.bevEst, 0)} g in the cup (grounds hold ~2 g water per g)` : ''}`);
+  if (o.ey != null) {
+    const eOk = o.ey >= ex0 && o.ey <= ex1, tOk = o.t >= ty0 && o.t <= ty1;
+    lines.push(`<b>Extraction ${tFix(o.ey, 1)}%</b> · strength ${tFix(o.t, 2)}% TDS ${eOk && tOk ? '<span class="pill ok">In the target</span>' : ''}`);
+    const fix = [];
+    if (o.ey < ex0) fix.push(o.esp ? 'Under-extracted: grind finer or pull a longer shot.' : 'Under-extracted: grind finer, brew longer or use hotter water.');
+    if (o.ey > ex1) fix.push(o.esp ? 'Over-extracted: grind coarser or pull a shorter shot.' : 'Over-extracted: grind coarser or shorten the brew.');
+    if (o.t < ty0) fix.push(o.esp ? 'Weak: pull less liquid for the same dose (tighter ratio).' : 'Weak: use more coffee for the same water (tighter ratio).');
+    if (o.t > ty1) fix.push(o.esp ? 'Strong: pull more liquid for the same dose.' : 'Strong: use more water for the same coffee (looser ratio).');
+    if (fix.length) lines.push(fix.join(' '));
+  } else if (C.k) {
+    const lo = ex0 * C.k, hi = ex1 * C.k, inBand = hi >= ty0 && lo <= ty1;
+    lines.push(`At this ratio, a ${ex0}–${ex1}% extraction lands at <b>${tFix(lo, o.esp ? 1 : 2)}–${tFix(hi, o.esp ? 1 : 2)}% TDS</b>${inBand ? ' – inside the strength target.' : lo > ty1 ? ' – stronger than the target. Add water.' : ' – weaker than the target. Add coffee.'}`);
+    lines.push('<span class="sub">Have a refractometer? Add the TDS reading to plot the brew.</span>');
+  }
+  if (o.esp && o.s) {
+    const sp = espSpec();
+    if (sp && sp.t0) lines.push(o.s < sp.t0 ? `${o.s} sec is <b>fast</b> for the recipe (${sp.t0}–${sp.t1}).` : o.s > sp.t1 ? `${o.s} sec is <b>slow</b> for the recipe (${sp.t0}–${sp.t1}).` : `${o.s} sec is on the recipe time.`);
+  }
+  return `${brewChart(C)}<div class="hint tlres" style="margin:8px 0 0">${lines.length ? lines.join('<br>') : 'Enter the dose and water to see the ratio and where it lands.'}</div>`;
+}
+function toolStrength() {
+  const esp = TOOL.mode.strength === 'esp', sp = espSpec();
+  return `${tBack()}<h1>Coffee strength</h1>${tSeg('strength', [['filter', 'Brewed coffee'], ['esp', 'Espresso']])}
+    <div class="card"><form class="stack" data-form="tl-strength" onsubmit="return false">${
+      esp
+        ? `${sp ? `<div class="sub">Recipe (${esc(sp.name)}): <b>${esc(specLine(sp))}</b></div>` : ''}<div class="tltwo">${tIn('ed', 'Dose', sp && sp.dose ? sp.dose : '18', 'g')}${tIn('ey', 'Yield', sp && sp.yield ? sp.yield : '38', 'g')}${tIn('es', 'Time', '28', 'sec')}${tIn('et', 'TDS', '9.5', '% · optional')}</div>`
+        : `<div class="tltwo">${tIn('fd', 'Coffee', '20', 'g')}${tIn('fw', 'Water', '320', 'g')}${tIn('fb', 'Brewed coffee', 'Optional', 'g')}${tIn('ft', 'TDS', '1.30', '% · optional')}</div>`
+    }</form><div id="tlout" style="padding:0 14px 14px">${strengthOut()}</div></div>
+    <details class="card tlmore"><summary>How to read this</summary><div class="sub" style="padding:0 14px 14px">
+      <p><b>Strength</b> (TDS) is how much coffee is dissolved in the cup – what a refractometer reads. <b>Extraction</b> is how much of the dry coffee ended up in the cup. ${esp ? 'For espresso, 18–22% extraction at 8–12% TDS is a common starting window – taste decides.' : 'The shaded box is the classic gold-cup window: 18–22% extraction at 1.15–1.35% TDS.'}</p>
+      <p>The line is your ratio. Grinding finer or coarser slides you <b>along</b> the line; changing the ratio <b>moves</b> the line.</p>
+      <p>Extraction = brewed coffee (g) × TDS ÷ dose (g).</p></div></details>`;
+}
+
+/* ----- ratio & batch ----- */
+const ML = { g: 1, ml: 1, floz: 29.5735, cup: 236.588, qt: 946.353, gal: 3785.41, l: 1000 };
+const VOL_OPTS = [['ml', 'g / ml'], ['floz', 'fl oz'], ['cup', 'cups'], ['qt', 'quarts'], ['gal', 'gallons'], ['l', 'liters']];
+const volLine = (ml) => `${tFix(ml, 0)} g/ml · ${tFix(ml / ML.floz, 1)} fl oz · ${tFix(ml / ML.l, 2)} L · ${tFix(ml / ML.gal, 2)} gal`;
+const wLine = (g) => `<b>${tFix(g, g < 100 ? 1 : 0)} g</b> · ${tFix(g / 28.3495, 2)} oz${g > 400 ? ` · ${tFix(g / 453.592, 2)} lb` : ''}`;
+function ratioOut() {
+  const m = TOOL.mode.ratio;
+  if (m === 'c2w') {
+    const c = tNum('rc'), n = tNum('rn') || 16;
+    if (!c) return 'Enter the coffee to see the water.';
+    const w = c * n;
+    return `Water: <b>${volLine(w)}</b><br><span class="sub">Brewed: about ${tFix(Math.max(0, w - 2 * c) / ML.floz, 1)} fl oz (grounds hold ~2 g water per g)</span>`;
+  }
+  if (m === 'w2c') {
+    const w = tNum('rw'), n = tNum('rn') || 16;
+    if (!w) return 'Enter the water to see the coffee.';
+    const ml = w * ML[TOOL.val.rwu || 'ml'];
+    return `Coffee: ${wLine(ml / n)}<br><span class="sub">for ${volLine(ml)} of water at 1:${tFix(n, 1)}</span>`;
+  }
+  const c = tNum('cc'), a = tNum('ca') || 5, x = tNum('cx') == null ? 1 : tNum('cx');
+  if (!c) return 'Enter the coffee for the batch.';
+  const water = c * a, conc = Math.max(0, water - 2.5 * c), total = conc * (1 + x);
+  return `Brew with <b>${volLine(water)}</b> of water<br>Makes about <b>${tFix(conc / ML.gal, 2)} gal</b> of concentrate (${tFix(conc / ML.floz, 0)} fl oz)<br>Mixed 1 part concentrate to ${tFix(x, 2)} water: about <b>${tFix(total / ML.gal, 2)} gal</b> to serve (${tFix(total / ML.floz / 16, 0)} × 16 oz)<br><span class="sub">Grounds hold about 2–3 g of water per g, so yields are estimates. Check against your cold brew recipe.</span>`;
+}
+function toolRatio() {
+  const m = TOOL.mode.ratio;
+  const body =
+    m === 'c2w'
+      ? `<div class="tltwo">${tIn('rc', 'Coffee', '22', 'g')}${tIn('rn', 'Ratio 1:', '16')}</div>`
+      : m === 'w2c'
+        ? `<div class="tltwo"><label class="f">Water<span class="tlu"><input name="rw" data-tl="rw" type="number" inputmode="decimal" step="any" min="0" placeholder="1" value="${esc(TOOL.val.rw || '')}">${tSel('rwu', VOL_OPTS, 'ml')}</span></label>${tIn('rn', 'Ratio 1:', '16')}</div>`
+        : `<div class="tltwo">${tIn('cc', 'Coffee', '454', 'g')}${tIn('ca', 'Brew ratio 1:', '5')}${tIn('cx', 'Dilute: water per 1 part', '1', 'parts')}</div>`;
+  return `${tBack()}<h1>Ratio & batch</h1>${tSeg('ratio', [['c2w', 'Coffee → water'], ['w2c', 'Water → coffee'], ['cold', 'Cold brew']])}
+    <div class="card"><form class="stack" data-form="tl-ratio-${m}" onsubmit="return false">${body}</form><div id="tlout" class="hint tlres" style="margin:0 14px 14px">${ratioOut()}</div></div>
+    <p class="sub" style="margin:0 4px">Common ratios: pour-over and batch brew 1:15–1:17 · espresso 1:2 by weight. The shop's recipes win over these.</p>`;
+}
+
+/* ----- dial-in helper ----- */
+const DH_TASTE = [['sour', 'Sour / thin'], ['bitter', 'Bitter / harsh'], ['weak', 'Weak / watery'], ['strong', 'Too strong'], ['good', 'Tastes good']];
+const DH_TIME = [['fast', 'Fast'], ['on', 'On time'], ['slow', 'Slow']];
+function dialAdvice(ta, ti) {
+  if (!ta || !ti) return '';
+  const A = {
+    'sour|fast': ['Grind finer.', 'The water ran through too quickly and pulled out mostly acids. Go one step finer and pull again.'],
+    'sour|on': ['Pull a little more liquid.', 'Time is fine but it is under-extracted. Add 2–4 g to the yield. If it is still sour, go a touch finer.'],
+    'sour|slow': ['Check the puck first.', 'Sour and slow usually means channeling or a dose that is too high. Re-distribute, tamp level, check the dose on the scale, then pull again.'],
+    'bitter|fast': ['Fix the puck prep.', 'Bitter and fast is a sign of channeling – water found a crack. Distribute evenly, tamp level, wipe the basket rim, then pull again before touching the grinder.'],
+    'bitter|on': ['Pull a little less liquid.', 'Time is fine but it is over-extracted. Cut 2–4 g from the yield.'],
+    'bitter|slow': ['Grind coarser.', 'The shot ran long and pulled out harsh flavors. Go one step coarser.'],
+    'weak|fast': ['Grind finer.', 'Thin and fast – go finer so the shot builds more body.'],
+    'weak|on': ['Tighten the ratio.', 'Pull less liquid for the same dose (e.g. 2 g less), or add 0.5 g to the dose and keep the yield.'],
+    'weak|slow': ['Check the dose.', 'Weak but slow is unusual – weigh the dose and check for channeling before changing the grind.'],
+    'strong|fast': ['Pull a longer shot, a touch finer.', 'Add 2–4 g to the yield and go slightly finer so the time stays on target.'],
+    'strong|on': ['Loosen the ratio.', 'Pull a little more liquid for the same dose (2–4 g more).'],
+    'strong|slow': ['Grind coarser and pull longer.', 'Go a step coarser and add 2 g to the yield.'],
+  };
+  if (ta === 'good') return ti === 'on' ? `<b>Keep it.</b> Log the dial-in so the next shift starts here.` : `<b>Tastes good – trust it.</b> The time is ${ti === 'fast' ? 'fast' : 'slow'} for the recipe, so log it with a note and tell your Lead if it keeps drifting.`;
+  const a = A[ta + '|' + ti];
+  return `<b>${a[0]}</b> ${a[1]}`;
+}
+function toolDialHelp() {
+  const sp = espSpec(), D = TOOL.dial;
+  const seg = (k, opts) => `<div class="seg tlwrap">${opts.map(([v, n]) => `<button data-tldial="${k}:${v}" aria-pressed="${D[k] === v}">${n}</button>`).join('')}</div>`;
+  const adv = dialAdvice(D.taste, D.time);
+  return `${tBack()}<h1>Dial-in helper</h1>${sp ? `<div class="hint">Recipe (${esc(sp.name)}): <b>${esc(specLine(sp))}</b></div>` : ''}
+    <h2>How does it taste?</h2>${seg('taste', DH_TASTE)}<h2>How was the time?</h2>${seg('time', DH_TIME)}
+    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Pick both to get a next step.</p>'}
+    ${on('dialin') ? `<div class="btns" style="margin-bottom:12px"><button class="btn go" data-more="dialin">Log a dial-in</button></div>` : ''}
+    <h2>Ground rules</h2><div class="card"><div class="row"><div class="txt sub">
+      Change <b>one thing at a time</b> and taste every shot. · Weigh the dose and the yield, every time. · Purge the grinder after changing the setting (a shot's worth). · Clean, dry basket; even distribution; level tamp. · Taste beats the timer: a great-tasting shot a few seconds off is still a great shot.</div></div></div>`;
+}
+
+/* ----- flavor wheel ----- */
+const WHEEL = [
+  ['Fruity', '#c8473d', 'Bright, juicy – often washed or natural coffees from high elevations.', [['Berry', 'blackberry, raspberry, blueberry, strawberry, cranberry'], ['Citrus', 'lemon, lime, orange, grapefruit, tangerine'], ['Stone fruit', 'cherry, peach, apricot, plum, nectarine'], ['Tropical', 'pineapple, mango, passion fruit, papaya, guava'], ['Orchard & grape', 'red apple, green apple, pear, white grape, red grape'], ['Dried fruit', 'raisin, prune, date, fig, dried cherry']]],
+  ['Floral', '#a85f9b', 'Delicate aromatics – easiest to catch as the cup cools.', [['Flowers', 'jasmine, rose, orange blossom, lavender, hibiscus, honeysuckle'], ['Tea-like', 'black tea, green tea, chamomile, bergamot, lemongrass']]],
+  ['Sweet', '#d29229', 'Sugar browning and ripe fruit – good roasting and good extraction.', [['Sugars', 'brown sugar, cane sugar, molasses, maple syrup, honey'], ['Caramelized', 'caramel, toffee, butterscotch, burnt sugar'], ['Vanilla & candy', 'vanilla, marshmallow, nougat, candied fruit']]],
+  ['Nutty & cocoa', '#8a5a3b', 'Comfortable, familiar flavors – common in Brazil and blends.', [['Nutty', 'almond, hazelnut, peanut, walnut, pecan, macadamia'], ['Cocoa', 'milk chocolate, dark chocolate, cocoa powder, cacao nib']]],
+  ['Spice', '#b4652c', 'Warm or sharp spice notes.', [['Warm spice', 'cinnamon, clove, nutmeg, allspice, cardamom'], ['Sharp', 'black pepper, ginger, anise']]],
+  ['Roasted', '#5b4636', 'Roast-driven flavors – pleasant in moderation, harsh when pushed.', [['Grain & toast', 'malt, toast, graham cracker, cereal, biscuit'], ['Roast', 'smoky, roasty, tobacco, burnt, ashy']]],
+  ['Sour & fermented', '#8f9a2b', 'Can be lively (winey) or a flaw (vinegar). Sour can also mean under-extracted.', [['Acids', 'tart, sour, malic (apple), citric (lemon), acetic (vinegar)'], ['Fermented', 'winey, boozy, rum, overripe, funky']]],
+  ['Green & earthy', '#4f8a4b', 'Herbal and vegetal notes – pleasant when light, a flaw when grassy.', [['Fresh', 'herbal, grassy, pea pod, under-ripe, green pepper'], ['Earthy & woody', 'earthy, woody, cedar, mushroom, leather']]],
+  ['Off-flavors', '#767b80', 'Defects – flag these. Check the beans, the grinder and the water.', [['Stale', 'papery, cardboard, flat, stale'], ['Taints', 'musty, moldy, rubbery, medicinal, potato, chemical']]],
+];
+const WHEEL_ST = [['Body', 'tea-like, light, silky, round, creamy, syrupy, heavy'], ['Acidity', 'muted, soft, balanced, bright, crisp, juicy, sharp'], ['Finish', 'short, clean, sweet, dry, lingering']];
+function wheelSvg() {
+  const C = 150, r0 = 44, r1 = 128, r2 = 142, n = WHEEL.length, step = (Math.PI * 2) / n;
+  const pt = (r, a) => [C + r * Math.sin(a), C - r * Math.cos(a)];
+  const arc = (ra, rb, a0, a1) => {
+    const [x0, y0] = pt(rb, a0), [x1, y1] = pt(rb, a1), [x2, y2] = pt(ra, a1), [x3, y3] = pt(ra, a0), lg = a1 - a0 > Math.PI ? 1 : 0;
+    return `M${x0.toFixed(1)},${y0.toFixed(1)} A${rb},${rb} 0 ${lg} 1 ${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} A${ra},${ra} 0 ${lg} 0 ${x3.toFixed(1)},${y3.toFixed(1)}Z`;
+  };
+  let g = '';
+  WHEEL.forEach(([name, col, , subs], i) => {
+    const a0 = i * step, a1 = a0 + step, mid = a0 + step / 2, sel = TOOL.cat === i, dim = TOOL.cat >= 0 && !sel;
+    const off = sel ? 7 : 0, dx = off * Math.sin(mid), dy = -off * Math.cos(mid);
+    let seg = `<path d="${arc(r0, r1, a0 + 0.004, a1 - 0.004)}" style="fill:${col}"/>`;
+    subs.forEach((s, j) => {
+      const s0 = a0 + (step * j) / subs.length, s1 = a0 + (step * (j + 1)) / subs.length;
+      seg += `<path d="${arc(r1 + 2, r2, s0 + 0.006, s1 - 0.006)}" style="fill:${col};opacity:${0.45 + 0.4 * (j % 2)}"/>`;
+    });
+    const [tx, ty] = pt((r0 + r1) / 2 + 2, mid), words = name.split(' ');
+    const lines = words.length > 1 ? [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')] : [name];
+    seg += `<text x="${tx.toFixed(1)}" y="${(ty - (lines.length - 1) * 6 + 4).toFixed(1)}" text-anchor="middle" class="tlwt">${lines.map((l, k) => `<tspan x="${tx.toFixed(1)}" dy="${k ? 12 : 0}">${esc(l)}</tspan>`).join('')}</text>`;
+    g += `<g data-fw="${i}" role="button" tabindex="0" aria-label="${esc(name)}" aria-pressed="${sel}" class="tlwseg" style="transform:translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px);opacity:${dim ? 0.45 : 1}">${seg}</g>`;
+  });
+  const cn = TOOL.notes.length;
+  g += `<circle cx="${C}" cy="${C}" r="${r0 - 4}" class="tlwc" data-fw="-1"/><text x="${C}" y="${C - 2}" text-anchor="middle" class="tlwcn">${cn || '•'}</text><text x="${C}" y="${C + 12}" text-anchor="middle" class="tlwcs">${cn ? 'picked' : 'tap a slice'}</text>`;
+  return `<svg class="tlwheel" viewBox="0 0 300 300" aria-label="Flavor wheel">${g}</svg>`;
+}
+const tlChip = (attr, val, onn, label) => `<button class="tlchip" ${attr}="${esc(val)}" aria-pressed="${onn}">${esc(label || val)}</button>`;
+function notesText() {
+  const st = WHEEL_ST.map(([k]) => TOOL.st[k] && k + ': ' + TOOL.st[k]).filter(Boolean);
+  return [TOOL.notes.length ? TOOL.notes.join(', ') : '', ...st].filter(Boolean).join(' · ');
+}
+function toolWheel() {
+  const c = WHEEL[TOOL.cat];
+  return `${tBack()}<h1>Flavor wheel</h1><p class="sub" style="margin:-4px 4px 8px">Smell and taste first, then tap a slice to find the words. Start broad (fruity?) and narrow down (citrus → orange).</p>
+    <div class="card" style="padding:10px">${wheelSvg()}</div>
+    ${c ? `<h2 style="color:${c[1]}">${esc(c[0])}</h2><p class="sub" style="margin:-4px 4px 8px">${esc(c[2])}</p><div class="card" style="padding:4px 12px 12px">${c[3].map(([s, words]) => `<div class="tlsub"><b>${esc(s)}</b><div class="tlchips">${words.split(', ').map((w) => tlChip('data-fwpick', w, TOOL.notes.indexOf(w) >= 0)).join('')}</div></div>`).join('')}</div>` : ''}
+    <h2>Body, acidity & finish</h2><div class="card" style="padding:4px 12px 12px">${WHEEL_ST.map(([k, words]) => `<div class="tlsub"><b>${k}</b><div class="tlchips">${words.split(', ').map((w) => tlChip('data-fwst', k + '|' + w, TOOL.st[k] === w, w)).join('')}</div></div>`).join('')}</div>
+    <h2>Tasting notes</h2><div class="card"><div class="row"><div class="txt" id="tlnotes">${notesText() ? esc(notesText()) : '<span class="sub">Tap words to build the note.</span>'}</div></div>
+    <div class="btns" style="padding:0 14px 14px"><button class="btn go" data-tlcopy="notes" ${notesText() ? '' : 'disabled'}>Copy</button><button class="btn" data-fwclear ${notesText() ? '' : 'disabled'}>Clear</button></div></div>
+    <p class="sub" style="margin:0 4px">Tip for guests: pick two or three notes they'll recognize ("milk chocolate, cherry, brown sugar"), not ten.</p>`;
+}
+
+/* ----- cupping ----- */
+const CUP_STEPS = [
+  [null, 'Set up', 'Roast samples light-medium, rested 8–24 hours. Five cups per coffee (it checks consistency). Clean, odor-free water at 200°F (93°C).'],
+  [null, 'Weigh and grind', '8.25 g per 150 ml of water (scale to your cups – about 1:18). Grind each cup separately, a little coarser than drip, and purge the grinder with a bit of the next coffee between samples.'],
+  [null, 'Dry fragrance', 'Within 15 minutes of grinding, smell the dry grounds. Note what you get before any water touches them.'],
+  [0, 'Pour', 'Start the timer. Pour to the brim, making sure all the grounds are wet. Don\'t touch the cups now.'],
+  [240, 'Break the crust', 'At 4:00, break the crust with three gentle stirs at the front of the cup, nose close. This is the wet aroma.'],
+  [300, 'Skim', 'Skim the foam and floating grounds with two spoons. Rinse spoons in hot water between cups.'],
+  [480, 'First taste (hot)', 'Around 8–10 minutes (about 160°F / 71°C): slurp hard to spray the palate. Flavor and aftertaste first.'],
+  [720, 'As it cools', 'Around 140–160°F: acidity, body and balance. Keep tasting each cup in turn.'],
+  [1080, 'Near room temperature', 'Sweetness, uniformity across the five cups and clean cup. Flavors change a lot as it cools – note them.'],
+  [1500, 'Finish and score', 'Stop at about 70°F (21°C). Total the scores, then compare and talk it through.'],
+];
+const CUP_ATTR = [['frag', 'Fragrance / aroma'], ['flav', 'Flavor'], ['after', 'Aftertaste'], ['acid', 'Acidity'], ['body', 'Body'], ['bal', 'Balance'], ['over', 'Overall']];
+const CUP_CUPS = [['uni', 'Uniformity'], ['clean', 'Clean cup'], ['sweet', 'Sweetness']];
+const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const cupElapsed = () => (TOOL.cup.start ? (Date.now() - TOOL.cup.start) / 1000 : 0) + TOOL.cup.held;
+function cupScore() {
+  const att = CUP_ATTR.reduce((a, [k]) => a + (tNum('cs_' + k) == null ? 7.5 : tNum('cs_' + k)), 0);
+  const cups = CUP_CUPS.reduce((a, [k]) => a + TOOL.cups[k].filter(Boolean).length * 2, 0);
+  const def = 2 * (tNum('cs_taint') || 0) + 4 * (tNum('cs_fault') || 0);
+  const tot = att + cups - def;
+  return { att, cups, def, tot, grade: tot >= 90 ? 'Outstanding' : tot >= 85 ? 'Excellent' : tot >= 80 ? 'Very good · specialty' : 'Below specialty (under 80)' };
+}
+const cupCur = () => {
+  if (!TOOL.cup.start && !TOOL.cup.held) return null;
+  const c = CUP_STEPS.filter((x) => x[0] != null && cupElapsed() >= x[0]).pop();
+  return c ? c[0] : null;
+};
+function cupNext() {
+  const s = cupElapsed(), timed = CUP_STEPS.filter((x) => x[0] != null);
+  const cur = timed.filter((x) => s >= x[0]).pop(), nxt = timed.find((x) => x[0] > s);
+  return TOOL.cup.start || TOOL.cup.held ? `Now: <b>${esc(cur ? cur[1] : 'Pour')}</b>${nxt ? ` · next: ${esc(nxt[1])} in ${mmss(nxt[0] - s)}` : ''}${TOOL.cup.start ? '' : ' · paused'}` : 'Tap Start when you begin the pour.';
+}
+function cupTick() {
+  const el = $('#cuptime');
+  if (!el) return;
+  const s = cupElapsed(), timed = CUP_STEPS.filter((x) => x[0] != null);
+  const cur = timed.filter((x) => s >= x[0]).pop(), nxt = timed.find((x) => x[0] > s);
+  el.textContent = mmss(s);
+  const n = $('#cupnext');
+  if (n) n.innerHTML = cupNext();
+  document.querySelectorAll('[data-cupstep]').forEach((r) => r.classList.toggle('tlnow', cur && r.dataset.cupstep === String(cur[0])));
+  if (cur && TOOL.cup.lastCue !== cur[0] && TOOL.cup.start) {
+    if (TOOL.cup.lastCue != null && navigator.vibrate) navigator.vibrate(300);
+    TOOL.cup.lastCue = cur[0];
+  }
+}
+setInterval(() => {
+  if (TOOL.cup.start) cupTick();
+}, 500);
+function cupOut() {
+  const S = cupScore();
+  return `<b>Total ${S.tot.toFixed(2)}</b> <span class="pill ${S.tot >= 85 ? 'ok' : S.tot >= 80 ? 'mute' : 'warn'}">${S.grade}</span><div class="sub">Attributes ${S.att.toFixed(2)} + cups ${S.cups} − defects ${S.def}</div>`;
+}
+function toolCupping() {
+  const running = !!TOOL.cup.start;
+  const nSaved = (data.cuppings || []).length;
+  return `${tBack()}<h1>Cupping guide</h1>
+    ${cupSaveCan() ? `<div class="card">${rowBtn('data-tool="cuplog"', `<div class="txt"><b>Cupping records</b><div class="sub">${nSaved ? nSaved + ' saved · revisit, edit or download as PDF' : 'Saved score sheets show here'}</div></div><span>›</span>`)}</div>` : ''}
+    <div class="card tltimer"><div class="row"><div class="txt"><div id="cuptime" class="tlclock">${mmss(cupElapsed())}</div><div class="sub" id="cupnext">${cupNext()}</div></div></div>
+      <div class="btns" style="padding:0 14px 14px"><button class="btn go" data-cuptimer="${running ? 'pause' : 'start'}">${running ? 'Pause' : TOOL.cup.held ? 'Resume' : 'Start'}</button><button class="btn" data-cuptimer="reset" ${running || TOOL.cup.held ? '' : 'disabled'}>Reset</button></div></div>
+    <h2>Steps</h2><div class="card">${CUP_STEPS.map(([t, n, d], i) => `<div class="row tlstep${t != null && cupCur() === t ? ' tlnow' : ''}" ${t != null ? `data-cupstep="${t}"` : ''}><span class="tlnum">${t != null ? mmss(t) : i + 1}</span><div class="txt"><b>${n}</b><div class="sub">${d}</div></div></div>`).join('')}</div>
+    <h2 id="cupsheet">Score sheet</h2><div class="card"><form class="stack" data-form="tl-cup" onsubmit="return false">
+      ${TOOL.edit ? `<div class="hint" style="margin:0">Editing a saved cupping. <button type="button" class="lnk" data-cupnew>Start a new sheet instead</button></div>` : ''}
+      <label class="f">Session<input name="cs_session" data-tl="cs_session" type="text" maxlength="80" placeholder="e.g. Weekly calibration" value="${esc(TOOL.val.cs_session || '')}"></label>
+      <label class="f">Coffee<input name="cs_name" data-tl="cs_name" type="text" maxlength="80" placeholder="e.g. Cauca washed, roast 12/1" value="${esc(TOOL.val.cs_name || '')}"></label>
+      ${CUP_ATTR.map(([k, n]) => {
+        const v = tNum('cs_' + k) == null ? 7.5 : tNum('cs_' + k);
+        return `<label class="f tlrange"><span><b>${n}</b> <span class="tlrv" data-rv="cs_${k}">${v.toFixed(2)}</span></span><input name="cs_${k}" data-tl="cs_${k}" type="range" min="6" max="10" step="0.25" value="${v}"></label>`;
+      }).join('')}
+      <div class="sub">6 good · 7 very good · 8 excellent · 9 outstanding. Tap a cup to mark it (2 points each).</div>
+      ${CUP_CUPS.map(([k, n]) => `<div class="tlcups"><b>${n}</b><span>${TOOL.cups[k].map((c, i) => `<button type="button" class="tlcupb" data-cupcup="${k}:${i}" aria-pressed="${!!c}" aria-label="${n} cup ${i + 1}">${i + 1}</button>`).join('')}</span></div>`).join('')}
+      <div class="tltwo">${tIn('cs_taint', 'Cups with a taint', '0', '−2 each', 'max="5" step="1"')}${tIn('cs_fault', 'Cups with a fault', '0', '−4 each', 'max="5" step="1"')}</div>
+      <label class="f">Notes<textarea name="cs_notes" data-tl="cs_notes" rows="3" maxlength="1500" placeholder="Flavors, what stood out, defects you found">${esc(TOOL.val.cs_notes || '')}</textarea></label>
+      ${notesText() ? `<button type="button" class="btn sm" data-cupwheel style="justify-self:start">＋ Add flavor wheel notes (${esc(notesText().slice(0, 40))}${notesText().length > 40 ? '…' : ''})</button>` : ''}
+    </form><div id="tlout" class="hint tlres" style="margin:0 14px 10px">${cupOut()}</div>
+    <div class="btns" style="padding:0 14px 14px">${cupSaveCan() ? `<button class="btn go" data-cupsave ${TOOL.busy ? 'disabled' : ''}>${TOOL.busy ? 'Saving…' : TOOL.edit ? 'Save changes' : 'Save cupping'}</button>` : ''}<button class="btn" data-tlcopy="cup">Copy scores</button><button class="btn" data-cupclear>Clear sheet</button></div>
+    ${cupSaveCan() || !lead() ? '' : '<p class="sub" style="margin:0 14px 14px">Saving cuppings needs the server update (Code.gs 5.24). Copy the scores for now.</p>'}</div>
+    <p class="sub" style="margin:0 4px">Follows the classic SCA cupping form (100 points; 80+ is specialty). The SCA's newer CVA form scores differently.</p>`;
+}
+
+/* ----- drawer calculator ----- */
+const BILLS = [100, 50, 20, 10, 5, 2, 1], COINS = [['q', 'Quarters', 0.25], ['d', 'Dimes', 0.1], ['n', 'Nickels', 0.05], ['p', 'Pennies', 0.01]];
+function drawerCalc() {
+  const base = tNum('db') || (data && data.drawerBase) || 200;
+  let bills = 0, coins = 0;
+  BILLS.forEach((b) => (bills += (tNum('b' + b) || 0) * b));
+  COINS.forEach(([k, , v]) => (coins += (tNum('c' + k) || 0) * v));
+  coins += tNum('cr') || 0;
+  const t = Math.round((bills + coins) * 100) / 100, r = Math.round(t), dep = Math.max(0, r - base);
+  let left = dep;
+  const pull = [];
+  BILLS.forEach((b) => {
+    const n = Math.min(tNum('b' + b) || 0, Math.floor(left / b));
+    if (n > 0) {
+      pull.push(n + ' × $' + b);
+      left -= n * b;
+    }
+  });
+  const exp = tNum('dx');
+  return { base, bills, coins, t, dep, pull, left, diff: exp == null ? null : Math.round((t - exp) * 100) / 100 };
+}
+function drawerOut() {
+  const o = drawerCalc();
+  if (!o.t) return 'Enter the count to see the deposit.';
+  let h = `<b>Counted $${o.t.toFixed(2)}</b> <span class="sub">(bills $${o.bills.toFixed(0)} · coins $${o.coins.toFixed(2)})</span>`;
+  if (o.t < o.base) h += `<br><b>No deposit.</b> The drawer is $${(o.base - o.t).toFixed(2)} under $${o.base}. Recount first.`;
+  else {
+    h += `<br><b>Deposit $${o.dep}</b> · leaves $${(o.t - o.dep).toFixed(2)} in the drawer`;
+    if (o.dep) h += `<br>Pull: <b>${o.pull.join(' + ') || '–'}</b>${o.left ? ` <span class="sub">– the counted bills can't make the last $${o.left}; make change from the safe or pull coins.</span>` : ''}`;
+  }
+  if (o.diff != null) h += `<br>${Math.abs(o.diff) < 0.005 ? '<span class="pill ok">Matches the POS</span>' : `<span class="pill ${Math.abs(o.diff) > 5 ? 'warn' : 'mute'}">${o.diff < 0 ? 'Short' : 'Over'} $${Math.abs(o.diff).toFixed(2)}</span> ${Math.abs(o.diff) > 5 ? 'Over $5: recount. If it stands, report it to the manager the same day.' : 'Note it with the deposit.'}`}`;
+  return h;
+}
+function toolDrawer() {
+  return `${tBack()}<h1>Drawer calculator</h1><p class="sub" style="margin:-4px 4px 10px">Enter how many of each, like Count Bills in the POS. This only does the math${on('drawer') ? ' – use <button class="lnk" data-more="drawer">Drawer count</button> to save a count' : ''}.</p>
+    <div class="card"><form class="stack" data-form="tl-drawer" onsubmit="return false">
+      <div class="drw">${BILLS.map((b) => tIn('b' + b, '$' + b + 's', '0', '', 'step="1"')).join('')}</div>
+      <div class="drw">${COINS.map(([k, n]) => tIn('c' + k, n, '0', '', 'step="1"')).join('')}${tIn('cr', 'Rolls / other', '0.00', '$')}</div>
+      <div class="tltwo">${tIn('dx', 'POS expected cash', 'Optional', '$')}${tIn('db', 'Drawer keeps', String((data && data.drawerBase) || 200), '$')}</div>
+    </form><div id="tlout" class="hint tlres" style="margin:0 14px 10px">${drawerOut()}</div>
+    <div class="btns" style="padding:0 14px 14px"><button class="btn" data-drclear>Clear</button></div></div>`;
+}
+
+/* ----- units ----- */
+const WT = { g: 1, oz: 28.3495, lb: 453.592, kg: 1000 };
+function unitsOut(k) {
+  if (k === 'w') {
+    const v = tNum('uw');
+    if (v == null) return '';
+    const g = v * WT[TOOL.val.uwu || 'g'];
+    return `${tFix(g, 1)} g · ${tFix(g / WT.oz, 2)} oz · ${tFix(g / WT.lb, 3)} lb · ${tFix(g / 1000, 3)} kg`;
+  }
+  if (k === 'v') {
+    const v = tNum('uv');
+    if (v == null) return '';
+    const ml = v * ML[TOOL.val.uvu || 'ml'];
+    return `${tFix(ml, 0)} ml · ${tFix(ml / ML.floz, 1)} fl oz · ${tFix(ml / ML.cup, 2)} cups · ${tFix(ml / ML.qt, 2)} qt · ${tFix(ml / ML.gal, 3)} gal · ${tFix(ml / 1000, 2)} L`;
+  }
+  const v = parseFloat(TOOL.val.ut);
+  if (!isFinite(v)) return '';
+  return (TOOL.val.utu || 'f') === 'f' ? `${tFix(v, 1)}°F = <b>${tFix(((v - 32) * 5) / 9, 1)}°C</b>` : `${tFix(v, 1)}°C = <b>${tFix((v * 9) / 5 + 32, 1)}°F</b>`;
+}
+function toolUnits() {
+  const row = (k, label, inName, sel) =>
+    `<label class="f">${label}<span class="tlu"><input name="${inName}" data-tl="${inName}" type="number" inputmode="decimal" step="any" ${k === 't' ? '' : 'min="0"'} value="${esc(TOOL.val[inName] == null ? '' : TOOL.val[inName])}" placeholder="0">${sel}</span></label><div class="tlres sub" data-uout="${k}">${unitsOut(k)}</div>`;
+  return `${tBack()}<h1>Unit converter</h1><div class="card"><form class="stack" data-form="tl-units" onsubmit="return false">
+    ${row('w', 'Weight', 'uw', tSel('uwu', [['g', 'g'], ['oz', 'oz'], ['lb', 'lb'], ['kg', 'kg']], 'g'))}
+    ${row('v', 'Volume', 'uv', tSel('uvu', VOL_OPTS.map((x) => (x[0] === 'ml' ? ['ml', 'ml'] : x)), 'ml'))}
+    ${row('t', 'Temperature', 'ut', tSel('utu', [['f', '°F'], ['c', '°C']], 'f'))}
+    </form></div><p class="sub" style="margin:0 4px">Water: 1 ml weighs 1 g. Milk is about 3% heavier.</p>`;
+}
+
+/* ----- cupping records: saved in the sheet's Cuppings tab, revisited here, downloaded as a branded PDF ----- */
+const cupSaveCan = () => Number(data && data.version) >= 5.24 && lead(); // cupping records: Leads and Managers only
+const cupMine = () => lead();
+const cupDay = (r) => (r.date ? shortDay(r.date) : '');
+function cupGroups() {
+  const out = [];
+  (data.cuppings || []).forEach((r) => {
+    const k = (r.session || 'No session') + '|' + r.date;
+    let g = out.find((x) => x.k === k);
+    if (!g) out.push((g = { k, name: r.session || 'No session', date: r.date, recs: [] }));
+    g.recs.push(r);
+  });
+  return out;
+}
+function toolCupLog() {
+  if (!cupSaveCan()) return `${tBack()}<h1>Cupping records</h1><div class="card"><div class="empty">${lead() ? 'Saving cuppings needs the server update (Code.gs 5.24).' : 'Cupping records are for Leads and Managers.'}</div></div>`;
+  const sel = TOOL.sel || (TOOL.sel = {}),
+    n = Object.keys(sel).filter((k) => sel[k]).length,
+    G = cupGroups();
+  return `${tBack()}<h1>Cupping records</h1><p class="sub" style="margin:-4px 4px 10px">Saved score sheets, newest first (Leads and Managers only). Tick some and download them as one PDF – it's also filed in the shop's Drive folder.</p>
+    <div class="btns" style="margin-bottom:12px"><button class="btn go" data-cuppdf="sel" ${n && !TOOL.pdfBusy ? '' : 'disabled'}>${TOOL.pdfBusy ? 'Making the PDF…' : n ? `Download PDF (${n})` : 'Tick cuppings for a PDF'}</button><button class="btn" data-tool="cupping" data-cupfresh>New score sheet</button>${n ? '<button class="btn" data-cupselnone>Clear ticks</button>' : ''}</div>
+    ${
+      G.map(
+        (g) => `<h2 style="display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.name)} · ${esc(shortDay(g.date))}</span><button class="btn sm" data-cupselg="${esc(g.k)}">${g.recs.every((r) => sel[r.id]) ? 'Untick all' : 'Tick all'}</button></h2>
+      <div class="card">${g.recs
+        .map(
+          (r) => `<div class="row"><label class="tlpick"><input type="checkbox" data-cupsel="${esc(r.id)}" ${sel[r.id] ? 'checked' : ''} aria-label="Pick ${esc(r.coffee)}"></label>
+        <button class="txt tlrecbtn" data-cupopen="${esc(r.id)}"><b>${esc(r.coffee)}</b><div class="sub">${esc(first(r.by))} · ${timeOf(r.at)}${r.notes ? ' · ' + esc(r.notes.slice(0, 50)) + (r.notes.length > 50 ? '…' : '') : ''}</div></button>
+        <span class="pill ${r.total >= 85 ? 'ok' : r.total >= 80 ? 'mute' : 'warn'}">${r.total.toFixed(2)}</span></div>`
+        )
+        .join('')}</div>`
+      ).join('') || '<div class="card"><div class="empty">No saved cuppings yet. Fill in a score sheet in the Cupping guide and tap Save.</div></div>'
+    }`;
+}
+function toolCupRec() {
+  const r = (data.cuppings || []).find((x) => x.id === TOOL.rec);
+  if (!r) return toolCupLog();
+  const cups = (k) => (r.cups[k] || [1, 1, 1, 1, 1]).map((c) => `<span class="tlcupb" aria-pressed="${!!c}" style="width:26px;height:26px;cursor:default">${c ? '✓' : ''}</span>`).join('');
+  const sc = (k) => (r.s[k] == null ? 7.5 : r.s[k]);
+  const grade = r.total >= 90 ? 'Outstanding' : r.total >= 85 ? 'Excellent' : r.total >= 80 ? 'Very good · specialty' : 'Below specialty';
+  return `<button class="btn sm" data-tool="cuplog" style="margin-bottom:6px">‹ Cupping records</button><h1>${esc(r.coffee)}</h1>
+    <p class="sub" style="margin:-4px 4px 10px">${esc(r.session || 'No session')} · ${esc(r.by)} · ${esc(cupDay(r))} ${timeOf(r.at)}</p>
+    <div class="card"><div class="row"><div class="txt"><div class="tlclock">${r.total.toFixed(2)}</div><div class="sub">${grade}</div></div></div>
+      ${CUP_ATTR.map(([k, n]) => `<div class="row"><div class="txt">${n}</div><b>${sc(k).toFixed(2)}</b></div>`).join('')}
+      ${CUP_CUPS.map(([k, n]) => `<div class="row"><div class="txt">${n}</div><span style="display:flex;gap:4px">${cups(k)}</span></div>`).join('')}
+      <div class="row"><div class="txt">Defects</div><b>${r.taint || r.fault ? [r.taint && r.taint + ' taint', r.fault && r.fault + ' fault'].filter(Boolean).join(', ') + ' (−' + (2 * r.taint + 4 * r.fault) + ')' : 'None'}</b></div>
+      ${r.notes ? `<div class="row"><div class="txt"><b>Notes</b><div class="sub" style="white-space:pre-wrap">${esc(r.notes)}</div></div></div>` : ''}</div>
+    <div class="btns"><button class="btn go" data-cuppdf="${esc(r.id)}" ${TOOL.pdfBusy ? 'disabled' : ''}>${TOOL.pdfBusy ? 'Making the PDF…' : 'Download PDF'}</button>${cupMine(r) ? `<button class="btn" data-cupedit="${esc(r.id)}">Edit</button><button class="btn" data-cupdel="${esc(r.id)}">Delete</button>` : ''}</div>`;
+}
+/** The logo as a data address, so the server can put it in the PDF (it can't reach the app's own files). */
+async function logoData() {
+  const src = brand().logo || '';
+  if (/^data:image\//.test(src)) return src;
+  try {
+    const b = await (await fetch(src)).blob();
+    return await new Promise((ok) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(String(fr.result || ''));
+      fr.onerror = () => ok('');
+      fr.readAsDataURL(b);
+    });
+  } catch (_) {
+    return '';
+  }
+}
+async function cupPdf(ids) {
+  TOOL.pdfBusy = true;
+  render();
+  try {
+    const r = await post({ fn: 'cupPdf', token: TOKEN, ids, logo: await logoData() });
+    const bin = atob(r.data),
+      bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const id = 'cup-' + Date.now();
+    viewer = { id, name: r.name.replace(/\.pdf$/, ''), file: r.name, state: 'ready', dl: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), drive: r.url || '' };
+    TOOL.pdfBusy = false;
+    render();
+    drawPdf(id, bytes);
+  } catch (e) {
+    TOOL.pdfBusy = false;
+    const m = String(e.message || e);
+    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
+    toast(m === 'timeout' ? 'The PDF took too long – try fewer cuppings' : m);
+    render();
+  }
+}
+function cupReset(keepSession) {
+  const ses = TOOL.val.cs_session;
+  Object.keys(TOOL.val)
+    .filter((k) => k.indexOf('cs_') === 0)
+    .forEach((k) => delete TOOL.val[k]);
+  if (keepSession && ses) TOOL.val.cs_session = ses;
+  CUP_CUPS.forEach(([k]) => (TOOL.cups[k] = [1, 1, 1, 1, 1]));
+  TOOL.edit = '';
+  DIRTY_FORMS.forEach((k) => k.indexOf('tl-cup') >= 0 && DIRTY_FORMS.delete(k));
+  const f = $('form[data-form="tl-cup"]');
+  if (f) f.reset();
+}
+document.addEventListener('change', (e) => {
+  const id = e.target.dataset && e.target.dataset.cupsel;
+  if (id === undefined) return;
+  (TOOL.sel || (TOOL.sel = {}))[id] = e.target.checked;
+  render();
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-cupsave], [data-cupopen], [data-cupedit], [data-cupdel], [data-cuppdf], [data-cupselg], [data-cupselnone], [data-cupnew], [data-cupfresh], [data-cupwheel]');
+  if (!b || !data) return;
+  const d = b.dataset;
+  if (d.cupfresh !== undefined) return cupReset(true); // the data-tool handler opens the sheet
+  if (d.cupnew !== undefined) {
+    cupReset(true);
+    return render();
+  }
+  if (d.cupwheel !== undefined) {
+    const t = notesText();
+    TOOL.val.cs_notes = (TOOL.val.cs_notes ? TOOL.val.cs_notes.trim() + '\n' : '') + t;
+    DIRTY_FORMS.forEach((k) => k.indexOf('tl-cup') >= 0 && DIRTY_FORMS.delete(k));
+    return render();
+  }
+  if (d.cupsave !== undefined) {
+    if (!cupSaveCan()) return toast('Update the server to Code.gs 5.24 to save cuppings');
+    if (!String(TOOL.val.cs_name || '').trim()) return toast('Name the coffee first');
+    const s = {};
+    CUP_ATTR.forEach(([k]) => (s[k] = tNum('cs_' + k) == null ? 7.5 : tNum('cs_' + k)));
+    TOOL.busy = true;
+    render();
+    const wasEdit = TOOL.edit,
+      r = await act('saveCupping', { id: TOOL.edit || '', session: TOOL.val.cs_session || '', coffee: TOOL.val.cs_name, s, cups: TOOL.cups, taint: tNum('cs_taint') || 0, fault: tNum('cs_fault') || 0, notes: TOOL.val.cs_notes || '' });
+    TOOL.busy = false;
+    if (r) {
+      toast(wasEdit ? 'Changes saved' : 'Saved – the sheet is ready for the next coffee');
+      cupReset(true);
+      if (wasEdit) {
+        TOOL.v = 'cuprec';
+        TOOL.rec = wasEdit;
+        window.scrollTo(0, 0);
+      } else {
+        const h = $('#cupsheet');
+        if (h) h.scrollIntoView();
+      }
+    }
+    return render();
+  }
+  if (d.cupopen) {
+    TOOL.v = 'cuprec';
+    TOOL.rec = d.cupopen;
+    window.scrollTo(0, 0);
+    return render();
+  }
+  if (d.cupedit) {
+    const r = (data.cuppings || []).find((x) => x.id === d.cupedit);
+    if (!r) return;
+    cupReset(false);
+    TOOL.edit = r.id;
+    Object.assign(TOOL.val, { cs_session: r.session, cs_name: r.coffee, cs_notes: r.notes, cs_taint: r.taint ? String(r.taint) : '', cs_fault: r.fault ? String(r.fault) : '' });
+    CUP_ATTR.forEach(([k]) => (TOOL.val['cs_' + k] = String(r.s[k] == null ? 7.5 : r.s[k])));
+    CUP_CUPS.forEach(([k]) => (TOOL.cups[k] = (r.cups[k] || [1, 1, 1, 1, 1]).slice()));
+    TOOL.v = 'cupping';
+    render();
+    const h = $('#cupsheet');
+    return h && h.scrollIntoView();
+  }
+  if (d.cupdel) {
+    const r = (data.cuppings || []).find((x) => x.id === d.cupdel);
+    if (!r || !confirm('Delete the cupping of ' + r.coffee + '? This can\'t be undone.')) return;
+    data.cuppings = data.cuppings.filter((x) => x.id !== r.id);
+    if (TOOL.sel) delete TOOL.sel[r.id];
+    TOOL.v = 'cuplog';
+    render();
+    const ok = await act('delCupping', { id: r.id });
+    if (ok) toast('Deleted');
+    return;
+  }
+  if (d.cuppdf) {
+    if (TOOL.pdfBusy) return;
+    const sel = TOOL.sel || {},
+      ids = d.cuppdf === 'sel' ? Object.keys(sel).filter((k) => sel[k] && (data.cuppings || []).some((r) => r.id === k)) : [d.cuppdf];
+    if (!ids.length) return toast('Tick at least one cupping');
+    return cupPdf(ids);
+  }
+  if (d.cupselg) {
+    const g = cupGroups().find((x) => x.k === d.cupselg);
+    if (!g) return;
+    const sel = TOOL.sel || (TOOL.sel = {}),
+      all = g.recs.every((r) => sel[r.id]);
+    g.recs.forEach((r) => (sel[r.id] = !all));
+    return render();
+  }
+  if (d.cupselnone !== undefined) {
+    TOOL.sel = {};
+    return render();
+  }
+});
+/** Recalculate the open tool without redrawing the page (keeps the keyboard up). */
+function toolCalc() {
+  const o = $('#tlout');
+  if (TOOL.v === 'strength' && o) o.innerHTML = strengthOut();
+  if (TOOL.v === 'ratio' && o) o.innerHTML = ratioOut();
+  if (TOOL.v === 'drawer' && o) o.innerHTML = drawerOut();
+  if (TOOL.v === 'cupping' && o) o.innerHTML = cupOut();
+  if (TOOL.v === 'units') document.querySelectorAll('[data-uout]').forEach((el) => (el.innerHTML = unitsOut(el.dataset.uout)));
+}
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset && e.target.dataset.tl;
+  if (!k) return;
+  TOOL.val[k] = e.target.value;
+  const rv = $(`[data-rv="${k}"]`);
+  if (rv) rv.textContent = Number(e.target.value).toFixed(2);
+  toolCalc();
+});
+document.addEventListener('change', (e) => {
+  const k = e.target.dataset && e.target.dataset.tl;
+  if (!k || e.target.tagName !== 'SELECT') return;
+  TOOL.val[k] = e.target.value;
+  toolCalc();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-tool], [data-tlmode], [data-tldial], [data-fw], [data-fwpick], [data-fwst], [data-fwclear], [data-tlcopy], [data-cuptimer], [data-cupcup], [data-cupclear], [data-drclear], [data-more="tools"]');
+  if (!b || !data) return;
+  const d = b.dataset;
+  if (d.more === 'tools') return void (TOOL.v = ''); // the menu always opens on the Tools list; the menu handler draws it
+  if (d.tool !== undefined) {
+    TOOL.v = d.tool;
+    tab = 'more';
+    moreView = 'tools';
+    window.scrollTo(0, 0);
+    return render();
+  }
+  if (d.tlmode) {
+    const [g, m] = d.tlmode.split(':');
+    TOOL.mode[g] = m;
+    return render();
+  }
+  if (d.tldial) {
+    const [g, m] = d.tldial.split(':');
+    TOOL.dial[g] = TOOL.dial[g] === m ? '' : m;
+    return render();
+  }
+  if (d.fw !== undefined) {
+    const i = Number(d.fw);
+    TOOL.cat = i < 0 || TOOL.cat === i ? -1 : i;
+    return render();
+  }
+  if (d.fwpick) {
+    const i = TOOL.notes.indexOf(d.fwpick);
+    if (i >= 0) TOOL.notes.splice(i, 1);
+    else TOOL.notes.push(d.fwpick);
+    return render();
+  }
+  if (d.fwst) {
+    const [g, w] = d.fwst.split('|');
+    TOOL.st[g] = TOOL.st[g] === w ? '' : w;
+    return render();
+  }
+  if (d.fwclear !== undefined) {
+    TOOL.notes = [];
+    TOOL.st = {};
+    return render();
+  }
+  if (d.tlcopy) {
+    let txt = '';
+    if (d.tlcopy === 'notes') txt = notesText();
+    else {
+      const S = cupScore();
+      txt = [(TOOL.val.cs_name || 'Cupping') + ' – ' + S.tot.toFixed(2) + ' (' + S.grade + ')', ...CUP_ATTR.map(([k, n]) => n + ': ' + (tNum('cs_' + k) == null ? 7.5 : tNum('cs_' + k)).toFixed(2)), ...CUP_CUPS.map(([k, n]) => n + ': ' + TOOL.cups[k].filter(Boolean).length * 2), 'Defects: −' + S.def].join('\n');
+    }
+    if (!txt) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Copied'), () => toast("Couldn't copy on this device"));
+    return;
+  }
+  if (d.cuptimer) {
+    const C = TOOL.cup;
+    if (d.cuptimer === 'start') {
+      C.start = Date.now();
+      if (!C.held) C.lastCue = null;
+    } else if (d.cuptimer === 'pause') {
+      C.held = cupElapsed();
+      C.start = 0;
+    } else {
+      C.start = 0;
+      C.held = 0;
+      C.lastCue = null;
+    }
+    render();
+    return cupTick();
+  }
+  if (d.cupcup) {
+    const [k, i] = d.cupcup.split(':');
+    TOOL.cups[k][i] = TOOL.cups[k][i] ? 0 : 1;
+    b.setAttribute('aria-pressed', String(!!TOOL.cups[k][i]));
+    return toolCalc();
+  }
+  if (d.cupclear !== undefined) {
+    cupReset(false);
+    return render();
+  }
+  if (d.drclear !== undefined) {
+    Object.keys(TOOL.val).filter((k) => /^(b\d+|c[qdnpr]|dx)$/.test(k)).forEach((k) => delete TOOL.val[k]);
+    DIRTY_FORMS.forEach((k) => k.indexOf('tl-drawer') >= 0 && DIRTY_FORMS.delete(k));
+    $('form[data-form="tl-drawer"]') && $('form[data-form="tl-drawer"]').reset();
+    return render();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.fw !== undefined) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
 /* ---------- shop setup (managers set the shop up from the app; Setup.gs writes it into the sheet) ---------- */
 const SETUP = { d: null, busy: false, err: '', open: '', tab: null, edit: null, q: '' };
 const setupCan = () => mgr() && Number(data && data.version) >= 5.15;
@@ -6869,7 +7592,7 @@ function searchIndex() {
   (data.announcements || []).forEach((a) => idx.push({ w: 'Announcement', t: a.title, x: a.message, a: 'data-more="news"' }));
   if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: 'data-more="handoffs"' }));
   (data.links || []).forEach((l) => idx.push({ w: 'Document', t: l.name, x: l.tier || '', a: `data-tr="doclink" data-id="${esc(l.id)}"` }));
-  [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Reminders', 'reminders', 'notifications email shift reminders', '']].filter((x) => !x[3] || on(x[3])).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
+  [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', '']].filter((x) => !x[3] || on(x[3])).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
   if (TRN.res) {
     TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
     TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: 'data-trsub="manual"' })));
@@ -7994,17 +8717,18 @@ function viewMore() {
     dialin: () => (on('dialin') ? viewDialIn() : viewMoreList()),
     handoffs: () => (hoCan() ? viewHandoffs() : viewMoreList()),
     drawer: () => (on('drawer') ? viewDrawer() : viewMoreList()),
+    tools: viewTools,
     master: viewMaster,
     setup: viewSetup,
     team: () => (mgr() ? viewTeam() : viewMoreList()),
   };
-  if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin'].indexOf(moreView) < 0) moreView = wide() ? 'news' : '';
+  if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin', 'tools'].indexOf(moreView) < 0) moreView = wide() ? 'news' : '';
   if (!views[moreView] && wide()) moreView = 'settings'; // desktop has no More list – the sidebar lists everything
   return views[moreView] ? views[moreView]() : viewMoreList();
 }
 function viewMoreList() {
   if (shop())
-    return `<h1>More</h1><div class="card">${rowBtn('data-more="news"', '<div class="txt"><b>Announcements</b></div><span>›</span>')}${(data.links || []).some((l) => !l.group) ? rowBtn('data-more="resources"', '<div class="txt"><b>Other resources</b></div><span>›</span>') : ''}</div>
+    return `<h1>More</h1><div class="card">${rowBtn('data-more="news"', '<div class="txt"><b>Announcements</b></div><span>›</span>')}${(data.links || []).some((l) => !l.group) ? rowBtn('data-more="resources"', '<div class="txt"><b>Other resources</b></div><span>›</span>') : ''}${on('tools') ? rowBtn('data-more="tools"', '<div class="txt"><b>Tools</b><div class="sub">Strength, drawer, flavor wheel, cupping</div></div><span>›</span>') : ''}</div>
     <div class="card">${rowBtn('data-more="settings"', '<div class="txt"><b>Settings</b><div class="sub">Look, sign out</div></div><span>›</span>')}</div>`;
   const pendN = mgr()
     ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length
@@ -8026,6 +8750,7 @@ function viewMoreList() {
       ${on('drawer') ? item('drawer', 'Drawer count', 'Count and close the drawer') : ''}
       ${['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on) ? rowBtn('data-tab="tests" class="mobonly"', '<div class="txt"><b>Training</b><div class="sub">Manual, study guides, tests, resources and forms</div></div><span>›</span>') : ''}
       ${Number(data.version) >= 5.04 && on('recipes') ? item('recipes', 'Recipes', 'Drink builds and prep, step by step') : ''}
+      ${on('tools') ? item('tools', 'Tools', 'Coffee strength, ratios, flavor wheel, cupping, drawer') : ''}
       ${lead() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
@@ -8766,7 +9491,7 @@ function deskMore() {
   if (shop()) {
     const it = (k, n, ic) =>
       `<button data-more="${k}" class="deskonly" ${tab === 'more' && moreView === k ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}</button>`;
-    return `<div class="tabsep deskonly" aria-hidden="true"></div>${it('news', 'Announcements', '⚑')}${(data.links || []).some((l) => !l.group) ? it('resources', 'Other resources', '❏') : ''}<div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
+    return `<div class="tabsep deskonly" aria-hidden="true"></div>${it('news', 'Announcements', '⚑')}${(data.links || []).some((l) => !l.group) ? it('resources', 'Other resources', '❏') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}<div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
   }
   const pendN = mgr()
       ? (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length
@@ -8774,7 +9499,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${setupCan() ? it('setup', 'Shop setup', '✎') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${setupCan() ? it('setup', 'Shop setup', '✎') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {
