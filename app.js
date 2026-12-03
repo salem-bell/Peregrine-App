@@ -8082,6 +8082,17 @@ async function trLoadRes() {
   TRN.busy = '';
   if (tab === 'tests') render();
 }
+/* Managers edit resource page sections right here (backend 5.25+ sends each section's sheet text as src). */
+const trCanEdit = (r) => mgr() && r && r.src && r.src.length === r.sections.length;
+function trSecEditor(i) {
+  const e = TRN.edit;
+  return `<div class="card trdoc tredit" id="trsec${i === 'new' ? 'new' : i}"><div class="trbody">
+    <label class="f">Section title<input id="tresT" value="${trEsc(e.title)}" maxlength="120"></label>
+    <label class="f">Text<textarea id="tresX" rows="14" maxlength="20000">${trEsc(e.text)}</textarea></label>
+    <div class="sub">## Heading · - bullet · 1. step · [ ] checkbox · **bold** · Note: / Tip: / Warning: makes a box · | a | b | table row · ?? Question | Answer</div>
+    <div class="btns" style="margin-top:10px"><button class="btn go" data-tr="secsave">Save</button><button class="btn sm" data-tr="seccancel">Cancel</button>${i === 'new' ? '' : '<button class="btn sm trhide" data-tr="sechide">Hide section</button>'}</div>
+  </div></div>`;
+}
 function trResView() {
   if (!TRN.res) {
     trLoadRes();
@@ -8091,7 +8102,8 @@ function trResView() {
     const r = TRN.res.resources.find((x) => x.id === TRN.doc.id);
     if (r && r.sections)
       return `<div class="btns" style="margin-bottom:4px"><button class="btn sm" data-tr="resback">‹ Resources</button></div><h2>${trEsc(r.title)}</h2>
-        ${r.sections.map((s, i) => `<div class="card trdoc" id="trsec${i}"><div class="trbody">${r.sections.length > 1 ? `<div class="trtitle">${trEsc(s.title)}</div>` : ''}${s.b.map((b) => (typeof b === 'string' ? b : b.live === 'list' ? `<div class="btns" style="margin:12px 0"><button class="btn go" data-golist="${trEsc(b.list)}">Open the ${trEsc(b.list)} checklist ›</button></div>` : `<div data-trlive="${trEsc(b.live)}"></div>`)).join('')}</div></div>`).join('')}`;
+        ${r.sections.map((s, i) => (trCanEdit(r) && TRN.edit && TRN.edit.i === i ? trSecEditor(i) : `<div class="card trdoc" id="trsec${i}"><div class="trbody">${r.sections.length > 1 || trCanEdit(r) ? `<div class="trtitle${trCanEdit(r) ? ' trtrow' : ''}"><span>${trEsc(s.title)}</span>${trCanEdit(r) && !TRN.edit ? `<button class="lnk trsecedit" data-tr="secedit" data-i="${i}">Edit</button>` : ''}</div>` : ''}${s.b.map((b) => (typeof b === 'string' ? b : b.live === 'list' ? `<div class="btns" style="margin:12px 0"><button class="btn go" data-golist="${trEsc(b.list)}">Open the ${trEsc(b.list)} checklist ›</button></div>` : `<div data-trlive="${trEsc(b.live)}"></div>`)).join('')}</div></div>`)).join('')}
+        ${trCanEdit(r) ? (TRN.edit && TRN.edit.i === 'new' ? trSecEditor('new') : TRN.edit ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm" data-tr="secadd">+ Add a section</button></div>`) : ''}`;
   }
   const item = (attrs, ic, t, sub, hue) => rowBtn(attrs, `<span class="tric" style="--hue:${hue}" aria-hidden="true">${ic}︎</span><div class="txt"><b>${t}</b><div class="sub">${sub}</div></div><span>›</span>`);
   return `<input class="search" id="trq" type="search" placeholder="Search a drink, a policy, a cleaning step…" value="${trEsc(TRN.q)}" autocomplete="off" aria-label="Search resources"><div id="trhits"></div>
@@ -8314,6 +8326,7 @@ document.addEventListener('input', (e) => {
     TRN.q = e.target.value;
     trSearch();
   }
+  if (TRN.edit && (e.target.id === 'tresT' || e.target.id === 'tresX')) TRN.edit[e.target.id === 'tresT' ? 'title' : 'text'] = e.target.value;
   if (e.target.dataset && e.target.dataset.trdep !== undefined) {
     const t = parseFloat(e.target.value),
       out = e.target.closest('.trdep').querySelector('.trdepout');
@@ -8404,6 +8417,7 @@ document.addEventListener('click', async (e) => {
       toast('Signed. Thank you!');
     } else if (a === 'doc') {
       TRN.doc = { id: d.id };
+      TRN.edit = null;
       TRN.sub = 'res';
       TRN.jump = d.i ? Number(d.i) : null;
       window.scrollTo(0, 0);
@@ -8413,6 +8427,28 @@ document.addEventListener('click', async (e) => {
       return;
     } else if (a === 'resback') {
       TRN.doc = null;
+      TRN.edit = null;
+    } else if (a === 'secedit' || a === 'secadd') {
+      const r = TRN.res.resources.find((x) => x.id === TRN.doc.id),
+        s = a === 'secedit' ? r.src[Number(d.i)] : null;
+      TRN.edit = s ? { i: Number(d.i), title: s.title, text: s.text } : { i: 'new', title: '', text: '' };
+      render();
+      const el = $('#trsec' + (s ? d.i : 'new'));
+      if (el) el.scrollIntoView({ block: 'start' });
+      return;
+    } else if (a === 'seccancel') {
+      TRN.edit = null;
+    } else if (a === 'secsave' || a === 'sechide') {
+      const r = TRN.res.resources.find((x) => x.id === TRN.doc.id),
+        e = TRN.edit,
+        s = e.i === 'new' ? null : r.src[e.i];
+      if (a === 'sechide' && !confirm('Hide this section? It stays in the sheet with Active off, so you can bring it back there.')) return;
+      if (a === 'secsave' && !String(e.title).trim()) return toast('Give the section a title');
+      b.disabled = true;
+      TRN.res = await trCall('resEdit', { mode: a === 'sechide' ? 'hide' : s ? 'save' : 'add', page: r.title, row: s && s.row, section: s && s.title, title: e.title, text: e.text });
+      TRN.idx = null;
+      TRN.edit = null;
+      toast(a === 'sechide' ? 'Section hidden' : 'Saved');
     } else if (a === 'jump') {
       const s = $('#trsec' + d.i);
       if (s) s.scrollIntoView({ behavior: 'smooth' });

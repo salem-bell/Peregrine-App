@@ -4504,3 +4504,10 @@ button.row.later .sub {
 .tlpick input { width: 22px; height: 22px; accent-color: var(--accent); }
 .tlrecbtn { all: unset; cursor: pointer; flex: 1; min-width: 0; }
 .viewer .vbar a.btn { text-decoration: none; }
+
+/* Managers: edit a resource page section in place */
+.trtitle.trtrow { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.trtitle .trsecedit { flex: none; font-size: 14px; font-weight: 600; }
+.tredit .trhide { color: #b5462b; border-color: #b5462b; margin-left: auto; }
+.tredit textarea { width: 100%; min-height: 260px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; line-height: 1.45; }
+.tredit input { width: 100%; }

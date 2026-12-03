@@ -39,7 +39,7 @@ function hr_(token, call, a) {
     me = who_(ss, token);
   a = a || {};
   if (me.role === 'Shop') throw new Error('Open Training on your own phone');
-  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
+  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
   const needLead = () => {
     if (!trLead_(me)) throw new Error('Only leads and managers can do that');
   };
@@ -56,11 +56,10 @@ function hr_(token, call, a) {
     case 'manualAck':
       return trManualAck_(ss, me, a);
     case 'resources':
-      return {
-        ok: true,
-        resources: trResourcesLive_().filter((r) => r.who !== 'lead' || trLead_(me)),
-        manual: trManualLive_().map((c) => ({ title: c.title, sections: c.sections })),
-      };
+      return trResPayload_(me);
+    case 'resEdit':
+      needMgr();
+      return trResEdit_(ss, me, a);
     case 'recipeAck':
       return trRecipeAck_(ss, me, a.ids || []);
     case 'sign':
@@ -911,7 +910,43 @@ function trManualLive_() {
   return (MEMO_.trManual = chapters);
 }
 /** The library: app links (recipes, lists) plus the pages from the Resource pages tab. */
-function trResourcesLive_() {
+function trResPayload_(me) {
+  return {
+    ok: true,
+    resources: trResourcesLive_(me.role === 'Manager').filter((r) => r.who !== 'lead' || trLead_(me)),
+    manual: trManualLive_().map((c) => ({ title: c.title, sections: c.sections })),
+  };
+}
+/** Managers edit a resource page from the app: save a section's title and text, add a section, or hide one (Active off).
+    The row is checked against the page and section title so an edit never lands on a row someone moved in the sheet. */
+function trResEdit_(ss, me, a) {
+  const sh = trTab_(ss, 'Resource pages'),
+    v = vals_(sh),
+    page = String(a.page || '').trim(),
+    title = String(a.title || '').trim(),
+    text = String(a.text || '').replace(/\r/g, '');
+  if (!page) throw new Error('Which page?');
+  if (a.mode !== 'hide' && !title) throw new Error('Give the section a title');
+  if (text.length > 20000) throw new Error('That section is too long – split it into two');
+  const same = (r) => String(r[0]).trim() === page;
+  if (a.mode === 'add') {
+    const rows = v.filter(same);
+    if (!rows.length) throw new Error('That page is no longer in the sheet. Reload and try again.');
+    const base = rows[0],
+      order = Math.max.apply(null, rows.map((r) => Number(r[6]) || 0)) + 1;
+    sh.appendRow([page, base[1], base[2], base[3], title, text, order, true]);
+  } else {
+    let i = Number(a.row) - 2;
+    const fits = (k) => v[k] && same(v[k]) && String(v[k][4]).trim() === String(a.section || '').trim();
+    if (!fits(i)) i = v.findIndex((r, k) => fits(k));
+    if (i < 0) throw new Error('That section changed in the sheet. Reload and try again.');
+    if (a.mode === 'hide') sh.getRange(i + 2, 8).setValue(false);
+    else sh.getRange(i + 2, 5, 1, 2).setValues([[title, text]]);
+  }
+  dirty_('Resource pages');
+  return trResPayload_(me);
+}
+function trResourcesLive_(withSrc) {
   const ss = SpreadsheetApp.getActive();
   if (!ss.getSheetByName('Resource pages') || ss.getSheetByName('Resource pages').getLastRow() < 2) trSeedContent_(ss);
   const fixed = [
@@ -923,6 +958,7 @@ function trResourcesLive_() {
   ];
   const pages = [];
   rv_(ss, 'Resource pages')
+    .map((r, k) => r.concat([k + 2])) // sheet row, last column
     .filter((r) => String(r[0]).trim() && String(r[4]).trim() && trOn_(r[7]))
     .sort((a, b) => (Number(a[6]) || 0) - (Number(b[6]) || 0))
     .forEach((r) => {
@@ -940,6 +976,7 @@ function trResourcesLive_() {
           })
         );
       p.sections.push({ title: String(r[4]).trim(), b: trMd_(trFill_(r[5])) });
+      if (withSrc) (p.src = p.src || []).push({ row: r[r.length - 1], title: String(r[4]).trim(), text: String(r[5] || '') });
     });
   return fixed.concat(pages);
 }
