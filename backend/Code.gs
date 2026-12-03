@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.30';
+const VERSION = '5.31';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -7098,9 +7098,17 @@ function parseSalesCsv_(text, fallbackDay, tz) {
   if (hi >= 0) {
     const head = rows[hi],
       col = {};
+    // several columns can mean tips (SkyTab's Tip Report has Total Gratuity, Adjusted, Gross and Net Tips): take the real
+    // tips over gratuity – Gross first (the whole pool), then Net, Adjusted, the rest; gratuity only when nothing else
+    const tipRank = (c) => {
+      const l = salesLabel_(c);
+      return /gross/.test(l) ? 1 : /net/.test(l) ? 2 : /adjusted/.test(l) ? 3 : /gratuit/.test(l) ? 9 : 5;
+    };
     head.forEach((c, i) => {
       const k = salesKey_(c);
-      if (k && !(k in col)) col[k] = i;
+      if (!k) return;
+      if (!(k in col)) col[k] = i;
+      else if (k === 'tips' && tipRank(c) < tipRank(head[col[k]])) col[k] = i;
     });
     const dateCol = head.findIndex((c) => /^(business\s*)?(date|day)$/i.test(salesLabel_(c)));
     const body = rows.slice(hi + 1).filter((r) => r.some((c) => salesNum_(c) !== null));
