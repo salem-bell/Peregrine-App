@@ -12,7 +12,8 @@
  * Nothing else in the inbox is touched: only emails matching SEARCH with a CSV attached are read, and only the CSV is copied.
  */
 const SHEET_ID = '1U7DjMrpCFido4bXj6vy-gcjd08JdIF0z7DbIMjRZBww'; // Richardson Team App
-const SEARCH = 'has:attachment newer_than:3d (lighthouse OR skytab OR shift4 OR harbortouch)';
+// Lighthouse subscriptions are named "Sales Report" and "Tip Report" (Dec 2026); the sender words catch older names.
+const SEARCH = 'has:attachment newer_than:3d (lighthouse OR skytab OR shift4 OR harbortouch OR subject:"Sales Report" OR subject:"Tip Report")';
 
 function setupRelay() {
   ScriptApp.getProjectTriggers()
