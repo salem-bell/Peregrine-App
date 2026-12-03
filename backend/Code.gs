@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.34';
+const VERSION = '5.35';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -894,6 +894,7 @@ function doPost(e) {
     return json_({ error: 'Bad request' });
   }
   MEMO_ = {};
+  REQ_ = { t0: Date.now(), fn: String(body.fn || ''), call: body.call ? String(body.call) : undefined };
   try {
     if (body.fn === 'info') return json_(info_());
     if (body.fn === 'signIn') return json_(signIn_(body.name, body.code));
@@ -945,7 +946,18 @@ function doPost(e) {
     return json_({ error: String((err && err.message) || err).replace(/^Error:\s*/, '') });
   }
 }
+/* Timing: one line per request in Apps Script › Executions (click a run to see it), so slow requests show what they were:
+   which call or actions, how long it waited for the lock, how long building the data took and which sections it rebuilt. */
+let REQ_ = null;
 function json_(o) {
+  if (REQ_)
+    try {
+      REQ_.ms = Date.now() - REQ_.t0;
+      delete REQ_.t0;
+      if (o && o.error) REQ_.error = String(o.error).slice(0, 80);
+      console.log('[timing] ' + JSON.stringify(REQ_));
+      REQ_ = null;
+    } catch (e) {}
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -1137,9 +1149,13 @@ function api_(token, p) {
   // Several edits can arrive in one request (the app batches quick changes): one lock, one rebuild of the data.
   const batch = Array.isArray(p.actions),
     list = batch ? p.actions.slice(0, 50) : p.action ? [p] : [];
+  if (REQ_) REQ_.who = me.role;
   if (list.length) {
-    const lock = LOCK_();
+    if (REQ_) REQ_.acts = list.map((a) => String(a.action)).join(',');
+    const lock = LOCK_(),
+      tw = Date.now();
     lock.waitLock(20000);
+    if (REQ_) REQ_.lockWait = Date.now() - tw;
     const touched = [],
       ids = {},
       results = [];
@@ -1161,7 +1177,10 @@ function api_(token, p) {
       dirty_(touched);
       lock.releaseLock();
     }
-    const out = state_(ss, who_(ss, token), batch && p.slim, p.have);
+    if (REQ_) REQ_.write = Date.now() - t0;
+    const ts = Date.now(),
+      out = state_(ss, who_(ss, token), batch && p.slim, p.have);
+    if (REQ_) REQ_.state = Date.now() - ts;
     if (batch) out.results = results;
     else if (results[0] !== null) out.result = results[0];
     out.ms = Date.now() - t0;
@@ -1180,7 +1199,9 @@ function api_(token, p) {
     out.ms = Date.now() - t0;
     return out;
   } // older weeks, fetched only when someone pages back
-  const out = state_(ss, me, false, p.have);
+  const ts = Date.now(),
+    out = state_(ss, me, false, p.have);
+  if (REQ_) REQ_.state = Date.now() - ts;
   out.ms = Date.now() - t0;
   return out;
 }
@@ -1247,6 +1268,7 @@ function state_(ss, me, slim, have) {
       same.push(name);
       return false;
     }
+    if (REQ_) (REQ_.built = REQ_.built || []).push(name);
     return true;
   };
   if (isMgr && rv_(ss, 'Users').some((r) => String(r[0]).trim() && (!r[6] || !/^\d{4}$/.test(String(r[2]))))) {

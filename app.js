@@ -404,7 +404,7 @@ async function post(body, o) {
   const isRead = body.fn === 'api' && !(body.p && (body.p.action || body.p.actions));
   const ctl = new AbortController(),
     rec = { ctl, at: Date.now(), read: isRead },
-    t = setTimeout(() => ctl.abort(), isRead ? 20000 : 45000);
+    t = setTimeout(() => ctl.abort(), isRead ? 35000 : 50000); // a busy Sheet can take 20–40 s; giving up early only meant asking again
   INFLIGHT.add(rec);
   try {
     const res = await fetch(API, {
@@ -418,8 +418,10 @@ async function post(body, o) {
     return out;
   } catch (e) {
     const m = e.name === 'AbortError' ? 'timeout' : String(e.message || e);
-    // a load that timed out, got cut off, or was cancelled after the phone slept: one quick retry (never for saves, which might already have gone through)
-    if (isRead && !(o && o.retried) && !/^signin/.test(m) && (m === 'timeout' || /fetch|network|load/i.test(m)))
+    // a load that got cut off, or was cancelled after the phone slept: one quick retry (never for saves, which might already
+    // have gone through). A load that simply took too long is not asked again: the Sheet is still working on the first one,
+    // and a second request only queues behind it and slows everyone down.
+    if (isRead && !(o && o.retried) && !/^signin/.test(m) && (/fetch|network|load/i.test(m) || (m === 'timeout' && rec.woke)))
       return post(body, { retried: true });
     throw new Error(m);
   } finally {
@@ -475,7 +477,10 @@ async function edgeLoad() {
 function unstick() {
   const now = Date.now();
   INFLIGHT.forEach((r) => {
-    if (r.read && now - r.at > 4000) r.ctl.abort();
+    if (r.read && now - r.at > 4000) {
+      r.woke = true; // cancelled because the phone slept, not because the server was slow: worth one retry
+      r.ctl.abort();
+    }
   });
 }
 // Answers can arrive out of order: show only the newest, and never let a background refresh overwrite a change that is still saving.
@@ -691,7 +696,17 @@ async function flush() {
   saving();
   if (queue.length) flush();
 }
-async function refresh(p, o) {
+/* One plain load at a time: opening the app, coming back to it, the 90-second timer and "back online" can all ask
+   within a second of each other, and each one used to become its own request to the Sheet (three at once, each slower
+   than one). A plain load asked for while another is out shares its answer. */
+let readFlight = null;
+function refresh(p, o) {
+  if (p || (o && (o.fresh || o.edgeOnly))) return refreshNow(p, o);
+  if (readFlight) return readFlight;
+  readFlight = refreshNow(p, o).finally(() => (readFlight = null));
+  return readFlight;
+}
+async function refreshNow(p, o) {
   if (!TOKEN) {
     data = null;
     render();
