@@ -1201,6 +1201,7 @@ function trGradeSave_(ss, me, a) {
     if (a.final) {
       if (marks.some((m) => !m)) throw new Error('Grade every question first');
       book.getSheetByName(s.tab).getRange(s.row, 3, 1, 4).setValues([['Graded', ok + '/' + n, pass ? 'Pass' : 'Not yet', overall]]);
+      dirty_('Test results'); // the app's cached copy of the results tabs
       (ss.getSheetByName('Audit') || (buildTab_(ss, 'Audit'), ss.getSheetByName('Audit'))).appendRow([new Date(), me.name, 'Graded ' + s.test + ' for ' + s.name + ': ' + (pass ? 'Pass' : 'Not yet') + ' ' + ok + '/' + n]);
     }
     return { ok: true, count: ok, n, pass, critical: bad, final: !!a.final };

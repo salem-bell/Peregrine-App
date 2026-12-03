@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.36';
+const VERSION = '5.37';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1147,6 +1147,7 @@ function activeMap_(ss, users, me) {
   return out;
 }
 
+const QUICK_ACTIONS_ = ['read', 'readHandoff', 'donePrep', 'pinChat'];
 function api_(token, p) {
   const t0 = Date.now(),
     ss = SpreadsheetApp.getActive(),
@@ -1183,6 +1184,12 @@ function api_(token, p) {
       lock.releaseLock();
     }
     if (REQ_) REQ_.write = Date.now() - t0;
+    // Taps the app has already shown (read an announcement or handoff, tick prep, pin a chat) don't wait for the whole
+    // data rebuild: the reply just confirms them, and the fresh data comes from the fast-loading copy within a minute.
+    if (list.every((a) => QUICK_ACTIONS_.indexOf(String(a.action)) >= 0) && !results.some((r) => r && r.error)) {
+      if (REQ_) REQ_.quick = true;
+      return { ok: true, version: VERSION, partial: true, updated: new Date().toISOString(), edge: dataLive_(ss) ? setting_(ss, 'Data service address').replace(/\/+$/, '') : '', results, ms: Date.now() - t0 };
+    }
     const ts = Date.now(),
       out = state_(ss, who_(ss, token), batch && p.slim, p.have);
     if (REQ_) REQ_.state = Date.now() - ts;
@@ -3886,10 +3893,9 @@ function level1Results_(ss) {
       rows = vals_(ss.getSheetByName('Tests')).filter((r) => String(r[0]).trim());
     const t =
       rows.find((r) => /[?&]level=1\b/.test(String(r[1]))) || rows.find((r) => /level\s*(i|1)\b/i.test(String(r[0])));
-    const sh =
-      id && t ? SpreadsheetApp.openById(id).getSheetByName(String(t[2] || '').trim() || String(t[0]).trim()) : null;
-    if (sh)
-      vals_(sh).forEach((x) => {
+    const all = id && t ? resultsRows_(ss, String(t[2] || '').trim() || String(t[0]).trim()) : null;
+    if (all)
+      all.forEach((x) => {
         if (String(x[0]) === 'Submitted' || !String(x[1]).trim()) return; // header rows (including later ones after a question update)
         const k = norm(x[1]),
           res = String(x[4] || '').trim(),
@@ -4013,13 +4019,42 @@ function trainDoc_(ss, id, me, tz) {
   return doc.getUrl();
 }
 /** Each test with this person's latest result (from the results sheet) and whether it's unlocked. */
-function tests_(ss, me) {
-  const portal = setting_(ss, 'Test portal').replace(/[?#].*$/, '');
-  let book = null;
+/* The test results live in another spreadsheet (Settings › Test results sheet). Opening it and reading every results tab
+   took several seconds on each Training open, Progress load and fast-loading push. Its tabs are now kept in the script
+   cache for up to 5 minutes (sooner when a manager grades in the app); results that arrive from the test portal show
+   within 5 minutes. */
+function resultsBook_(ss, peek) {
+  if (peek && driveId_(setting_(ss, 'Test results sheet'))) return true; // only "is one set up?" – no need to open it
+  if ('resBook' in MEMO_) return MEMO_.resBook;
+  let b = null;
   try {
     const id = driveId_(setting_(ss, 'Test results sheet'));
-    if (id) book = SpreadsheetApp.openById(id);
+    if (id) b = SpreadsheetApp.openById(id);
   } catch (_) {}
+  return (MEMO_.resBook = b);
+}
+function resultsRows_(ss, tab) {
+  const k = 'RES:' + tab;
+  if (k in MEMO_) return MEMO_[k];
+  const c = CACHE_(),
+    key = 'V' + VERSION + ':' + k + ':' + gen_('Test results') + ':' + Math.floor(Date.now() / 3e5);
+  const hit = cacheGet_(c, key);
+  if (hit)
+    try {
+      const v = JSON.parse(hit);
+      return (MEMO_[k] = v ? unpack_(v) : null);
+    } catch (e) {}
+  const book = resultsBook_(ss),
+    sh = book && book.getSheetByName(tab),
+    v = sh ? vals_(sh) : null;
+  MEMO_[k] = v;
+  try {
+    cachePut_(c, key, JSON.stringify(v ? pack_(v) : null), 600);
+  } catch (e) {}
+  return v;
+}
+function tests_(ss, me) {
+  const portal = setting_(ss, 'Test portal').replace(/[?#].*$/, '');
   const mine = (n) =>
     String(n || '')
       .trim()
@@ -4033,11 +4068,10 @@ function tests_(ss, me) {
     .filter((r) => r[0] && testSees_(me, r))
     .sort((a, b) => (Number(a[5]) || 0) - (Number(b[5]) || 0));
   rows.forEach((r) => {
-    const tabName = String(r[2] || '');
-    if (!book || !tabName) return;
-    const sh = book.getSheetByName(tabName);
-    if (!sh) return;
-    const v = vals_(sh).filter((x) => {
+    const tabName = String(r[2] || ''),
+      all = tabName ? resultsRows_(ss, tabName) : null;
+    if (!all) return;
+    const v = all.filter((x) => {
       const n = mine(x[1]);
       return n === meN || (meN.indexOf(' ') < 0 && n.split(' ')[0] === first);
     });
@@ -4081,12 +4115,7 @@ function tests_(ss, me) {
 }
 /** For managers: every active person and where they stand on each test (from the results sheet). */
 function testTeam_(ss) {
-  let book = null;
-  try {
-    const id = driveId_(setting_(ss, 'Test results sheet'));
-    if (id) book = SpreadsheetApp.openById(id);
-  } catch (_) {}
-  if (!book) return null;
+  if (!resultsBook_(ss, true)) return null;
   const norm = (n) =>
     String(n || '')
       .trim()
@@ -4119,9 +4148,9 @@ function testTeam_(ss) {
   const grid = {},
     unmatched = {};
   tests.forEach((t) => {
-    const sh = book.getSheetByName(t.tab);
-    if (!sh) return;
-    vals_(sh).forEach((x) => {
+    const all = resultsRows_(ss, t.tab);
+    if (!all) return;
+    all.forEach((x) => {
       if (String(x[0]) === 'Submitted' || !String(x[1]).trim()) return; // header rows (including later ones after a question update)
       const who = whose(x[1]);
       if (!who) {

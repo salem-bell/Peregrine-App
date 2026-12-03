@@ -496,6 +496,7 @@ async function edgeLoad() {
       return null;
     }
     if (at < lastWriteAt) {
+      edgeOlder = true;
       edgeWhy = 'Cloudflare copy (' + Math.round((Date.now() - at) / 1000) + 's old) is older than your last save';
       return null;
     }
@@ -518,7 +519,8 @@ async function edgeLoad() {
 }
 /* Connection check (More › Settings): the last few loads – from Cloudflare (fast) or the Sheet (slow), how long they took,
    and why Cloudflare wasn't used. So "it's slow" can be answered from the phone itself. */
-let edgeWhy = '';
+let edgeWhy = '',
+  edgeOlder = false;
 let LOADS = (() => {
   try {
     return JSON.parse(load('pt-loads') || '[]');
@@ -792,11 +794,16 @@ async function refreshNow(p, o) {
   let got = null,
     err = null;
   edgeWhy = '';
+  edgeOlder = false;
   const tL = Date.now();
-  let viaSheet = false;
+  let viaSheet = false,
+    skipped = false;
   try {
     got = (!isAct && !(o && o.fresh) && (await edgeLoad())) || null;
-    if (!got && !(o && o.edgeOnly)) {
+    // Right after your own save, the Cloudflare copy is a minute behind it. A background load then keeps what's on screen
+    // (your change is already showing) instead of asking the slow Sheet; the next load after the copy catches up uses it.
+    skipped = !got && !isAct && !p && !(o && o.fresh) && edgeOlder && Date.now() - lastWriteAt < 180000;
+    if (!got && !skipped && !(o && o.edgeOnly)) {
       viaSheet = true;
       if (!edgeWhy) edgeWhy = isAct ? 'a save' : o && o.fresh ? 'checking with the Sheet' : !EDGE ? 'fast loading not set up on this phone' : '';
       const t1 = Date.now();
@@ -807,7 +814,7 @@ async function refreshNow(p, o) {
     err = e;
     if (viaSheet) loadLog({ src: 'Sheet', ms: Date.now() - tL, why: edgeWhy, err: String(e.message || e) === 'timeout' ? 'timed out' : String(e.message || e).slice(0, 60) });
   }
-  if (!got && !err && o && o.edgeOnly) return null;
+  if (!got && !err && ((o && o.edgeOnly) || skipped)) return null;
   if (got && got.edge !== undefined && got.edge !== EDGE) {
     EDGE = got.edge;
     save('pt-edge', EDGE);
