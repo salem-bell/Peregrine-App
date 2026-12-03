@@ -6820,7 +6820,7 @@ function payroll_(token, call, args) {
   if (me.role !== 'Manager') throw new Error('Only managers see payroll');
   if (call === 'get') return payReport_(ss, String(args.date || ''));
   const tz = ss.getSpreadsheetTimeZone(),
-    lock = LockService.getScriptLock();
+    lock = LOCK_();
   lock.waitLock(25000);
   const audit = (what) => {
     if (!ss.getSheetByName('Audit')) buildTab_(ss, 'Audit');
