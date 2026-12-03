@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.35';
+const VERSION = '5.36';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -430,6 +430,11 @@ const SETTINGS = [
     'Test results sheet',
     '',
     'The sheet the tests write results to. The app shows each person their own results.',
+  ],
+  [
+    'Lead scoring rubric',
+    '',
+    'Optional. The Google Doc with the written-test rubric (tables of #, question, a strong answer covers, red flags). Shown next to each answer when a manager grades a Lead test in the app.',
   ],
 ];
 
@@ -4129,8 +4134,9 @@ function testTeam_(ss) {
       const g = (grid[who] = grid[who] || {}),
         cur = g[t.name],
         at = toIso_(x[0]) || '';
-      const score = String(x[2] == null ? '' : x[2]),
+      let score = String(x[2] == null ? '' : x[2]),
         out = String(x[3] == null ? '' : x[3]);
+      if (/^\d+\s*\/\s*\d+$/.test(out.trim()) && !/^\d/.test(score.trim())) [score, out] = out.split('/').map((v) => v.trim()); // written tests: Status "Graded", count "21/25"
       if (pass) {
         if (!cur || cur.s !== 'pass')
           g[t.name] = { s: 'pass', at, score, outOf: out, tries: (cur ? cur.tries : 0) + 1 };

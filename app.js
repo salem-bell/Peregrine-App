@@ -8316,7 +8316,7 @@ function viewTests() {
   const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train'))).map((x) => x[0]);
   if (!TRN.sub || okSubs.indexOf(TRN.sub) < 0) TRN.sub = okSubs[0] || '';
   if (!TRN.sub) return '<h1>Training</h1><div class="card"><div class="empty">Training is turned off for this shop.</div></div>';
-  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? testResultsCard() + testAccCard() + trDashView() : trStudyView();
+  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? (TRN.g ? gradeView() : gradeCard() + testResultsCard() + testAccCard() + trDashView()) : trStudyView();
   setTimeout(trAfter, 0);
   return `<div class="trhub"><h1>Training ${levelPill(data.me.name)}</h1>${trPillsHtml()}${trAlertHtml()}${body}</div>`;
 }
@@ -8743,6 +8743,8 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const d = b.dataset;
   if (d.trsub) {
+    if (TRN.g && !TRN.g.loading && gTimer) gradeSave(false).catch((err) => toast('Not saved – ' + err.message));
+    TRN.g = null;
     TRN.sub = d.trsub;
     TRN.doc = null;
     save('pt-trsub', TRN.sub);
@@ -8756,6 +8758,7 @@ document.addEventListener('click', async (e) => {
   }
   if (d.trday) return trSidework(b.closest('[data-trlive]'), d.trday);
   const a = d.tr;
+  if (/^g(all|open|back|mark|finish)$/.test(a || '')) return gradeAction(a, d, b);
   try {
     if (a === 'recipeok') {
       b.disabled = true;
@@ -8937,6 +8940,163 @@ const accSummary = (t) =>
   ]
     .filter(Boolean)
     .join(' · ');
+/* ===== Written tests (Lead): managers grade them here, question by question (server 5.36+) ===== */
+const G_MARKS = [['DN', 'Does not meet'], ['NI', 'Needs improvement'], ['MS', 'Meets'], ['EX', 'Exceeds']];
+const gradeOn = () => mgr() && Number(data && data.version) >= 5.36;
+async function gradeLoadList() {
+  if (TRN.gbusy) return;
+  TRN.gbusy = true;
+  try {
+    TRN.glist = (await trCall('gradeList')).subs;
+    TRN.glistAt = Date.now();
+  } catch (e) {
+    TRN.glist = TRN.glist || [];
+    TRN.gerr = e.message;
+  }
+  TRN.gbusy = false;
+  if (tab === 'tests') render();
+}
+function gradeCard() {
+  if (!gradeOn()) return '';
+  if (!TRN.glist || Date.now() - (TRN.glistAt || 0) > 120000) gradeLoadList();
+  const L = TRN.glist;
+  if (!L) return '<h2>Written tests</h2><div class="card"><div class="empty">Loading…</div></div>';
+  const wait = L.filter((x) => x.wait),
+    done = L.filter((x) => !x.wait).slice(0, TRN.gall ? 99 : 3);
+  const row = (x) =>
+    rowBtn(`data-tr="gopen" data-id="${esc(x.id)}"`, `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${esc(x.test)} · ${x.at && /^\d{4}-/.test(x.at) ? shortDay(ymdOf(new Date(x.at))) : esc(x.at)}</div></div>${x.wait ? '<span class="pill warn">Needs grading</span>' : `<span class="pill ${/^pass$/i.test(x.result) ? 'ok' : ''}">${esc(x.result || 'Graded')}${x.count && /^\d/.test(x.count) ? ' ' + esc(x.count) : ''}</span>`}<span>›</span>`);
+  return `<h2>Written tests${wait.length ? ' · ' + wait.length + ' to grade' : ''}</h2><div class="card">${
+    wait.map(row).join('') || `<div class="empty">${TRN.gerr && !L.length ? esc(TRN.gerr) : 'Nothing waiting to be graded.'}</div>`
+  }${done.length ? done.map(row).join('') : ''}${!TRN.gall && L.filter((x) => !x.wait).length > 3 ? '<div class="row"><button class="btn sm" data-tr="gall">Show all graded</button></div>' : ''}</div>`;
+}
+/** Tally of the marks so far against the pass rule. */
+function gradeTally(G) {
+  const m = G.qs.map((q) => q.mark),
+    n = m.length,
+    ok = m.filter((x) => x === 'MS' || x === 'EX').length,
+    left = m.filter((x) => !x).length,
+    bad = G.rule.critical.filter((q) => m[q - 1] === 'DN');
+  const state = bad.length ? 'fail' : ok >= G.rule.need ? (left ? 'on' : 'pass') : ok + left < G.rule.need ? 'fail' : left ? 'open' : 'fail';
+  return { n, ok, left, bad, state };
+}
+function gradeBar(G) {
+  const t = gradeTally(G);
+  const msg =
+    t.bad.length
+      ? `Not a pass: Does not meet on Q${t.bad.join(', Q')}`
+      : t.state === 'pass'
+        ? 'Pass'
+        : t.state === 'on'
+          ? 'Passing so far'
+          : t.state === 'fail'
+            ? `Not a pass: ${t.ok} at Meets or higher, needs ${G.rule.need}`
+            : `Needs ${G.rule.need - t.ok} more at Meets or higher`;
+  return `<div class="gbar" id="gbar"><div><b>${t.ok}/${t.n}</b> at Meets or higher · ${t.n - t.left} of ${t.n} graded</div><span class="pill ${t.state === 'pass' || t.state === 'on' ? 'ok' : t.state === 'fail' ? 'warn' : 'mute'}">${esc(msg)}</span></div>`;
+}
+function gradeView() {
+  const G = TRN.g;
+  if (G.loading) return '<button class="btn sm" data-tr="gback">‹ Written tests</button><div class="card" style="margin-top:10px"><div class="empty">Opening…</div></div>';
+  const crit = G.rule.critical;
+  const q = (x, i) => `<div class="card gq" id="gq${i}"><div class="row" style="display:block">
+      <div class="sub">Question ${i + 1} of ${G.qs.length}${crit.indexOf(i + 1) >= 0 ? ' · <b style="color:var(--warn)">Must not be "Does not meet"</b>' : ''}</div>
+      <b class="gqt">${esc(x.q)}</b>
+      <div class="gans">${esc(x.a) || '<span class="sub">No answer</span>'}</div>
+      ${x.rub ? `<details class="grub"><summary>Rubric</summary><p><b>A strong answer covers:</b> ${esc(x.rub.strong)}</p><p><b>Red flags:</b> ${esc(x.rub.red)}</p></details>` : ''}
+      <div class="gmarks" role="group" aria-label="Mark for question ${i + 1}">${G_MARKS.map(([k, l]) => `<button type="button" class="gm gm-${k}" data-tr="gmark" data-q="${i}" data-m="${k}" aria-pressed="${x.mark === k}">${l}</button>`).join('')}</div>
+      <textarea class="gnote" name="g${i}" data-gnote="${i}" rows="1" placeholder="Note (optional)" maxlength="1000">${esc(x.note)}</textarea>
+    </div></div>`;
+  const t = gradeTally(G);
+  return `<div class="gwrap"><button class="btn sm" data-tr="gback">‹ Written tests</button>
+    <h2 style="margin-top:12px">${esc(G.name)}</h2><p class="sub" style="margin:0 0 8px">${esc(G.test)} · submitted ${G.at && /^\d{4}-/.test(G.at) ? shortDay(ymdOf(new Date(G.at))) : esc(G.at)}${G.graded ? ` · graded${G.by ? ' by ' + esc(first(G.by)) : ''}: ${esc(G.result)} ${esc(G.count)}` : ''}</p>
+    <p class="sub" style="margin:0 0 8px">Pass: Meets or higher on ${G.rule.need} of ${G.qs.length}${crit.length ? ', with no "Does not meet" on Q' + crit.join(', Q') : ''}. Marks save as you go.${G.qs.some((x) => x.rub) ? '' : ' Add Settings › Lead scoring rubric to see the rubric under each answer.'}</p>
+    ${gradeBar(G)}
+    <form data-form="grade" onsubmit="return false">${G.qs.map(q).join('')}
+    <h2>Overall notes</h2><div class="card"><div class="row" style="display:block"><textarea class="gnote" name="gall" data-gnote="all" rows="4" maxlength="3000" placeholder="Shown in the results sheet">${esc(G.overall || '')}</textarea></div></div></form>
+    <div class="btns" style="margin:12px 0 24px"><button type="button" class="btn go" data-tr="gfinish" ${t.left ? 'disabled' : ''}>${t.left ? `Grade all ${t.n} to finish` : `Finish: record ${t.state === 'pass' ? 'Pass' : 'Not yet'} (${t.ok}/${t.n})`}</button><span class="sub" id="gsaved"></span></div></div>`;
+}
+let gTimer = 0;
+function gradeQueue() {
+  clearTimeout(gTimer);
+  const s = $('#gsaved');
+  if (s) s.textContent = '';
+  gTimer = setTimeout(() => gradeSave(false), 1200);
+}
+async function gradeSave(final) {
+  clearTimeout(gTimer);
+  gTimer = 0;
+  const G = TRN.g;
+  if (!G || G.loading) return;
+  const r = await trCall('gradeSave', { id: G.id, name: G.name, marks: G.qs.map((x) => x.mark), notes: G.qs.map((x) => x.note), overall: G.overall || '', final: !!final });
+  const s = $('#gsaved');
+  if (s && !final) s.textContent = 'Saved';
+  return r;
+}
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset && e.target.dataset.gnote;
+  if (k === undefined || !TRN.g || TRN.g.loading) return;
+  if (k === 'all') TRN.g.overall = e.target.value;
+  else TRN.g.qs[Number(k)].note = e.target.value;
+  gradeQueue();
+});
+async function gradeAction(a, d, b) {
+  if (a === 'gall') {
+    TRN.gall = true;
+    return render();
+  }
+  if (a === 'gopen') {
+    TRN.g = { loading: true };
+    render();
+    window.scrollTo(0, 0);
+    try {
+      TRN.g = await trCall('gradeGet', { id: d.id });
+    } catch (e) {
+      TRN.g = null;
+      toast(e.message);
+    }
+    return render();
+  }
+  if (a === 'gback') {
+    if (TRN.g && !TRN.g.loading && gTimer) await gradeSave(false).catch((e) => toast('Not saved – ' + e.message));
+    TRN.g = null;
+    render();
+    return window.scrollTo(0, 0);
+  }
+  if (a === 'gmark') {
+    const G = TRN.g,
+      x = G.qs[Number(d.q)];
+    x.mark = x.mark === d.m ? '' : d.m;
+    b.parentNode.querySelectorAll('.gm').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.m === x.mark)));
+    const bar = $('#gbar');
+    if (bar) bar.outerHTML = gradeBar(G);
+    const t = gradeTally(G),
+      f = $('[data-tr="gfinish"]');
+    if (f) {
+      f.disabled = !!t.left;
+      f.textContent = t.left ? `Grade all ${t.n} to finish` : `Finish: record ${t.state === 'pass' ? 'Pass' : 'Not yet'} (${t.ok}/${t.n})`;
+    }
+    gradeQueue();
+    return;
+  }
+  if (a === 'gfinish') {
+    const t = gradeTally(TRN.g);
+    if (!confirm(`Record ${t.state === 'pass' ? 'Pass' : 'Not yet'} (${t.ok}/${t.n}) for ${TRN.g.name}? It shows on their Training tab.`)) return;
+    b.disabled = true;
+    try {
+      const r = await gradeSave(true);
+      toast(`${TRN.g.name}: ${r.pass ? 'Pass' : 'Not yet'} ${r.count}/${r.n}`);
+      TRN.g = null;
+      TRN.glist = null;
+      tdata = null;
+      TRN.dash = null;
+    } catch (e) {
+      b.disabled = false;
+      toast(e.message);
+      return;
+    }
+    render();
+    return window.scrollTo(0, 0);
+  }
+}
 /* Managers: everyone's test results (pass, score, date, tries) on the Progress tab. The server sends tdata.team to managers only. */
 function testResultsCard() {
   if (!mgr()) return '';

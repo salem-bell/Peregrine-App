@@ -79,6 +79,15 @@ function hr_(token, call, a) {
     case 'voidReimb':
       needMgr();
       return trVoidReimb_(ss, a.id);
+    case 'gradeList':
+      needMgr();
+      return trGradeList_(ss);
+    case 'gradeGet':
+      needMgr();
+      return trGradeGet_(ss, a.id);
+    case 'gradeSave':
+      needMgr();
+      return trGradeSave_(ss, me, a);
   }
   throw new Error('Unknown request');
 }
@@ -1043,5 +1052,159 @@ function trFoodSkill_(ss, name) {
     dirty_('Training log');
   } catch (e) {
     console.warn('food skill: ' + e);
+  }
+}
+
+/* ---------------- written tests (Lead): graded by a manager in the app ----------------
+   The test portal saves each written submission as one row on the test's results tab ("Needs scoring" in Status).
+   A manager grades it here, question by question, on the 13K scale. Marks in progress live on a "Written test
+   grading" tab of the results sheet; finishing writes Status "Graded", the count ("21/25") and the Result (Pass /
+   Not yet) onto the submission row, which is what the app, the portal and the Progress grid already read. */
+const GRADE_MARKS_ = ['DN', 'NI', 'MS', 'EX']; // Does Not Meet · Needs Improvement · Meets Standard · Exceeds
+/** Pass rules by question count (13K rubric): Meets or higher on `need`, and no Does Not Meet on a `critical` question. */
+const GRADE_RULES_ = { 25: { need: 19, critical: [6, 16, 17, 18, 19, 25] } };
+function trGradeRule_(n) {
+  return GRADE_RULES_[n] || { need: Math.ceil(n * 0.76), critical: [] };
+}
+function trGradeBook_(ss) {
+  const id = driveId_(setting_(ss, 'Test results sheet'));
+  if (!id) throw new Error('Add Settings › Test results sheet first');
+  return SpreadsheetApp.openById(id);
+}
+/** Every written submission: results tabs whose header has "Status" in column C. */
+function trGradeSubs_(ss, book) {
+  const out = [];
+  vals_(ss.getSheetByName('Tests'))
+    .filter((r) => String(r[0]).trim())
+    .forEach((t) => {
+      const test = String(t[0]).trim(),
+        tab = String(t[2] || '').trim() || test,
+        sh = book.getSheetByName(tab);
+      if (!sh || sh.getLastRow() < 2) return;
+      let head = null;
+      sh.getDataRange()
+        .getValues()
+        .forEach((x, i) => {
+          if (String(x[0]) === 'Submitted') {
+            head = /^status$/i.test(String(x[2]).trim()) ? x : null;
+            return;
+          }
+          if (!head || !String(x[1]).trim()) return;
+          const qs = head.slice(6).map((h) => String(h).replace(/^Q\d+:\s*/, '').trim()).filter(Boolean);
+          const ans = x.slice(6, 6 + qs.length).map((a) => String(a == null ? '' : a).replace(/^'/, ''));
+          if (!ans.some((a) => a.trim())) return; // recorded by hand, nothing to grade
+          out.push({ id: tab + '|' + (i + 1), test, tab, row: i + 1, name: String(x[1]).trim(), at: toIso_(x[0]) || String(x[0]), status: String(x[2]).trim(), count: String(x[3] || ''), result: String(x[4] || '').trim(), overall: String(x[5] || ''), qs, ans });
+        });
+    });
+  return out;
+}
+function trGradeTab_(book) {
+  let sh = book.getSheetByName('Written test grading');
+  if (!sh) {
+    sh = book.insertSheet('Written test grading');
+    sh.appendRow(['Submission', 'Name', 'Submitted', 'Marks', 'Question notes', 'Overall notes', 'Graded by', 'Updated']);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, 8).setFontWeight('bold');
+  }
+  return sh;
+}
+function trGradeDraft_(book, s) {
+  const sh = trGradeTab_(book),
+    v = sh.getDataRange().getValues(),
+    i = v.findIndex((r, k) => k > 0 && String(r[0]) === s.id && String(r[1]).trim() === s.name);
+  if (i < 0) return { at: 0, marks: [], notes: [], overall: null };
+  let notes = [];
+  try {
+    notes = JSON.parse(String(v[i][4] || '[]'));
+  } catch (_) {}
+  return { at: i + 1, marks: String(v[i][3] || '').split(',').map((m) => m.trim()), notes, overall: String(v[i][5] || ''), by: String(v[i][6] || '') };
+}
+/** "A strong answer covers" and "Red flags" for each question number, from Settings › Lead scoring rubric (a Google Doc of tables). */
+function trGradeRubric_(ss) {
+  const id = driveId_(setting_(ss, 'Lead scoring rubric'));
+  if (!id) return {};
+  const key = 'RUBRIC_' + id,
+    hit = CACHE_().get(key);
+  if (hit) return JSON.parse(hit);
+  const out = {};
+  try {
+    DocumentApp.openById(id)
+      .getBody()
+      .getTables()
+      .forEach((t) => {
+        for (let r = 0; r < t.getNumRows(); r++) {
+          const row = t.getRow(r);
+          if (row.getNumCells() < 4) continue;
+          const n = Number(row.getCell(0).getText().replace(/[^\d]/g, ''));
+          if (n > 0 && /^\W*\d+\W*$/.test(row.getCell(0).getText().trim())) out[n] = { topic: row.getCell(1).getText().trim(), strong: row.getCell(2).getText().trim(), red: row.getCell(3).getText().trim() };
+        }
+      });
+  } catch (e) {
+    console.warn('rubric: ' + e);
+  }
+  CACHE_().put(key, JSON.stringify(out), 600);
+  return out;
+}
+function trGradeList_(ss) {
+  const book = trGradeBook_(ss);
+  const xs = trGradeSubs_(ss, book).map((s) => ({ id: s.id, test: s.test, name: s.name, at: s.at, wait: !/^graded$/i.test(s.status), count: s.count, result: s.result }));
+  xs.sort((a, b) => (a.wait === b.wait ? String(b.at).localeCompare(String(a.at)) : a.wait ? -1 : 1));
+  return { ok: true, subs: xs };
+}
+function trGradeFind_(ss, book, id) {
+  const s = trGradeSubs_(ss, book).find((x) => x.id === String(id || ''));
+  if (!s) throw new Error('That submission is gone. Refresh and try again.');
+  return s;
+}
+function trGradeGet_(ss, id) {
+  const book = trGradeBook_(ss),
+    s = trGradeFind_(ss, book, id),
+    d = trGradeDraft_(book, s),
+    rub = trGradeRubric_(ss),
+    n = s.qs.length;
+  return {
+    ok: true,
+    id: s.id,
+    test: s.test,
+    name: s.name,
+    at: s.at,
+    graded: /^graded$/i.test(s.status),
+    result: s.result,
+    count: s.count,
+    by: d.by || '',
+    rule: trGradeRule_(n),
+    qs: s.qs.map((q, i) => ({ q, a: s.ans[i] || '', rub: rub[i + 1] || null, mark: GRADE_MARKS_.indexOf(d.marks[i]) >= 0 ? d.marks[i] : '', note: String(d.notes[i] || '') })),
+    overall: d.overall != null ? d.overall : s.overall,
+  };
+}
+function trGradeSave_(ss, me, a) {
+  const book = trGradeBook_(ss),
+    lock = LOCK_();
+  lock.waitLock(20000);
+  try {
+    const s = trGradeFind_(ss, book, a.id),
+      n = s.qs.length;
+    if (a.name && a.name !== s.name) throw new Error('That submission changed. Refresh and try again.');
+    const marks = (Array.isArray(a.marks) ? a.marks : []).slice(0, n).map((m) => (GRADE_MARKS_.indexOf(m) >= 0 ? m : ''));
+    while (marks.length < n) marks.push('');
+    const notes = (Array.isArray(a.notes) ? a.notes : []).slice(0, n).map((x) => String(x || '').slice(0, 1000));
+    const overall = clean_(a.overall, 3000);
+    const sh = trGradeTab_(book),
+      d = trGradeDraft_(book, s),
+      row = [s.id, s.name, s.at, marks.join(','), JSON.stringify(notes), overall, me.name, new Date()];
+    if (d.at) sh.getRange(d.at, 1, 1, 8).setValues([row]);
+    else sh.appendRow(row);
+    const rule = trGradeRule_(n),
+      ok = marks.filter((m) => m === 'MS' || m === 'EX').length,
+      bad = rule.critical.filter((q) => marks[q - 1] === 'DN'),
+      pass = ok >= rule.need && !bad.length;
+    if (a.final) {
+      if (marks.some((m) => !m)) throw new Error('Grade every question first');
+      book.getSheetByName(s.tab).getRange(s.row, 3, 1, 4).setValues([['Graded', ok + '/' + n, pass ? 'Pass' : 'Not yet', overall]]);
+      (ss.getSheetByName('Audit') || (buildTab_(ss, 'Audit'), ss.getSheetByName('Audit'))).appendRow([new Date(), me.name, 'Graded ' + s.test + ' for ' + s.name + ': ' + (pass ? 'Pass' : 'Not yet') + ' ' + ok + '/' + n]);
+    }
+    return { ok: true, count: ok, n, pass, critical: bad, final: !!a.final };
+  } finally {
+    lock.releaseLock();
   }
 }
