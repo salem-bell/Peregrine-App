@@ -426,6 +426,8 @@ async function post(body, o) {
   const isRead = body.fn === 'api' && !(body.p && (body.p.action || body.p.actions));
   const ctl = new AbortController(),
     rec = { ctl, at: Date.now(), read: isRead },
+    alsoOut = INFLIGHT.size, // how many other requests this phone already had waiting on the Sheet
+    label = body.fn === 'api' ? '' : body.fn + (body.call ? ' › ' + body.call : ''),
     t = setTimeout(() => ctl.abort(), isRead ? 35000 : body.fn === 'api' ? 50000 : 90000); // a busy Sheet can take 20–40 s (Training, Payroll and Reports longer); giving up early only meant asking again
   INFLIGHT.add(rec);
   try {
@@ -437,9 +439,11 @@ async function post(body, o) {
     }); // text/plain: no CORS preflight
     const out = await res.json();
     if (out && out.error) throw new Error(out.error);
+    if (label) loadLog({ src: 'Sheet', ms: Date.now() - rec.at, why: label + (alsoOut ? ' · ' + alsoOut + ' other request' + (alsoOut > 1 ? 's' : '') + ' waiting' : '') });
     return out;
   } catch (e) {
     const m = e.name === 'AbortError' ? 'timeout' : String(e.message || e);
+    if (label) loadLog({ src: 'Sheet', ms: Date.now() - rec.at, why: label + (alsoOut ? ' · ' + alsoOut + ' other waiting' : ''), err: m === 'timeout' ? 'timed out' : m.slice(0, 60) });
     // a load that got cut off, or was cancelled after the phone slept: one quick retry (never for saves, which might already
     // have gone through). A load that simply took too long is not asked again: the Sheet is still working on the first one,
     // and a second request only queues behind it and slows everyone down.
@@ -524,7 +528,7 @@ let LOADS = (() => {
 })();
 function loadLog(x) {
   x.at = Date.now();
-  LOADS = [x].concat(LOADS).slice(0, 12);
+  LOADS = [x].concat(LOADS).slice(0, 25);
   save('pt-loads', JSON.stringify(LOADS));
 }
 function loadsCard() {
