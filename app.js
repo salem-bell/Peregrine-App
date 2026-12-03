@@ -5223,7 +5223,7 @@ function drawerMath() {
 }
 /* ---------- payroll (managers only): More › Payroll – everything the payroll workbook did, straight from the time clock.
    The server works it all out (payReport_ in Code.gs); wages and pay never reach anyone but managers. ---------- */
-const payCan = () => !!data && mgr() && !shop() && on('payroll') && Number(data.version) >= 5.25;
+const payCan = () => !!data && mgr() && !shop() && on('payroll') && Number(data.version) >= 5.26;
 const paySal = (D) => Number(data && data.version) >= 5.26 && D && D.perYear; // salary option (server 5.26+)
 const PAY = { date: '', d: null, busy: false, err: '', errFor: '', sub: 'sum', saving: '', at: 0 };
 const payHere = () => tab === 'more' && moreView === 'pay';
