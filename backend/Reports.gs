@@ -7,6 +7,7 @@
  */
 const REPORTS_ = [
   // key, name, what it is, group
+  ['saleslabor', 'Sales vs. labor', 'Net sales, labor $ and labor % each day – hourly only and with manager salaries', 'Sales'],
   ['payroll', 'Payroll summary', 'Hours, pay, tips and payout per person, per pay period', 'Pay'],
   ['tips', 'Tip split', "Each tipped shift's share of the day's tip pool", 'Pay'],
   ['tippool', 'Tip pool by day', 'Tips collected each day, tipped hours and tips per hour', 'Pay'],
@@ -70,6 +71,7 @@ function reportRun_(ss, tz, args) {
     if (addDays_(from, 400) < to) throw new Error('Pick 400 days or fewer');
   }
   const fn = {
+    saleslabor: repSalesLabor_,
     payroll: repPayroll_,
     tips: repTips_,
     tippool: repTipPool_,
@@ -161,8 +163,10 @@ function repPayroll_(ss, tz, from, to) {
     notes = [],
     T = { hours: 0, tippedH: 0, otH: 0, salary: 0, reg: 0, otPay: 0, tips: 0, topUp: 0, pay: 0, reimb: 0, payout: 0 };
   repPeriods_(ss, from, to).forEach(([pf, pt]) => {
-    const D = payReport_(ss, pf);
-    if (D.open && D.open.length) notes.push(pf + ' – ' + pt + ': ' + D.open.length + ' punch(es) with no clock-out are not counted');
+    const run = payRunGet_(ss, pf),
+      D = run ? { from: run.from, to: run.to, people: run.people } : payReport_(ss, pf);
+    if (!run && D.open && D.open.length) notes.push(pf + ' – ' + pt + ': ' + D.open.length + ' punch(es) with no clock-out are not counted');
+    notes.push(pf + ' – ' + pt + ': ' + (run ? 'marked paid by ' + run.by + ' – final numbers' : 'not marked paid yet – estimate from the time clock'));
     D.people
       .filter((p) => p.hours > 0 || p.salary > 0 || p.reimb > 0)
       .forEach((p) => {
@@ -215,6 +219,60 @@ function repTipPool_(ss, tz, from, to) {
     rows,
     num: [1, 2, 3, 4, 5],
     totals: rows.length ? ['Total', r2r_(tot), '', r2r_(h), h ? r2r_(tot / h) : '', r2r_(rows.reduce((a, r) => a + (Number(r[5]) || 0), 0))] : null,
+  };
+}
+
+/** Labor per day for from..to: { 'yyyy-MM-dd': { h, hourly, sal, paid } } – a paid pay period's saved run, otherwise
+    worked out now from the time clock (an estimate until payroll is marked paid). */
+function repLaborDays_(ss, from, to) {
+  const out = {},
+    periods = [];
+  repPeriods_(ss, from, to).forEach(([pf, pt]) => {
+    let run = payRunGet_(ss, pf),
+      paid = !!run;
+    if (!run) run = payRunSnap_(payReport_(ss, pf));
+    periods.push({ from: pf, to: pt, paid, by: paid ? run.by : '' });
+    Object.keys(run.days).forEach((d) => {
+      if (d >= from && d <= to) out[d] = Object.assign({ paid }, run.days[d]);
+    });
+  });
+  return { days: out, periods };
+}
+function repSalesLabor_(ss, tz, from, to) {
+  const extraPct = Number(setting_(ss, 'Labor cost extra (%)')) || 0,
+    x = 1 + extraPct / 100,
+    L = repLaborDays_(ss, from, to),
+    sales = {};
+  vals_(ss.getSheetByName('Sales')).forEach((r) => {
+    const d = ymd_(r[0], tz);
+    if (d && d >= from && d <= to && r[1] !== '' && r[1] != null) sales[d] = Number(r[1]) || 0;
+  });
+  const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 + '%' : '');
+  const T = { net: 0, h: 0, hourly: 0, sal: 0 };
+  const rows = [];
+  for (let d = from; d <= to; d = addDays_(d, 1)) {
+    const l = L.days[d],
+      net = sales[d];
+    if (!l && net == null) continue;
+    const h = l ? l.h : 0,
+      hourly = l ? l.hourly * x : 0,
+      sal = l ? l.sal * x : 0;
+    T.net += net || 0;
+    T.h += h;
+    T.hourly += hourly;
+    T.sal += sal;
+    rows.push([d, net == null ? '' : r2r_(net), r2r_(h), r2r_(hourly), pct(hourly, net), r2r_(sal), r2r_(hourly + sal), pct(hourly + sal, net), h && net ? r2r_(net / h) : '', !l ? '' : l.paid ? 'Paid' : 'Estimate']);
+  }
+  const notes = L.periods.map((p) => p.from + ' – ' + p.to + ': ' + (p.paid ? 'marked paid by ' + p.by + ' – final payroll numbers' : 'not marked paid yet – estimate from the time clock'));
+  notes.push('Labor = hourly wages + overtime + min-pay top-ups' + (extraPct ? ', plus ' + extraPct + '% employer cost (Settings › Labor cost extra)' : ' (no employer tax added – set Labor cost extra (%) in Shop setup to include it)') + '. Tips are not labor. Salaries are spread evenly over every day of the pay period.');
+  if (from <= addDays_(Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), -1) && !Object.keys(sales).length) notes.push('No SkyTab sales in this range yet.');
+  return {
+    sub: 'Hourly labor, then with manager salaries',
+    cols: ['Date', 'Net sales', 'Hours worked', 'Hourly labor', 'Hourly labor %', 'Salaries', 'Labor incl. salaries', 'Labor % incl. salaries', 'Sales per labor hour', 'Numbers'],
+    rows,
+    num: [1, 2, 3, 5, 6, 8],
+    totals: rows.length ? ['Total', r2r_(T.net), r2r_(T.h), r2r_(T.hourly), pct(T.hourly, T.net), r2r_(T.sal), r2r_(T.hourly + T.sal), pct(T.hourly + T.sal, T.net), T.h && T.net ? r2r_(T.net / T.h) : '', ''] : null,
+    notes,
   };
 }
 

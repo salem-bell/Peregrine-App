@@ -5287,7 +5287,18 @@ function viewPay() {
     : PAY.err
       ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load payroll</b><div class="sub">${esc(PAY.err)}</div></div><button class="btn sm" data-payreload>Try again</button></div></div>`
       : '<div class="hint">Working out payroll…</div>';
-  return `${back()}<h1>Payroll</h1>${nav}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
+  return `${back()}<h1>Payroll</h1>${nav}${D ? payPaidBar(D) : ''}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
+}
+/** Mark as paid: once payroll is run, the pay period's numbers are kept as they are and reports use them (server 5.29+). */
+function payPaidBar(D) {
+  if (Number(data.version) < 5.29 || !('paid' in D)) return '';
+  const busy = PAY.saving === 'markPaid' || PAY.saving === 'reopen';
+  if (D.paid) {
+    const moved = Math.abs((D.paid.pay || 0) - (D.totals.pay || 0)) >= 0.01;
+    return `<div class="card${moved ? ' paywarn' : ''}"><div class="row"><div class="txt"><b>Marked paid</b><div class="sub">${esc(first(D.paid.by))} · ${new Date(D.paid.at).toLocaleDateString([], { month: 'short', day: 'numeric' })} · total pay ${pm(D.paid.pay)}. Reports use these numbers.${moved ? ` <b>Punches or tips changed since: it's now ${pm(D.totals.pay)}.</b> Mark it paid again to keep the new numbers.` : ''}</div></div>${moved ? `<button class="btn sm" data-paymark ${busy ? 'disabled' : ''}>Mark paid again</button>` : ''}<button class="btn sm" data-payreopen ${busy ? 'disabled' : ''}>Reopen</button></div></div>`;
+  }
+  const ready = T() >= D.to;
+  return `<div class="card"><div class="row"><div class="txt"><b>Not marked paid</b><div class="sub">${ready ? 'After you run payroll, mark it paid: reports (sales vs. labor, payroll summary) then use these exact numbers.' : `You can mark it paid on ${shortDay(D.to)}, the last day of the pay period. Until then reports show estimates.`}</div></div>${ready ? `<button class="btn sm go" data-paymark ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : 'Mark as paid'}</button>` : ''}</div></div>`;
 }
 function paySummary(D) {
   const T0 = D.totals,
@@ -5432,10 +5443,16 @@ document.addEventListener('input', (e) => {
   if (e.target.closest && e.target.closest('.payday')) payTipTotal();
 });
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-paystep],[data-paysub],[data-payreload],[data-paycsv],[data-paywb],[data-payuse],[data-payposfill],[data-paytipsave],[data-paytypes],[data-payperson]');
+  const b = e.target.closest && e.target.closest('[data-paystep],[data-paysub],[data-payreload],[data-paycsv],[data-paywb],[data-payuse],[data-payposfill],[data-paytipsave],[data-paytypes],[data-payperson],[data-paymark],[data-payreopen]');
   if (!b || !payCan()) return;
   const d = b.dataset,
     D = PAY.d;
+  if (d.paymark !== undefined || d.payreopen !== undefined) {
+    if (b.disabled || PAY.saving) return;
+    const mark = d.paymark !== undefined;
+    payCall(mark ? 'markPaid' : 'reopen', { date: D ? D.from : PAY.date }, mark ? 'Marked paid – reports now use these numbers' : 'Reopened – reports show estimates again');
+    return;
+  }
   if (d.paystep !== undefined) {
     const cur = D && D.from <= PAY.date && D.to >= PAY.date ? [D.from, D.to] : periodOf(PAY.date || T());
     PAY.date = d.paystep === '0' ? T() : d.paystep === '-1' ? plus(cur[0], -1) : plus(cur[1], 1);
@@ -9046,6 +9063,7 @@ function viewMgrHub() {
       ${payCan() ? item('pay', 'Payroll', 'Hours, tips and pay for each pay period') : ''}
       ${item('team', 'Team & sign-in codes', 'People, roles, wages and codes')}</div>
     <h2>Numbers</h2><div class="card">
+      ${repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : ''}
       ${repCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>`}
       ${y ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : ''}</div>
     <h2>Shop</h2><div class="card">
@@ -9064,6 +9082,12 @@ async function repLoadList() {
   try {
     REP.list = await post({ fn: 'reports', token: TOKEN, call: 'list' });
     REP.at = Date.now();
+    if (REP.autorun) {
+      REP.autorun = false;
+      REP.busy = false;
+      repGet('run');
+      return;
+    }
   } catch (e) {
     REP.err = String(e.message || e);
   }
@@ -9224,9 +9248,22 @@ document.addEventListener('change', (e) => {
   render();
 });
 document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('[data-reprun],[data-repcsv],[data-reppdf],[data-repreload]');
+  const b = e.target.closest && e.target.closest('[data-reprun],[data-repcsv],[data-reppdf],[data-repreload],[data-repgo]');
   if (!b || b.disabled) return;
   const d = b.dataset;
+  if (d.repgo) {
+    // a shortcut straight to one report, run for this pay period
+    REP.key = d.repgo;
+    REP.range = 'period';
+    REP.res = null;
+    tab = 'mgr';
+    moreView = 'reports';
+    window.scrollTo(0, 0);
+    render();
+    if (REP.list && !REP.running) repGet('run');
+    else REP.autorun = true;
+    return;
+  }
   if (d.repreload !== undefined) {
     REP.err = '';
     repLoadList();

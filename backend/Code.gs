@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.28';
+const VERSION = '5.29';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -176,6 +176,8 @@ const TABS = {
   Reimbursements: ['ID', 'Name', 'Type', 'Amount', 'Pay period starts', 'Added', 'Status', 'Payroll workbook'],
   // More › Payroll: the day's pooled tips, split among tipped shifts by hours worked.
   'Tip pool': ['Date', 'Tips', 'Entered by', 'Entered at', 'Note'],
+  // Payroll › Mark as paid: the pay period's numbers as they were when payroll was run. Reports use these from then on.
+  'Payroll runs': ['Pay period start', 'Pay period end', 'Marked paid by', 'Marked paid at', 'Hourly pay', 'Salaries', 'Tips', 'Total pay', 'Snapshot (do not edit)'],
   'Recipe changes': ['ID', 'Date', 'Recipe', 'Type', 'Change', 'Before', 'After'],
   'Recipe change reads': ['Name', 'Read change IDs', 'Updated'],
   'Recipe snapshot': ['Recipe', 'What it said (do not edit)'],
@@ -6533,6 +6535,53 @@ function payMonday_(ymd) {
     dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return addDays_(ymd, -((dow + 6) % 7));
 }
+/** The numbers a pay period's run keeps: pay per person, and wages per day (top-ups spread over each person's tipped
+    shifts by hours; salaries spread evenly over every day of the period). Tips are kept but never counted as labor. */
+function payRunSnap_(D) {
+  const r2 = (x) => Math.round(x * 100) / 100,
+    byName = {},
+    days = {};
+  D.people.forEach((p) => (byName[p.name] = p));
+  for (let d = D.from; d <= D.to; d = addDays_(d, 1)) days[d] = { h: 0, hourly: 0, sal: 0, tips: 0 };
+  D.rows.forEach((x) => {
+    const p = byName[x.name],
+      y = days[x.date];
+    if (!y) return;
+    y.h += x.h;
+    y.hourly += x.reg + x.otPay + (p && p.topUp && x.tipped && p.tippedH ? (x.h / p.tippedH) * p.topUp : 0);
+    y.tips += x.tip;
+  });
+  const n = Object.keys(days).length || 1,
+    sal = D.people.reduce((a, p) => a + (p.salary || 0), 0);
+  Object.keys(days).forEach((d) => {
+    const y = days[d];
+    y.sal = sal / n;
+    ['h', 'hourly', 'sal', 'tips'].forEach((k) => (y[k] = Math.round(y[k] * 1000) / 1000));
+  });
+  return {
+    from: D.from,
+    to: D.to,
+    days,
+    people: D.people.map((p) => ({ name: p.name, hours: p.hours, tippedH: p.tippedH, otH: p.otH, rate: p.rate, salary: p.salary, reg: p.reg, otPay: p.otPay, tips: p.tips, topUp: p.topUp, pay: p.pay, reimb: p.reimb, payout: p.payout })),
+    totals: { hourly: r2(D.totals.reg + D.totals.otPay + D.totals.topUp), salary: r2(sal), tips: r2(D.totals.tips), pay: r2(D.totals.pay), payout: r2(D.totals.payout), hours: D.totals.hours },
+  };
+}
+/** The saved run for the pay period starting on `from`, or null. */
+function payRunGet_(ss, from) {
+  const sh = ss.getSheetByName('Payroll runs');
+  if (!sh) return null;
+  const tz = ss.getSpreadsheetTimeZone(),
+    r = vals_(sh).find((x) => ymd_(x[0], tz) === from);
+  if (!r) return null;
+  try {
+    const s = JSON.parse(String(r[8] || '{}'));
+    s.by = String(r[2] || '');
+    s.at = toIso_(r[3]);
+    return s.totals ? s : null;
+  } catch (e) {
+    return null;
+  }
+}
 /** { 'yyyy-MM-dd': tips } from the Tip pool tab for from..to. */
 function payTips_(ss, from, to) {
   const sh = ss.getSheetByName('Tip pool'),
@@ -6811,6 +6860,10 @@ function payReport_(ss, date) {
       .filter((u) => u.active)
       .sort((a, b) => a.name.localeCompare(b.name)),
     workbook: wbUrl,
+    paid: (() => {
+      const r = payRunGet_(ss, from);
+      return r ? { by: r.by, at: r.at, pay: r.totals.pay, hourly: r.totals.hourly, salary: r.totals.salary } : null;
+    })(),
     canWorkbook: !!driveId_2(setting_(ss, 'Payroll template')),
   };
 }
@@ -6893,6 +6946,28 @@ function payroll_(token, call, args) {
       audit('Tipped shift types: ' + v);
       dirty_('Settings');
       return payReport_(ss, String(args.date || ''));
+    }
+    if (call === 'markPaid' || call === 'reopen') {
+      const [from, to] = payPeriod_(ss, /^\d{4}-\d\d-\d\d$/.test(String(args.date)) ? String(args.date) : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'));
+      if (!ss.getSheetByName('Payroll runs')) buildTab_(ss, 'Payroll runs');
+      const sh = ss.getSheetByName('Payroll runs'),
+        i = vals_(sh).findIndex((r) => ymd_(r[0], tz) === from);
+      if (call === 'reopen') {
+        if (i >= 0) sh.deleteRow(i + 2);
+        audit('Payroll reopened: ' + from + ' – ' + to);
+      } else {
+        const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+        if (today < to) throw new Error('This pay period runs until ' + longDay_(to) + ' – mark it paid on or after that day');
+        const D = payReport_(ss, from),
+          snap = payRunSnap_(D),
+          row = [from, to, me.name, new Date(), snap.totals.hourly, snap.totals.salary, snap.totals.tips, snap.totals.pay, JSON.stringify(snap)];
+        if (i >= 0) sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+        else sh.appendRow(row);
+        sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), 2).setNumberFormat('@');
+        audit('Payroll marked paid: ' + from + ' – ' + to + ' (total pay $' + snap.totals.pay.toFixed(2) + ')');
+      }
+      dirty_('Payroll runs');
+      return payReport_(ss, from);
     }
     if (call === 'workbook') {
       const [from, to] = payPeriod_(ss, /^\d{4}-\d\d-\d\d$/.test(String(args.date)) ? String(args.date) : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'));
