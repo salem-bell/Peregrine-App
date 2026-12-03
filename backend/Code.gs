@@ -36,6 +36,8 @@ const TABS = {
     'Notifications (blank = all on)',
     'Last active',
     'Extra clock-in types (comma list)',
+    'Payroll: min pay per tipped hour incl. tips (managers only)',
+    'Payroll: never gets tips',
   ],
   Checklists: ['List', 'Task', 'Order', 'Active', 'Notes', 'Days (blank = every day)', 'Section'],
   'Checklist log': ['Date', 'List', 'Task', 'Done by', 'Done at'],
@@ -171,6 +173,8 @@ const TABS = {
   'HR log': ['ID', 'Filed', 'Type', 'About', 'Filed by', 'Status', 'PDF'],
   'Food handler': ['Name', 'Uploaded', 'Certificate expires', 'Course cost', 'Reimbursed', 'Pay period starts', 'Certificate', 'Receipt'],
   Reimbursements: ['ID', 'Name', 'Type', 'Amount', 'Pay period starts', 'Added', 'Status', 'Payroll workbook'],
+  // More › Payroll: the day's pooled tips, split among tipped shifts by hours worked.
+  'Tip pool': ['Date', 'Tips', 'Entered by', 'Entered at', 'Note'],
   'Recipe changes': ['ID', 'Date', 'Recipe', 'Type', 'Change', 'Before', 'After'],
   'Recipe change reads': ['Name', 'Read change IDs', 'Updated'],
   'Recipe snapshot': ['Recipe', 'What it said (do not edit)'],
@@ -315,6 +319,11 @@ const SETTINGS = [
     'Optional. Link to the payroll workbook to copy for each pay period (its Timesheet and Daily Tip Pool are emptied in each copy). Blank = no payroll workbooks.',
   ],
   ['Payroll folder', '', "The Drive folder each pay period's payroll workbook goes into (paste the folder's link)."],
+  [
+    'Tipped shift types',
+    'Regular Shift',
+    "Shift types (from Shift types) that share the day's tip pool, separated by commas. Managers change this in the app (More › Payroll › People).",
+  ],
   [
     'Pay period starts on',
     '',
@@ -906,6 +915,10 @@ function doPost(e) {
     if (body.fn === 'file') return json_(file_(body.token, body.id));
     if (body.fn === 'inventory') return json_(inventory_(body.token, body.counts, body));
     if (body.fn === 'recipeCosts') return json_(recipeCosts_(body.token));
+    if (body.fn === 'payroll') {
+      if (!feat_('payroll')) return json_({ error: 'That part of the app is turned off for this shop' });
+      return json_(payroll_(body.token, body.call, body.args || {}));
+    }
     if (body.fn === 'cupPdf') {
       if (!feat_('tools')) return json_({ error: 'That part of the app is turned off for this shop' });
       return json_(cupPdf_(body.token, body.ids, body.logo));
@@ -6244,9 +6257,10 @@ function payName_(name, names) {
   if (sameLast.length === 1) return sameLast[0];
   return n;
 }
-function payrollRows_(ss, from, to) {
+function payrollRows_(ss, from, to, raw) {
   const tz = ss.getSpreadsheetTimeZone(),
     names = (() => {
+      if (raw) return []; // the app's own names (More › Payroll)
       try {
         return payrollNames_(ss);
       } catch (e) {
@@ -6261,6 +6275,7 @@ function payrollRows_(ss, from, to) {
   });
   const rows = [],
     open = [],
+    openAt = [],
     unknown = {};
   vals_(ss.getSheetByName('Time clock')).forEach((r) => {
     if (!r[0] || !r[1]) return;
@@ -6270,6 +6285,7 @@ function payrollRows_(ss, from, to) {
       tOut = r[4] instanceof Date ? r[4] : r[4] ? new Date(r[4]) : null;
     if (!tIn || !tOut || isNaN(tIn) || isNaN(tOut)) {
       open.push(String(r[1]).trim() + ' ' + date);
+      openAt.push({ name: String(r[1]).trim(), date, id: String(r[0]) });
       return;
     }
     const missed = Math.max(0, Number(r[12]) || 0),
@@ -6288,13 +6304,15 @@ function payrollRows_(ss, from, to) {
       type,
       hm: Math.floor(mins / 60) + ':' + pad_(mins % 60),
       hours: Math.round(mins / 6) / 10,
+      mins,
+      id: String(r[0]),
       tIn,
       tOut,
       note: String(r[8] || '') + (missed ? (r[8] ? ' · ' : '') + 'Includes ' + missed * restMin + ' min for missed rest breaks' : ''),
     });
   });
   rows.sort((a, b) => (a.date + a.name + a.tIn.getTime()).localeCompare(b.date + b.name + b.tIn.getTime()));
-  return { rows, open, unknown: Object.keys(unknown) };
+  return { rows, open, openAt, unknown: Object.keys(unknown) };
 }
 /** The "Payroll timesheet" tab: this pay period, rebuilt from the Time clock. */
 function payrollTab_(ss) {
@@ -6380,6 +6398,14 @@ function payrollMake_(ss, from, to, again) {
   setup.getRange('C4').setValue(Utilities.parseDate(from, tz, 'yyyy-MM-dd'));
   ts.getRange(4, 1, last - 3, 4).clearContent();
   if (!(had && again)) x.getSheetByName('Daily Tip Pool').getRange('C6:C19').clearContent(); // a new workbook starts with no tips; a rebuild keeps what was typed
+  {
+    // tips entered in the app (More › Payroll › Tips) go in; days without an app entry keep what the workbook has
+    const tp = payTips_(ss, from, to),
+      days = Math.min(14, daysBetween_(from, to) + 1),
+      cell = x.getSheetByName('Daily Tip Pool').getRange(6, 3, days, 1),
+      cur = cell.getValues();
+    if (Object.keys(tp).length) cell.setValues(cur.map((c, k) => [addDays_(from, k) in tp ? tp[addDays_(from, k)] : c[0]]));
+  }
   const rows = P.rows.slice(0, last - 3);
   // The Employee and Shift Type dropdowns reject anything not on Setup's lists, which made the whole workbook fail
   // for one new hire. Let them through as flagged cells instead: the warning in A2 says who to add (with their rate).
@@ -6480,6 +6506,381 @@ function payrollMakeUi_(which) {
     );
   } catch (e) {
     ui.alert("Couldn't make the payroll workbook", String(e.message || e), ui.ButtonSet.OK);
+  }
+}
+
+/* ============================================================
+   Payroll in the app (More › Payroll, managers only)
+   Does everything the payroll workbook does, straight from the time clock:
+   - each punch: hours × the person's wage (Users › Hourly wage) = regular pay
+   - the day's tip pool (Tip pool tab, typed in the app) is split among that day's tipped shifts by hours worked.
+     A shift is tipped when its type is one of Settings › Tipped shift types and the person isn't marked "never gets tips".
+   - top-up: someone with a "min pay per tipped hour incl. tips" gets topped up to it on their tipped hours
+   - overtime (the workbook had none): hours past Settings › Overtime after (a day, then a week, Mon–Sun) get the extra
+     half (Overtime rate − 1) of their wage on top
+   - reimbursements for the pay period, and a check that every tip dollar entered was paid out
+   ============================================================ */
+function payTipTypes_(ss) {
+  const t = splitList_(setting_(ss, 'Tipped shift types'));
+  return (t.length ? t : [shiftTypes_(ss)[0]]).map((x) => x.toLowerCase());
+}
+function payMonday_(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number),
+    dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return addDays_(ymd, -((dow + 6) % 7));
+}
+/** { 'yyyy-MM-dd': tips } from the Tip pool tab for from..to. */
+function payTips_(ss, from, to) {
+  const sh = ss.getSheetByName('Tip pool'),
+    tz = ss.getSpreadsheetTimeZone(),
+    out = {};
+  if (!sh) return out;
+  vals_(sh).forEach((r) => {
+    const d = ymd_(r[0], tz),
+      v = String(r[1]).trim();
+    if (d && d >= from && d <= to && v !== '') out[d] = Math.round((Number(v.replace(/[$,\s]/g, '')) || 0) * 100) / 100;
+  });
+  return out;
+}
+/** Active people (not the shop iPad) with what payroll needs. Keyed by lower-case name. */
+function payPeople_(ss) {
+  const out = {};
+  rv_(ss, 'Users').forEach((r) => {
+    const n = String(r[0]).trim();
+    if (!n || isShop_(r)) return;
+    out[n.toLowerCase()] = {
+      name: n,
+      role: role_(r[1]),
+      active: truthy_(r[3]),
+      wage: Number(r[10]) || 0,
+      minPay: Number(r[16]) || 0,
+      never: truthy_(r[17]),
+    };
+  });
+  return out;
+}
+/** Once: bring "min pay incl. tips" and "never tipped" over from the payroll template's Setup tab. */
+function payImport_(ss) {
+  const props = PROPS_();
+  if (props.getProperty('PAY_IMPORTED')) return;
+  props.setProperty('PAY_IMPORTED', String(Date.now()));
+  const sh = ss.getSheetByName('Users'),
+    rows = vals_(sh);
+  if (rows.some((r) => String(r[16] || '').trim() !== '' || String(r[17] || '').trim() !== '')) return; // already set in the app
+  const id = driveId_2(setting_(ss, 'Payroll template'));
+  if (!id) return;
+  let tpl;
+  try {
+    tpl = SpreadsheetApp.openById(id).getSheetByName('Setup').getRange('B9:E28').getValues();
+  } catch (e) {
+    return;
+  }
+  if (sh.getLastColumn() < TABS.Users.length) buildTab_(ss, 'Users');
+  const appNames = rows.map((r) => String(r[0]).trim()).filter(Boolean);
+  let n = 0;
+  tpl.forEach((t) => {
+    const tn = String(t[0]).trim(),
+      min = Number(t[2]) || 0,
+      never = /^yes$/i.test(String(t[3]).trim());
+    if (!tn || (!min && !never)) return;
+    const an = payName_(tn, appNames),
+      i = rows.findIndex((r) => String(r[0]).trim() === an);
+    if (i < 0) return;
+    sh.getRange(i + 2, 17, 1, 2).setValues([[min || '', never]]);
+    n++;
+  });
+  if (n) dirty_('Users');
+}
+/** The whole pay period, worked out. */
+function payReport_(ss, date) {
+  const tz = ss.getSpreadsheetTimeZone(),
+    today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+    [from, to] = payPeriod_(ss, /^\d{4}-\d\d-\d\d$/.test(date) ? date : today),
+    wkFrom = payMonday_(from),
+    wkTo = addDays_(payMonday_(to), 6); // whole Mon–Sun weeks, so overtime lands where it belongs
+  try {
+    payImport_(ss);
+  } catch (e) {}
+  const people = payPeople_(ss),
+    tipTypes = payTipTypes_(ss),
+    num = (k, d) => Number(setting_(ss, k)) || d,
+    OT = { week: num('Overtime after (hours a week)', 40), day: Number(setting_(ss, 'Overtime after (hours a day)')) || 0, rate: num('Overtime rate', 1.5) },
+    P = payrollRows_(ss, wkFrom, wkTo, true),
+    r2 = (x) => Math.round(x * 100) / 100;
+  // each punch
+  const all = P.rows.map((r) => {
+    const u = people[r.name.toLowerCase()] || null,
+      h = r.mins / 60;
+    return {
+      id: r.id,
+      date: r.date,
+      name: u ? u.name : r.name,
+      type: r.type,
+      h,
+      hm: r.hm,
+      at: r.tIn.getTime(),
+      in: r.tIn.toISOString(),
+      out: r.tOut.toISOString(),
+      note: r.note,
+      rate: u ? u.wage : 0,
+      tipped: !(u && u.never) && tipTypes.indexOf(String(r.type).toLowerCase()) >= 0,
+      ot: 0,
+    };
+  });
+  // overtime: daily first (where the state has it), then weekly on the hours that weren't already overtime
+  const byWeek = {};
+  all.forEach((x) => {
+    const k = x.name + '|' + payMonday_(x.date);
+    (byWeek[k] = byWeek[k] || []).push(x);
+  });
+  Object.keys(byWeek).forEach((k) => {
+    let reg = 0;
+    const day = {};
+    byWeek[k]
+      .sort((a, b) => a.at - b.at)
+      .forEach((x) => {
+        const dAcc = day[x.date] || 0,
+          dOver = OT.day ? Math.max(0, Math.min(x.h, dAcc + x.h - OT.day)) : 0,
+          rest = x.h - dOver,
+          inReg = Math.max(0, Math.min(rest, OT.week - reg));
+        day[x.date] = dAcc + x.h;
+        reg += inReg;
+        x.ot = x.h - inReg;
+      });
+  });
+  const rows = all.filter((x) => x.date >= from && x.date <= to).sort((a, b) => a.at - b.at);
+  // tips
+  const tips = payTips_(ss, from, to),
+    pos = {};
+  const sales = ss.getSheetByName('Sales');
+  if (sales)
+    vals_(sales).forEach((r) => {
+      const d = ymd_(r[0], tz);
+      if (d && d >= from && d <= to && String(r[6]).trim() !== '') pos[d] = Number(r[6]) || 0;
+    });
+  const tippedH = {},
+    workedH = {};
+  rows.forEach((x) => {
+    workedH[x.date] = (workedH[x.date] || 0) + x.h;
+    if (x.tipped) tippedH[x.date] = (tippedH[x.date] || 0) + x.h;
+  });
+  rows.forEach((x) => {
+    x.reg = x.h * x.rate;
+    x.otPay = x.ot * x.rate * Math.max(0, OT.rate - 1);
+    x.tip = x.tipped && tippedH[x.date] > 0 ? (x.h / tippedH[x.date]) * (tips[x.date] || 0) : 0;
+    x.total = x.reg + x.otPay + x.tip;
+  });
+  const days = [];
+  for (let d = from; d <= to; d = addDays_(d, 1))
+    days.push({
+      date: d,
+      tips: d in tips ? tips[d] : null,
+      pos: d in pos ? pos[d] : null,
+      tippedH: Math.round((tippedH[d] || 0) * 100) / 100,
+      workedH: Math.round((workedH[d] || 0) * 100) / 100,
+    });
+  // reimbursements for this pay period
+  const reimb = [];
+  const rs = ss.getSheetByName('Reimbursements');
+  if (rs)
+    vals_(rs).forEach((r) => {
+      if (ymd_(r[4], tz) === from && String(r[6]) !== 'Voided' && String(r[1]).trim())
+        reimb.push({ name: String(r[1]).trim(), type: String(r[2]), amount: Number(r[3]) || 0, status: String(r[6] || '') });
+    });
+  // per person
+  const per = {};
+  const get = (n) => {
+    const u = people[n.toLowerCase()];
+    return (per[n] = per[n] || {
+      name: n,
+      rate: u ? u.wage : 0,
+      minPay: u ? u.minPay : 0,
+      never: !!(u && u.never),
+      hours: 0,
+      tippedH: 0,
+      reg: 0,
+      tippedReg: 0,
+      otH: 0,
+      otPay: 0,
+      tips: 0,
+      topUp: 0,
+      reimb: 0,
+      shifts: 0,
+    });
+  };
+  rows.forEach((x) => {
+    const p = get(x.name);
+    p.shifts++;
+    p.hours += x.h;
+    p.reg += x.reg;
+    p.otH += x.ot;
+    p.otPay += x.otPay;
+    p.tips += x.tip;
+    if (x.tipped) {
+      p.tippedH += x.h;
+      p.tippedReg += x.reg;
+    }
+  });
+  reimb.forEach((r) => (get(people[r.name.toLowerCase()] ? people[r.name.toLowerCase()].name : r.name).reimb += r.amount));
+  const list = Object.keys(per)
+    .map((n) => {
+      const p = per[n];
+      p.topUp = p.minPay > 0 && p.tippedH > 0 ? Math.max(0, p.minPay * p.tippedH - (p.tippedReg + p.tips)) : 0;
+      p.pay = p.reg + p.otPay + p.tips + p.topUp;
+      p.payout = p.pay + p.reimb;
+      p.perHour = p.hours ? p.pay / p.hours : 0;
+      ['hours', 'tippedH', 'otH'].forEach((k) => (p[k] = Math.round(p[k] * 1000) / 1000));
+      ['reg', 'tippedReg', 'otPay', 'tips', 'topUp', 'reimb', 'pay', 'payout', 'perHour'].forEach((k) => (p[k] = r2(p[k])));
+      return p;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const sum = (k) => r2(list.reduce((a, p) => a + p[k], 0));
+  const tipsIn = r2(Object.keys(tips).reduce((a, d) => a + tips[d], 0)),
+    tipsOut = sum('tips');
+  const wb = PROPS_().getProperty('PAYROLL_' + from);
+  let wbUrl = '';
+  if (wb)
+    try {
+      const f = DriveApp.getFileById(wb);
+      if (!f.isTrashed()) wbUrl = f.getUrl();
+    } catch (e) {}
+  return {
+    ok: true,
+    from,
+    to,
+    today,
+    ot: OT,
+    tipTypes: tipTypes,
+    shiftTypes: shiftTypes_(ss),
+    people: list,
+    rows: rows.map((x) => ({
+      id: x.id,
+      date: x.date,
+      name: x.name,
+      type: x.type,
+      h: Math.round(x.h * 1000) / 1000,
+      hm: x.hm,
+      in: x.in,
+      out: x.out,
+      note: x.note,
+      rate: x.rate,
+      tipped: x.tipped,
+      ot: Math.round(x.ot * 1000) / 1000,
+      reg: r2(x.reg),
+      otPay: r2(x.otPay),
+      tip: r2(x.tip),
+      total: r2(x.total),
+    })),
+    days,
+    reimb,
+    totals: {
+      hours: Math.round(list.reduce((a, p) => a + p.hours, 0) * 100) / 100,
+      tippedH: Math.round(list.reduce((a, p) => a + p.tippedH, 0) * 100) / 100,
+      reg: sum('reg'),
+      otH: Math.round(list.reduce((a, p) => a + p.otH, 0) * 100) / 100,
+      otPay: sum('otPay'),
+      tips: tipsOut,
+      topUp: sum('topUp'),
+      reimb: sum('reimb'),
+      pay: sum('pay'),
+      payout: sum('payout'),
+    },
+    check: { tipsIn, tipsOut, diff: r2(tipsIn - tipsOut), unsplit: days.filter((d) => d.tips > 0 && !d.tippedH).map((d) => d.date) },
+    open: P.openAt.filter((o) => o.date >= from && o.date <= to),
+    noRate: list.filter((p) => !p.rate && p.hours > 0).map((p) => p.name),
+    roster: Object.keys(people)
+      .map((k) => people[k])
+      .filter((u) => u.active)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    workbook: wbUrl,
+    canWorkbook: !!driveId_2(setting_(ss, 'Payroll template')),
+  };
+}
+/** More › Payroll: get the report, save tips, save someone's tip settings, change tipped shift types, make the workbook. */
+function payroll_(token, call, args) {
+  const ss = SpreadsheetApp.getActive(),
+    me = who_(ss, token);
+  if (me.role !== 'Manager') throw new Error('Only managers see payroll');
+  if (call === 'get') return payReport_(ss, String(args.date || ''));
+  const tz = ss.getSpreadsheetTimeZone(),
+    lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  const audit = (what) => {
+    if (!ss.getSheetByName('Audit')) buildTab_(ss, 'Audit');
+    ss.getSheetByName('Audit').appendRow([new Date(), me.name, what]);
+  };
+  try {
+    if (call === 'tips') {
+      // args.tips: { 'yyyy-MM-dd': '123.45' | '' }
+      if (!ss.getSheetByName('Tip pool')) buildTab_(ss, 'Tip pool');
+      const sh = ss.getSheetByName('Tip pool'),
+        rows = vals_(sh),
+        T = args.tips || {},
+        changed = [];
+      Object.keys(T).forEach((d) => {
+        if (!/^\d{4}-\d\d-\d\d$/.test(d)) return;
+        const t = String(T[d] == null ? '' : T[d]).replace(/[$,\s]/g, '');
+        let v = '';
+        if (t !== '') {
+          v = Number(t);
+          if (!(v >= 0 && v < 100000)) throw new Error('Tips for ' + longDay_(d) + " don't look right: " + T[d]);
+          v = Math.round(v * 100) / 100;
+        }
+        const i = rows.findIndex((r) => ymd_(r[0], tz) === d),
+          was = i >= 0 ? String(rows[i][1]).trim() : '';
+        if (String(was) === String(v) || (was !== '' && v !== '' && Number(was) === v)) return;
+        if (i >= 0) sh.getRange(i + 2, 2, 1, 3).setValues([[v, me.name, new Date()]]);
+        else if (v !== '') {
+          sh.appendRow([Utilities.parseDate(d, tz, 'yyyy-MM-dd'), v, me.name, new Date(), '']);
+          rows.push([d, v]);
+        }
+        changed.push(d.slice(5) + ' ' + (v === '' ? 'cleared' : '$' + v.toFixed(2)));
+      });
+      if (changed.length) {
+        sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), 1).setNumberFormat('ddd mm/dd/yyyy');
+        sh.getRange(2, 2, Math.max(1, sh.getLastRow() - 1), 1).setNumberFormat('$#,##0.00');
+        audit('Payroll tips: ' + changed.join(', '));
+        dirty_('Tip pool');
+      }
+      return payReport_(ss, String(args.date || ''));
+    }
+    if (call === 'person') {
+      const sh = ss.getSheetByName('Users'),
+        rows = vals_(sh),
+        i = rows.findIndex((r) => String(r[0]).trim() === String(args.name || '').trim());
+      if (i < 0) throw new Error('That person was removed');
+      if (sh.getLastColumn() < TABS.Users.length) buildTab_(ss, 'Users');
+      const min = wage_(args.minPay),
+        never = String(args.never) === '1';
+      sh.getRange(i + 2, 17, 1, 2).setValues([[min, never]]);
+      sh.getRange(i + 2, 17).setNumberFormat('$#,##0.00');
+      audit('Payroll settings for ' + rows[i][0] + ': min pay incl. tips ' + (min ? '$' + min : 'none') + (never ? ', never gets tips' : ''));
+      dirty_('Users');
+      return payReport_(ss, String(args.date || ''));
+    }
+    if (call === 'tipTypes') {
+      const all = shiftTypes_(ss),
+        want = [].concat(args.types || []).map(String);
+      const keep = all.filter((t) => want.indexOf(t) >= 0);
+      const sh = ss.getSheetByName('Settings'),
+        a = sh.getRange(1, 1, sh.getLastRow(), 1).getValues(),
+        i = a.findIndex((r) => String(r[0]).trim() === 'Tipped shift types'),
+        v = keep.join(', ') || 'none';
+      if (i >= 0) sh.getRange(i + 1, 2).setValue(v);
+      else sh.appendRow(['Tipped shift types', v, SETTINGS.find((x) => x[0] === 'Tipped shift types')[2]]);
+      audit('Tipped shift types: ' + v);
+      dirty_('Settings');
+      return payReport_(ss, String(args.date || ''));
+    }
+    if (call === 'workbook') {
+      const [from, to] = payPeriod_(ss, /^\d{4}-\d\d-\d\d$/.test(String(args.date)) ? String(args.date) : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'));
+      const r = payrollMake_(ss, from, to, true);
+      audit('Payroll workbook for ' + from + ' – ' + to);
+      return { ok: true, url: r.url, warn: r.warn };
+    }
+    throw new Error('Unknown payroll request');
+  } finally {
+    lock.releaseLock();
   }
 }
 

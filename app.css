@@ -4511,3 +4511,82 @@ button.row.later .sub {
 .tredit .trhide { color: #b5462b; border-color: #b5462b; margin-left: auto; }
 .tredit textarea { width: 100%; min-height: 260px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; line-height: 1.45; }
 .tredit input { width: 100%; }
+/* ---------- More › Payroll (managers) ---------- */
+.paystats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.paystats .card {
+  padding: 10px 12px;
+  margin: 0;
+}
+.paystats b {
+  display: block;
+  font-size: 1.25rem;
+  margin-top: 2px;
+}
+@media (min-width: 700px) {
+  .paystats {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.paywarn {
+  border-color: var(--warn);
+}
+.paygrid td,
+.paygrid thead th:not(:first-child) {
+  text-align: right;
+}
+.paygrid tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--card);
+  text-align: left;
+  font-weight: 600;
+}
+.paygrid tr.paytot th,
+.paygrid tr.paytot td {
+  font-weight: 700;
+  border-top: 2px solid var(--ink);
+  background: var(--soft);
+}
+.payin {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.payin input {
+  width: 96px;
+  text-align: right;
+  margin: 0;
+}
+.payin.sm input {
+  width: 72px;
+}
+.payday.later {
+  opacity: 0.55;
+}
+.paychips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.paychip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+.payperson {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.payperson .txt {
+  flex: 1 1 160px;
+}

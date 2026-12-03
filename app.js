@@ -5221,6 +5221,281 @@ function drawerMath() {
     o.innerHTML = `<b>Counted $${t.toFixed(2)}</b> · deposit <b>$${dep}</b> · $${(t - dep).toFixed(2)} stays in the drawer${diff == null ? '' : `<br>${Math.abs(diff) < 0.005 ? 'Matches the POS.' : (diff < 0 ? 'Short' : 'Over') + ' $' + Math.abs(diff).toFixed(2) + (Math.abs(diff) > 5 ? ' — recount. If it stands, the manager is told the same day.' : ' — note it with the deposit.')}`}`;
   return { t, exp };
 }
+/* ---------- payroll (managers only): More › Payroll – everything the payroll workbook did, straight from the time clock.
+   The server works it all out (payReport_ in Code.gs); wages and pay never reach anyone but managers. ---------- */
+const payCan = () => !!data && mgr() && !shop() && on('payroll') && Number(data.version) >= 5.25;
+const PAY = { date: '', d: null, busy: false, err: '', errFor: '', sub: 'sum', saving: '', at: 0 };
+const payHere = () => tab === 'more' && moreView === 'pay';
+const pm = (x) =>
+  (x < -0.004 ? '−' : '') + '$' + Math.abs(x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const ph = (h) => (Math.round((h || 0) * 100) / 100).toFixed(2);
+async function payLoad(force) {
+  if (PAY.busy) return;
+  const date = PAY.date || T();
+  if (!force && PAY.errFor === date) return; // don't keep retrying a failure on every redraw
+  PAY.busy = true;
+  PAY.err = '';
+  try {
+    PAY.d = await post({ fn: 'payroll', token: TOKEN, call: 'get', args: { date } });
+    PAY.at = Date.now();
+    PAY.errFor = '';
+  } catch (e) {
+    PAY.err = String(e.message || e);
+    PAY.errFor = date;
+  }
+  PAY.busy = false;
+  if (payHere()) render();
+}
+async function payCall(call, args, msg) {
+  PAY.saving = call + (args && args.name ? ':' + args.name : '');
+  if (payHere()) render();
+  try {
+    const out = await post({ fn: 'payroll', token: TOKEN, call, args: Object.assign({ date: PAY.date || T() }, args || {}) });
+    if (out && out.people) {
+      PAY.d = out;
+      PAY.at = Date.now();
+    }
+    if (msg) toast(msg);
+    return out;
+  } catch (e) {
+    toast(String(e.message || e));
+    return null;
+  } finally {
+    PAY.saving = '';
+    if (payHere()) render();
+  }
+}
+function viewPay() {
+  const today = T();
+  if (!PAY.date) PAY.date = today;
+  const D = PAY.d && PAY.d.from <= PAY.date && PAY.d.to >= PAY.date ? PAY.d : null;
+  if (!PAY.busy && (!D || Date.now() - PAY.at > 120000)) setTimeout(() => payLoad(), 0);
+  const [from, to] = D ? [D.from, D.to] : periodOf(PAY.date),
+    isNow = today >= from && today <= to;
+  const nav = `<div class="weeknav"><button class="btn sm" data-paystep="-1" aria-label="Earlier pay period">‹</button><div><b>${isNow ? 'This pay period' : to < today ? 'Past pay period' : 'Next pay period'}</b><div class="sub">${shortDay(from)} – ${shortDay(to)}${isNow ? '' : ' · <button class="linkbtn" data-paystep="0">Back to this one</button>'}</div></div><button class="btn sm" data-paystep="1" ${from > today ? 'disabled' : ''} aria-label="Later pay period">›</button></div>`;
+  const seg = `<div class="seg">${[
+    ['sum', 'Summary'],
+    ['tips', 'Tips'],
+    ['shifts', 'Shifts'],
+    ['people', 'People'],
+  ]
+    .map(([k, n]) => `<button data-paysub="${k}" aria-pressed="${PAY.sub === k}">${n}</button>`)
+    .join('')}</div>`;
+  const body = D
+    ? { sum: paySummary, tips: payTipsView, shifts: payShiftsView, people: payPeopleView }[PAY.sub](D)
+    : PAY.err
+      ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load payroll</b><div class="sub">${esc(PAY.err)}</div></div><button class="btn sm" data-payreload>Try again</button></div></div>`
+      : '<div class="hint">Working out payroll…</div>';
+  return `${back()}<h1>Payroll</h1>${nav}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
+}
+function paySummary(D) {
+  const T0 = D.totals,
+    L = D.people.filter((p) => p.hours > 0 || p.reimb > 0),
+    today = T(),
+    noTips = D.days.filter((d) => d.date <= today && d.tippedH > 0 && d.tips == null);
+  const warn = [
+    D.open.length
+      ? `<b>Not counted – no clock-out:</b> ${D.open.map((o) => esc(first(o.name)) + ' ' + shortDay(o.date)).join(', ')}. Fix them in <button class="linkbtn" data-more="time">Time sheets</button>.`
+      : '',
+    noTips.length
+      ? `<b>No tips entered</b> for ${noTips.length} day${noTips.length > 1 ? 's' : ''} with tipped shifts (${noTips.map((d) => shortDay(d.date)).join(', ')}). <button class="linkbtn" data-paysub="tips">Enter tips</button>`
+      : '',
+    D.check.unsplit.length
+      ? `<b>Tips nobody gets:</b> ${D.check.unsplit.map(shortDay).join(', ')} had tips but no tipped shifts.`
+      : '',
+    D.noRate.length ? `<b>No hourly wage</b> (paid $0 here): ${D.noRate.map((n) => esc(n)).join(', ')}. Set it in <button class="linkbtn" data-more="team">Team</button>.` : '',
+  ].filter(Boolean);
+  const any = (k) => L.some((p) => p[k] > 0.004),
+    showOt = any('otPay'),
+    showTop = any('topUp'),
+    showRe = any('reimb');
+  const head = `<th scope="col" style="text-align:left">Name</th><th scope="col">Hours</th><th scope="col">Regular pay</th>${showOt ? '<th scope="col">Overtime extra</th>' : ''}<th scope="col">Tips</th>${showTop ? '<th scope="col">Min. pay top-up</th>' : ''}<th scope="col">Total pay</th>${showRe ? '<th scope="col">Reimb.</th><th scope="col">Payout</th>' : ''}<th scope="col">Per hour</th>`;
+  const line = (p, tot) =>
+    `<tr${tot ? ' class="paytot"' : ''}><th scope="row" style="text-align:left">${tot ? 'Total' : esc(p.name)}${!tot && p.never ? '<small>Never tipped</small>' : !tot && p.minPay ? '<small>Min. ' + pm(p.minPay) + '/tipped h</small>' : ''}</th><td>${ph(p.hours)}<small>${ph(p.tippedH)} tipped${p.otH > 0.004 ? ' · ' + ph(p.otH) + ' OT' : ''}</small></td><td>${pm(p.reg)}${tot || !p.rate ? '' : '<small>@ ' + pm(p.rate) + '</small>'}</td>${showOt ? `<td>${pm(p.otPay)}</td>` : ''}<td>${pm(p.tips)}</td>${showTop ? `<td>${pm(p.topUp)}</td>` : ''}<td><b>${pm(p.pay)}</b></td>${showRe ? `<td>${pm(p.reimb)}</td><td><b>${pm(p.payout)}</b></td>` : ''}<td>${p.hours ? pm(p.pay / p.hours) : '—'}</td></tr>`;
+  const C = D.check,
+    ok = Math.abs(C.diff) < 0.01;
+  return `${warn.length ? `<div class="card paywarn">${warn.map((w) => `<div class="row"><div class="txt sub">⚠︎ ${w}</div></div>`).join('')}</div>` : ''}
+    <div class="paystats">${[
+      ['Total pay', pm(T0.pay)],
+      ['Hours', ph(T0.hours)],
+      ['Tips paid out', pm(T0.tips)],
+      [showRe ? 'Payout incl. reimb.' : 'Tipped hours', showRe ? pm(T0.payout) : ph(T0.tippedH)],
+    ]
+      .map(([k, v]) => `<div class="card"><div class="sub">${k}</div><b>${v}</b></div>`)
+      .join('')}</div>
+    <h2>By person</h2>${
+      L.length
+        ? `<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr>${head}</tr></thead><tbody>${L.map((p) => line(p)).join('')}${line(Object.assign({ name: 'Total', perHour: 0 }, T0), true)}</tbody></table></div></div>`
+        : '<div class="card"><div class="empty">No finished shifts in this pay period yet.</div></div>'
+    }
+    ${D.reimb.length ? `<h2>Reimbursements</h2><div class="card">${D.reimb.map((r) => `<div class="row"><div class="txt"><b>${esc(r.name)} · ${pm(r.amount)}</b><div class="sub">${esc(r.type)}</div></div></div>`).join('')}</div>` : ''}
+    <h2>Tip check</h2><div class="card">
+      <div class="row"><div class="txt">Tips entered</div><b>${pm(C.tipsIn)}</b></div>
+      <div class="row"><div class="txt">Tips paid out</div><b>${pm(C.tipsOut)}</b></div>
+      <div class="row"><div class="txt">Difference</div><span class="pill ${ok ? 'ok' : 'warn'}">${ok ? 'Matches' : pm(C.diff)}</span></div></div>
+    <h2>Send it on</h2><div class="card">
+      ${rowBtn('data-paycsv', '<div class="txt"><b>Download spreadsheet (CSV)</b><div class="sub">Summary and every shift, opens in Excel or Google Sheets</div></div><span>↓</span>')}
+      ${D.canWorkbook ? `<div class="row"><div class="txt"><b>Payroll workbook</b><div class="sub">${D.workbook ? 'A Google Sheets copy is in the Payroll folder. Update it after changing tips or punches.' : 'Make the Google Sheets copy in the Payroll folder (it is also made by itself the morning after the pay period ends).'}</div></div>${D.workbook ? `<a class="btn sm" href="${esc(D.workbook)}" target="_blank" rel="noopener">Open</a>` : ''}<button class="btn sm" data-paywb ${PAY.saving === 'workbook' ? 'disabled' : ''}>${PAY.saving === 'workbook' ? 'Working…' : D.workbook ? 'Update' : 'Make'}</button></div>` : ''}
+    </div>
+    <p class="sub" style="margin:10px 4px">Hours × wage. Each day's tips are split among that day's tipped shifts (${(D.shiftTypes || []).filter((t) => D.tipTypes.indexOf(t.toLowerCase()) >= 0).map(esc).join(', ') || 'none'}) by hours worked. Anyone with a minimum pay per tipped hour is topped up to it. Overtime: hours past ${D.ot.day ? D.ot.day + ' a day or ' : ''}${D.ot.week} a week (Mon–Sun) add ${Math.round((D.ot.rate - 1) * 100)}% of the wage on top. Before taxes. Missed paid rest breaks are added as time worked.</p>`;
+}
+function payTipsView(D) {
+  const today = T(),
+    posAny = D.days.some((d) => d.pos != null && d.tips == null && d.date <= today);
+  return `<p class="sub" style="margin:0 4px 10px">Enter each day's total tips. They're split among everyone who worked a tipped shift that day, by hours worked.</p>
+    <div class="card"><form class="stack" data-form="paytips-${D.from}" onsubmit="return false">
+    ${D.days
+      .map(
+        (d) => `<div class="row payday${d.date > today ? ' later' : ''}"><div class="txt"><b>${shortDay(d.date)}</b><div class="sub">${d.tippedH ? ph(d.tippedH) + ' tipped hours' : d.workedH ? 'No tipped shifts' : 'Nobody worked'}${d.pos != null ? ` · POS tips ${pm(d.pos)} <button type="button" class="linkbtn" data-payuse="${d.date}" data-v="${d.pos}">Use</button>` : ''}</div></div><label class="payin"><span>$</span><input type="text" inputmode="decimal" name="t-${d.date}" value="${d.tips == null ? '' : d.tips.toFixed(2)}" placeholder="0.00" aria-label="Tips ${esc(shortDay(d.date))}"></label></div>`
+      )
+      .join('')}
+    <div class="row"><div class="txt"><b>Total</b></div><b id="paytipsum">${pm(D.check.tipsIn)}</b></div>
+    ${posAny ? '<button type="button" class="btn" data-payposfill>Fill empty days from POS tips</button>' : ''}
+    <button type="button" class="btn go" data-paytipsave ${PAY.saving === 'tips' ? 'disabled' : ''}>${PAY.saving === 'tips' ? 'Saving…' : 'Save tips'}</button></form></div>`;
+}
+function payShiftsView(D) {
+  if (!D.rows.length) return '<div class="card"><div class="empty">No finished shifts in this pay period yet.</div></div>';
+  const byDay = {};
+  D.rows.forEach((r) => (byDay[r.date] = byDay[r.date] || []).push(r));
+  const tipOf = (d) => (D.days.find((x) => x.date === d) || {}).tips;
+  return `<p class="sub" style="margin:0 4px 10px">Every finished punch. To change one, fix it in <button class="linkbtn" data-more="time">Time sheets</button>.</p>${Object.keys(byDay)
+    .sort()
+    .map((d) => {
+      const t = tipOf(d);
+      return `<h2>${shortDay(d)} <span class="sub" style="font-weight:400">· tips ${t == null ? 'not entered' : pm(t)}</span></h2><div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th scope="col" style="text-align:left">Name</th><th scope="col">Type</th><th scope="col">Time</th><th scope="col">Regular</th><th scope="col">Tip share</th><th scope="col">Total</th><th scope="col">Per hour</th></tr></thead><tbody>${byDay[d]
+        .map(
+          (r) =>
+            `<tr><th scope="row" style="text-align:left">${esc(r.name)}<small>${timeOf(r.in)}–${timeOf(r.out)}</small></th><td>${esc(r.type)}<small>${r.tipped ? 'Tipped' : 'Not tipped'}</small></td><td>${esc(r.hm)}<small>${ph(r.h)} h${r.ot > 0.004 ? ' · ' + ph(r.ot) + ' OT' : ''}</small></td><td>${pm(r.reg)}${r.otPay > 0.004 ? '<small>+' + pm(r.otPay) + ' OT</small>' : ''}</td><td>${pm(r.tip)}</td><td><b>${pm(r.total)}</b></td><td>${r.h ? pm(r.total / r.h) : '—'}</td></tr>`
+        )
+        .join('')}</tbody></table></div></div>`;
+    })
+    .join('')}`;
+}
+function payPeopleView(D) {
+  const types = D.shiftTypes || [];
+  return `<h2>Shift types that share tips</h2><div class="card"><form class="stack" data-form="paytypes" onsubmit="return false">
+      <div class="sub">Shifts of these types get a share of the day's tips.</div>
+      <div class="paychips">${types.map((t) => `<label class="paychip"><input type="checkbox" name="tt" value="${esc(t)}" ${D.tipTypes.indexOf(t.toLowerCase()) >= 0 ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>
+      <button type="button" class="btn sm" data-paytypes ${PAY.saving === 'tipTypes' ? 'disabled' : ''}>${PAY.saving === 'tipTypes' ? 'Saving…' : 'Save'}</button></form></div>
+    <h2>People</h2><p class="sub" style="margin:0 4px 10px">Wages are set in <button class="linkbtn" data-more="team">Team</button>. <b>Min. pay per tipped hour</b> includes tips – if wage plus tips comes in under it, payroll tops them up. <b>Never gets tips</b> keeps someone out of the tip pool on every shift.</p>
+    <div class="card">${D.roster
+      .map((u) => {
+        const busy = PAY.saving === 'person:' + u.name;
+        return `<form class="row payperson" data-form="payp-${esc(u.name)}" onsubmit="return false"><div class="txt"><b>${esc(u.name)}</b><div class="sub">${esc(u.role)} · ${u.wage ? pm(u.wage) + '/h' : 'no wage set'}</div></div>
+          <label class="payin sm"><span>Min $</span><input type="text" inputmode="decimal" name="min" value="${u.minPay ? u.minPay.toFixed(2) : ''}" placeholder="—" aria-label="Minimum pay per tipped hour for ${esc(u.name)}"></label>
+          <label class="paychip"><input type="checkbox" name="never" ${u.never ? 'checked' : ''}> Never gets tips</label>
+          <button type="button" class="btn sm" data-payperson="${esc(u.name)}" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Save'}</button></form>`;
+      })
+      .join('')}</div>`;
+}
+function payCsv(D) {
+  const q = (v) => {
+    const s = String(v == null ? '' : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const n2 = (x) => (Math.round((x || 0) * 100) / 100).toFixed(2);
+  const out = [
+    ['Pay period', D.from + ' to ' + D.to],
+    [],
+    ['Employee', 'Total hours', 'Tipped hours', 'Non-tipped hours', 'Overtime hours', 'Hourly rate', 'Regular pay', 'Overtime extra', 'Tips', 'Min. pay top-up', 'Total pay', 'Reimbursement', 'Total payout', 'Rate / hr'],
+  ];
+  D.people.forEach((p) =>
+    out.push([p.name, n2(p.hours), n2(p.tippedH), n2(p.hours - p.tippedH), n2(p.otH), n2(p.rate), n2(p.reg), n2(p.otPay), n2(p.tips), n2(p.topUp), n2(p.pay), n2(p.reimb), n2(p.payout), p.hours ? n2(p.pay / p.hours) : ''])
+  );
+  const t = D.totals;
+  out.push(['GRAND TOTAL', n2(t.hours), n2(t.tippedH), n2(t.hours - t.tippedH), n2(t.otH), '', n2(t.reg), n2(t.otPay), n2(t.tips), n2(t.topUp), n2(t.pay), n2(t.reimb), n2(t.payout), t.hours ? n2(t.pay / t.hours) : '']);
+  out.push([], ['Tip pool entered', n2(D.check.tipsIn)], ['Tips distributed', n2(D.check.tipsOut)], ['Difference (should be 0)', n2(D.check.diff)]);
+  out.push([], ['Date', 'Total tips collected', 'Tipped hours that day']);
+  D.days.forEach((d) => out.push([d.date, d.tips == null ? '' : n2(d.tips), n2(d.tippedH)]));
+  out.push([], ['Date', 'Employee', 'Shift type', 'Time worked (H:MM)', 'Hours worked', 'Hourly rate', 'Tipped?', 'Regular pay', 'Overtime hours', 'Overtime extra', 'Tip share', 'Total pay', 'Pay / hour', 'In', 'Out', 'Note']);
+  D.rows.forEach((r) =>
+    out.push([r.date, r.name, r.type, r.hm, n2(r.h), n2(r.rate), r.tipped ? 'Yes' : 'No', n2(r.reg), n2(r.ot), n2(r.otPay), n2(r.tip), n2(r.total), r.h ? n2(r.total / r.h) : '', timeOf(r.in), timeOf(r.out), r.note])
+  );
+  const blob = new Blob([out.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }),
+    a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Payroll ' + D.from + ' to ' + D.to + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 4000);
+}
+function payTipTotal() {
+  let t = 0;
+  document.querySelectorAll('.payday input').forEach((i) => (t += Number(String(i.value).replace(/[$,\s]/g, '')) || 0));
+  const o = $('#paytipsum');
+  if (o) o.textContent = pm(t);
+}
+document.addEventListener('input', (e) => {
+  if (e.target.closest && e.target.closest('.payday')) payTipTotal();
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-paystep],[data-paysub],[data-payreload],[data-paycsv],[data-paywb],[data-payuse],[data-payposfill],[data-paytipsave],[data-paytypes],[data-payperson]');
+  if (!b || !payCan()) return;
+  const d = b.dataset,
+    D = PAY.d;
+  if (d.paystep !== undefined) {
+    const cur = D && D.from <= PAY.date && D.to >= PAY.date ? [D.from, D.to] : periodOf(PAY.date || T());
+    PAY.date = d.paystep === '0' ? T() : d.paystep === '-1' ? plus(cur[0], -1) : plus(cur[1], 1);
+    PAY.errFor = '';
+    render();
+    return;
+  }
+  if (d.paysub) {
+    PAY.sub = d.paysub;
+    render();
+    return;
+  }
+  if (d.payreload !== undefined) return payLoad(true);
+  if (!D) return;
+  if (d.paycsv !== undefined) return payCsv(D);
+  if (d.paywb !== undefined) {
+    const r = await payCall('workbook', {});
+    if (r && r.url) {
+      toast(r.warn && r.warn.length ? 'Workbook updated – check its warnings' : 'Workbook updated');
+      payLoad(true);
+    }
+    return;
+  }
+  if (d.payuse) {
+    const i = document.querySelector(`.payday input[name="t-${d.payuse}"]`);
+    if (i) {
+      i.value = Number(d.v).toFixed(2);
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return;
+  }
+  if (d.payposfill !== undefined) {
+    D.days.forEach((x) => {
+      const i = document.querySelector(`.payday input[name="t-${x.date}"]`);
+      if (i && !i.value && x.pos != null && x.date <= T()) {
+        i.value = x.pos.toFixed(2);
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    return;
+  }
+  if (d.paytipsave !== undefined) {
+    const f = b.closest('form'),
+      tips = {};
+    f.querySelectorAll('.payday input').forEach((i) => (tips[i.name.slice(2)] = i.value.trim()));
+    const r = await payCall('tips', { tips }, 'Tips saved');
+    if (r) DIRTY_FORMS.delete(formKey(f));
+    return;
+  }
+  if (d.paytypes !== undefined) {
+    const f = b.closest('form'),
+      types = [...f.querySelectorAll('input[name="tt"]:checked')].map((i) => i.value);
+    const r = await payCall('tipTypes', { types }, 'Saved');
+    if (r) DIRTY_FORMS.delete(formKey(f));
+    return;
+  }
+  if (d.payperson) {
+    const f = b.closest('form');
+    const r = await payCall('person', { name: d.payperson, minPay: f.elements.min.value.trim(), never: f.elements.never.checked ? '1' : '0' }, 'Saved for ' + first(d.payperson));
+    if (r) DIRTY_FORMS.delete(formKey(f));
+  }
+});
+
 /* ---------- tools (barista calculators and guides; nothing here saves to the sheet) ---------- */
 const TOOL = { v: '', val: {}, mode: { strength: 'filter', ratio: 'c2w' }, cat: -1, notes: [], st: {}, cups: { uni: [1, 1, 1, 1, 1], clean: [1, 1, 1, 1, 1], sweet: [1, 1, 1, 1, 1] }, cup: { start: 0, held: 0 }, dial: { taste: '', time: '' } };
 const TOOLS_LIST = [
@@ -7592,7 +7867,7 @@ function searchIndex() {
   (data.announcements || []).forEach((a) => idx.push({ w: 'Announcement', t: a.title, x: a.message, a: 'data-more="news"' }));
   if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: 'data-more="handoffs"' }));
   (data.links || []).forEach((l) => idx.push({ w: 'Document', t: l.name, x: l.tier || '', a: `data-tr="doclink" data-id="${esc(l.id)}"` }));
-  [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', '']].filter((x) => !x[3] || on(x[3])).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
+  [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', ''], ...(payCan() ? [['Payroll', 'pay', 'payroll pay tips tip pool tip out wages timesheet top-up reimbursements', 'payroll']] : [])].filter((x) => !x[3] || on(x[3])).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
   if (TRN.res) {
     TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
     TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: 'data-trsub="manual"' })));
@@ -8757,6 +9032,7 @@ function viewMore() {
     master: viewMaster,
     setup: viewSetup,
     team: () => (mgr() ? viewTeam() : viewMoreList()),
+    pay: () => (payCan() ? viewPay() : viewMoreList()),
   };
   if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin', 'tools'].indexOf(moreView) < 0) moreView = wide() ? 'news' : '';
   if (!views[moreView] && wide()) moreView = 'settings'; // desktop has no More list – the sidebar lists everything
@@ -8790,6 +9066,7 @@ function viewMoreList() {
       ${lead() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
+      ${payCan() ? item('pay', 'Payroll', 'Hours, tips and pay for each pay period') : ''}
       ${mgr() ? item('team', 'Team & sign-in codes') : ''}
       ${setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : ''}
       ${data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : ''}</div>
@@ -9535,7 +9812,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${setupCan() ? it('setup', 'Shop setup', '✎') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${payCan() ? it('pay', 'Payroll', '¤') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${setupCan() ? it('setup', 'Shop setup', '✎') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {
