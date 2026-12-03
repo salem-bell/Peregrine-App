@@ -22,6 +22,28 @@ const save = (k, v) => {
     v === null ? localStorage.removeItem(NS + k) : localStorage.setItem(NS + k, v);
   } catch (_) {}
 };
+/* Screens that always ask the Sheet (Training, Payroll, Reports) keep their last answer on the phone, per person, so the
+   screen shows straight away and updates when the Sheet answers – instead of a blank "Loading…" that can time out. */
+const stashKey = (k) => 'pt-c:' + (data && data.me ? data.me.id : '') + ':' + k;
+function stashGet(k) {
+  try {
+    return JSON.parse(load(stashKey(k)) || 'null');
+  } catch (_) {
+    return null;
+  }
+}
+function stashPut(k, v) {
+  try {
+    save(stashKey(k), JSON.stringify(v));
+  } catch (_) {}
+}
+function stashClear() {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.indexOf(NS + 'pt-c:') === 0)
+      .forEach((k) => localStorage.removeItem(k));
+  } catch (_) {}
+}
 /* ----- Branding. The product is The Shop (team software by Comorant Services). A deployment's config.js can set
    window.PT_BRAND (Peregrine's keeps its falcon and colors); a shop's own branding from Shop setup › Branding comes
    with its data and wins. Logo and icon are fetched once per brand version and kept on the phone. ----- */
@@ -404,7 +426,7 @@ async function post(body, o) {
   const isRead = body.fn === 'api' && !(body.p && (body.p.action || body.p.actions));
   const ctl = new AbortController(),
     rec = { ctl, at: Date.now(), read: isRead },
-    t = setTimeout(() => ctl.abort(), isRead ? 35000 : 50000); // a busy Sheet can take 20–40 s; giving up early only meant asking again
+    t = setTimeout(() => ctl.abort(), isRead ? 35000 : body.fn === 'api' ? 50000 : 90000); // a busy Sheet can take 20–40 s (Training, Payroll and Reports longer); giving up early only meant asking again
   INFLIGHT.add(rec);
   try {
     const res = await fetch(API, {
@@ -937,6 +959,7 @@ function signOut(msg) {
   data = null;
   save('pt-token', null);
   save('pt-cache', null);
+  stashClear();
   save('pt-drafts', null);
   render();
   if (msg) toast(msg.charAt(0).toUpperCase() + msg.slice(1));
@@ -5347,12 +5370,20 @@ async function payLoad(force) {
   if (PAY.busy) return;
   const date = PAY.date || T();
   if (!force && PAY.errFor === date) return; // don't keep retrying a failure on every redraw
+  if (!PAY.d) {
+    const st = stashGet('pay');
+    if (st && st.from <= date && st.to >= date) {
+      PAY.d = st; // last copy of this pay period first; the fresh one replaces it
+      setTimeout(() => payHere() && render(), 0);
+    }
+  }
   PAY.busy = true;
   PAY.err = '';
   try {
     PAY.d = await post({ fn: 'payroll', token: TOKEN, call: 'get', args: { date } });
     PAY.at = Date.now();
     PAY.errFor = '';
+    if (PAY.d && PAY.d.people) stashPut('pay', PAY.d);
   } catch (e) {
     PAY.err = String(e.message || e);
     PAY.errFor = date;
@@ -8331,11 +8362,13 @@ async function trCall(call, args) {
   }
 }
 async function trLoadHome(force) {
+  if (!TRN.home && (TRN.home = stashGet('trhome'))) setTimeout(() => tab === 'tests' && render(), 0); // last copy first
   if (TRN.busy === 'home' || (!force && TRN.home && Date.now() - TRN.homeAt < 60000)) return;
   TRN.busy = 'home';
   try {
     TRN.home = await trCall('home');
     TRN.homeAt = Date.now();
+    if (TRN.home && TRN.home.ok) stashPut('trhome', TRN.home);
   } catch (e) {
     toast(e.message);
   }
@@ -8500,10 +8533,12 @@ function trManMark(id) {
 }
 /* --- Resources --- */
 async function trLoadRes() {
+  if (!TRN.res && (TRN.res = stashGet('trres'))) setTimeout(() => tab === 'tests' && render(), 0);
   if (TRN.busy === 'res') return;
   TRN.busy = 'res';
   try {
     TRN.res = await trCall('resources');
+    stashPut('trres', TRN.res);
   } catch (e) {
     toast(e.message);
   }
@@ -8687,11 +8722,13 @@ function trFormsHr(H, f, names) {
 }
 /* --- Dashboard --- */
 async function trLoadDash() {
+  if (!TRN.dash && (TRN.dash = stashGet('trdash'))) setTimeout(() => tab === 'tests' && render(), 0);
   if (TRN.busy === 'dash') return;
   TRN.busy = 'dash';
   try {
     TRN.dash = await trCall('dash');
     TRN.dashAt = Date.now();
+    stashPut('trdash', TRN.dash);
   } catch (e) {
     toast(e.message);
   }
@@ -9417,11 +9454,13 @@ const REP = { list: null, busy: false, err: '', key: '', range: 'period', from: 
 const repHere = () => tab === 'mgr' && moreView === 'reports';
 async function repLoadList() {
   if (REP.busy) return;
+  if (!REP.list && (REP.list = stashGet('replist'))) setTimeout(() => repHere() && render(), 0);
   REP.busy = true;
   REP.err = '';
   try {
     REP.list = await post({ fn: 'reports', token: TOKEN, call: 'list' });
     REP.at = Date.now();
+    if (REP.list && Array.isArray(REP.list.reports)) stashPut('replist', REP.list);
     if (REP.autorun) {
       REP.autorun = false;
       REP.busy = false;
