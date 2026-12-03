@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.25';
+const VERSION = '5.26';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -38,6 +38,7 @@ const TABS = {
     'Extra clock-in types (comma list)',
     'Payroll: min pay per tipped hour incl. tips (managers only)',
     'Payroll: never gets tips',
+    'Payroll: salary per year (managers only; blank = hourly)',
   ],
   Checklists: ['List', 'Task', 'Order', 'Active', 'Notes', 'Days (blank = every day)', 'Section'],
   'Checklist log': ['Date', 'List', 'Task', 'Done by', 'Done at'],
@@ -6519,6 +6520,8 @@ function payrollMakeUi_(which) {
    - overtime (the workbook had none): hours past Settings › Overtime after (a day, then a week, Mon–Sun) get the extra
      half (Overtime rate − 1) of their wage on top
    - reimbursements for the pay period, and a check that every tip dollar entered was paid out
+   - salaried people (Users › Payroll: salary per year): the year's salary split evenly over the year's pay periods
+     instead of hours × wage, no overtime (treated as exempt), no top-up. Their hours still show; tips follow the same rules.
    ============================================================ */
 function payTipTypes_(ss) {
   const t = splitList_(setting_(ss, 'Tipped shift types'));
@@ -6555,6 +6558,7 @@ function payPeople_(ss) {
       wage: Number(r[10]) || 0,
       minPay: Number(r[16]) || 0,
       never: truthy_(r[17]),
+      salary: Number(String(r[18] == null ? '' : r[18]).replace(/[$,\s]/g, '')) || 0,
     };
   });
   return out;
@@ -6622,7 +6626,8 @@ function payReport_(ss, date) {
       in: r.tIn.toISOString(),
       out: r.tOut.toISOString(),
       note: r.note,
-      rate: u ? u.wage : 0,
+      rate: u && !u.salary ? u.wage : 0,
+      salaried: !!(u && u.salary),
       tipped: !(u && u.never) && tipTypes.indexOf(String(r.type).toLowerCase()) >= 0,
       ot: 0,
     };
@@ -6645,7 +6650,7 @@ function payReport_(ss, date) {
           inReg = Math.max(0, Math.min(rest, OT.week - reg));
         day[x.date] = dAcc + x.h;
         reg += inReg;
-        x.ot = x.h - inReg;
+        x.ot = x.salaried ? 0 : x.h - inReg; // salaried: exempt, no overtime
       });
   });
   const rows = all.filter((x) => x.date >= from && x.date <= to).sort((a, b) => a.at - b.at);
@@ -6696,6 +6701,8 @@ function payReport_(ss, date) {
       rate: u ? u.wage : 0,
       minPay: u ? u.minPay : 0,
       never: !!(u && u.never),
+      salaryYear: u ? u.salary : 0,
+      salary: 0,
       hours: 0,
       tippedH: 0,
       reg: 0,
@@ -6721,16 +6728,23 @@ function payReport_(ss, date) {
       p.tippedReg += x.reg;
     }
   });
+  // salaried people are paid every pay period, worked or not: the year's salary over the year's pay periods
+  const rule = payRule_(ss),
+    perYear = { week: 52, biweek: 26, semi: 24, month: 12 }[rule.kind] || 365 / (rule.len || 14);
+  Object.keys(people).forEach((k) => {
+    const u = people[k];
+    if (u.active && u.salary > 0) get(u.name).salary = u.salary / perYear;
+  });
   reimb.forEach((r) => (get(people[r.name.toLowerCase()] ? people[r.name.toLowerCase()].name : r.name).reimb += r.amount));
   const list = Object.keys(per)
     .map((n) => {
       const p = per[n];
-      p.topUp = p.minPay > 0 && p.tippedH > 0 ? Math.max(0, p.minPay * p.tippedH - (p.tippedReg + p.tips)) : 0;
-      p.pay = p.reg + p.otPay + p.tips + p.topUp;
+      p.topUp = !p.salaryYear && p.minPay > 0 && p.tippedH > 0 ? Math.max(0, p.minPay * p.tippedH - (p.tippedReg + p.tips)) : 0;
+      p.pay = p.salary + p.reg + p.otPay + p.tips + p.topUp;
       p.payout = p.pay + p.reimb;
       p.perHour = p.hours ? p.pay / p.hours : 0;
       ['hours', 'tippedH', 'otH'].forEach((k) => (p[k] = Math.round(p[k] * 1000) / 1000));
-      ['reg', 'tippedReg', 'otPay', 'tips', 'topUp', 'reimb', 'pay', 'payout', 'perHour'].forEach((k) => (p[k] = r2(p[k])));
+      ['salary', 'reg', 'tippedReg', 'otPay', 'tips', 'topUp', 'reimb', 'pay', 'payout', 'perHour'].forEach((k) => (p[k] = r2(p[k])));
       return p;
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -6764,6 +6778,7 @@ function payReport_(ss, date) {
       out: x.out,
       note: x.note,
       rate: x.rate,
+      salaried: x.salaried,
       tipped: x.tipped,
       ot: Math.round(x.ot * 1000) / 1000,
       reg: r2(x.reg),
@@ -6776,6 +6791,7 @@ function payReport_(ss, date) {
     totals: {
       hours: Math.round(list.reduce((a, p) => a + p.hours, 0) * 100) / 100,
       tippedH: Math.round(list.reduce((a, p) => a + p.tippedH, 0) * 100) / 100,
+      salary: sum('salary'),
       reg: sum('reg'),
       otH: Math.round(list.reduce((a, p) => a + p.otH, 0) * 100) / 100,
       otPay: sum('otPay'),
@@ -6787,7 +6803,8 @@ function payReport_(ss, date) {
     },
     check: { tipsIn, tipsOut, diff: r2(tipsIn - tipsOut), unsplit: days.filter((d) => d.tips > 0 && !d.tippedH).map((d) => d.date) },
     open: P.openAt.filter((o) => o.date >= from && o.date <= to),
-    noRate: list.filter((p) => !p.rate && p.hours > 0).map((p) => p.name),
+    noRate: list.filter((p) => !p.rate && !p.salaryYear && p.hours > 0).map((p) => p.name),
+    perYear: Math.round(perYear * 100) / 100,
     roster: Object.keys(people)
       .map((k) => people[k])
       .filter((u) => u.active)
@@ -6851,10 +6868,14 @@ function payroll_(token, call, args) {
       if (i < 0) throw new Error('That person was removed');
       if (sh.getLastColumn() < TABS.Users.length) buildTab_(ss, 'Users');
       const min = wage_(args.minPay),
-        never = String(args.never) === '1';
-      sh.getRange(i + 2, 17, 1, 2).setValues([[min, never]]);
+        never = String(args.never) === '1',
+        st = String(args.salary == null ? (rows[i][18] == null ? '' : rows[i][18]) : args.salary).replace(/[$,\s]/g, ''), // not sent = keep
+        sal = st === '' ? '' : Math.round(Number(st) * 100) / 100;
+      if (sal !== '' && !(sal >= 0 && sal < 10000000)) throw new Error('Salary should be dollars a year, like 52000');
+      sh.getRange(i + 2, 17, 1, 3).setValues([[min, never, sal || '']]);
       sh.getRange(i + 2, 17).setNumberFormat('$#,##0.00');
-      audit('Payroll settings for ' + rows[i][0] + ': min pay incl. tips ' + (min ? '$' + min : 'none') + (never ? ', never gets tips' : ''));
+      sh.getRange(i + 2, 19).setNumberFormat('$#,##0');
+      audit('Payroll settings for ' + rows[i][0] + ': ' + (sal ? 'salaried' : 'hourly') + ', min pay incl. tips ' + (min ? '$' + min : 'none') + (never ? ', never gets tips' : ''));
       dirty_('Users');
       return payReport_(ss, String(args.date || ''));
     }
