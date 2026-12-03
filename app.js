@@ -8316,7 +8316,7 @@ function viewTests() {
   const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train'))).map((x) => x[0]);
   if (!TRN.sub || okSubs.indexOf(TRN.sub) < 0) TRN.sub = okSubs[0] || '';
   if (!TRN.sub) return '<h1>Training</h1><div class="card"><div class="empty">Training is turned off for this shop.</div></div>';
-  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? testAccCard() + trDashView() : trStudyView();
+  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? testResultsCard() + testAccCard() + trDashView() : trStudyView();
   setTimeout(trAfter, 0);
   return `<div class="trhub"><h1>Training ${levelPill(data.me.name)}</h1>${trPillsHtml()}${trAlertHtml()}${body}</div>`;
 }
@@ -8676,7 +8676,7 @@ function trDashView() {
       })
       .join('') || '<div class="empty">Nobody here.</div>'
   }</div>`;
-  if (D.changes.length) h += `<h2>Recent recipe changes</h2><div class="card">${D.changes.map((c) => `<div class="row"><div class="txt"><b>${trEsc(c.recipe)}</b><div class="sub">${trEsc(c.type)} · ${trEsc(c.date)}</div></div><span class="pill mute">${trEsc(c.change)}</span></div>`).join('')}</div>`;
+  // Recipe change history stays in the sheet (Recipe changes tab), not in the app.
   if (D.manager) {
     h += `<h2>HR records</h2><div class="card">${D.hrFolder ? `<a class="row rb" href="${trEsc(D.hrFolder)}" target="_blank" rel="noopener" style="text-decoration:none"><div class="txt"><b>Open the HR folder</b><div class="sub">Every PDF, filed by person</div></div><span>↗</span></a>` : ''}${
       D.hr.map((x) => `<div class="row"><div class="txt"><b>${trEsc(x.type)}</b><div class="sub">${trEsc(x.about)} · by ${trEsc(first(x.by))} · ${trEsc(x.date)}</div></div>${x.link ? `<a class="btn sm" href="${trEsc(x.link)}" target="_blank" rel="noopener">PDF</a>` : `<span class="pill mute">${trEsc(x.status)}</span>`}</div>`).join('') || '<div class="empty">Nothing filed yet.</div>'
@@ -8937,6 +8937,18 @@ const accSummary = (t) =>
   ]
     .filter(Boolean)
     .join(' · ');
+/* Managers: everyone's test results (pass, score, date, tries) on the Progress tab. The server sends tdata.team to managers only. */
+function testResultsCard() {
+  if (!mgr()) return '';
+  if (!tdata || Date.now() - tAt > 60000) loadTests();
+  if (!tdata) return '<h2>Team progress</h2><div class="card"><div class="empty">Loading test results…</div></div>';
+  const R = String(tdata.results || '').trim(),
+    url = /^https?:\/\//.test(R) ? R : /^[\w-]{25,}$/.test(R) ? 'https://docs.google.com/spreadsheets/d/' + R : '';
+  const link = url ? `<div class="card"><a class="row rb" href="${esc(url)}" target="_blank" rel="noopener" style="text-decoration:none"><div class="txt"><b>Open the test results sheet</b><div class="sub">Every submission, with answers</div></div><span>↗</span></a></div>` : '';
+  if (!tdata.team || !(tdata.team.tests || []).length)
+    return '<h2>Team progress</h2><div class="card"><div class="empty">No test results to show yet. A manager needs Settings › Test results sheet set, and tests listed in the Tests tab.</div></div>' + link;
+  return teamProgress(tdata.team) + link;
+}
 /** Managers: who can take each test – open a test to allow or block people one by one. */
 function testAccCard() {
   if (!mgr()) return '';
