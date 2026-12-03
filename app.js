@@ -3916,7 +3916,7 @@ function goTo(go) {
   }
   stopChat();
   if (where === 'more') {
-    tab = 'more';
+    tab = mgrOwns(arg) ? 'mgr' : 'more'; // a notification to a manager page opens in the Manager tab
     moreView = arg || '';
   } else if (where === 'lists') {
     tab = 'lists';
@@ -5226,7 +5226,7 @@ function drawerMath() {
 const payCan = () => !!data && mgr() && !shop() && on('payroll') && Number(data.version) >= 5.26;
 const paySal = (D) => Number(data && data.version) >= 5.26 && D && D.perYear; // salary option (server 5.26+)
 const PAY = { date: '', d: null, busy: false, err: '', errFor: '', sub: 'sum', saving: '', at: 0 };
-const payHere = () => tab === 'more' && moreView === 'pay';
+const payHere = () => (tab === 'more' || tab === 'mgr') && moreView === 'pay';
 const pm = (x) =>
   (x < -0.004 ? '−' : '') + '$' + Math.abs(x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ph = (h) => (Math.round((h || 0) * 100) / 100).toFixed(2);
@@ -8947,9 +8947,9 @@ async function submitTest() {
 }
 /* ----- team ----- */
 const back = (to) =>
-  !to && wide()
+  !to && wide() && tab !== 'mgr'
     ? ''
-    : `<button class="btn sm" data-more="${to || ''}" style="margin-bottom:6px">‹ ${to ? (to === 'settings' ? 'Settings' : 'Back') : 'More'}</button>`; // desktop: the sidebar is the menu
+    : `<button class="btn sm" data-more="${to || ''}" style="margin-bottom:6px">‹ ${to ? (to === 'settings' ? 'Settings' : 'Back') : tab === 'mgr' ? 'Manager' : 'More'}</button>`; // desktop: the sidebar is the menu (the Manager tab keeps its own menu)
 /** Team › Edit: the clock-in types this person gets on top of their role's list. */
 function ctExtraField(u) {
   const sets = data.clockSets || {},
@@ -9016,6 +9016,229 @@ function viewTeam() {
     <p class="sub">Turning someone off or giving a new code signs them out on every phone right away. Everything here is also on the Users tab of the sheet.</p>`;
 }
 
+/* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
+   reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
+const MGR_KEYS = ['time', 'pay', 'team', 'setup', 'master', 'reports'];
+const mgrTab = () => !!data && mgr() && !shop();
+const mgrOwns = (k) => mgrTab() && MGR_KEYS.indexOf(k) >= 0;
+const repCan = () => mgrTab() && Number(data.version) >= 5.28;
+function viewMgr() {
+  const views = {
+    time: viewTime,
+    pay: () => (payCan() ? viewPay() : viewMgrHub()),
+    team: viewTeam,
+    setup: viewSetup,
+    master: () => (data.master ? viewMaster() : viewMgrHub()),
+    reports: () => (repCan() ? viewReports() : viewMgrHub()),
+  };
+  return views[moreView] ? views[moreView]() : viewMgrHub();
+}
+function viewMgrHub() {
+  const pendN = (data.requests || []).filter((q) => q.status === 'Pending' && q.from !== data.me.name).length;
+  const item = (k, label, sub, extra) =>
+    rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${extra || ''}<span>›</span>`);
+  const S = data.sales && data.sales.days ? data.sales.days.filter((d) => d.net != null) : [],
+    y = S.length ? S[S.length - 1] : null;
+  return `<h1>Manager</h1>
+    ${pendN && on('requests') ? `<div class="card">${rowBtn('data-more="requests"', `<div class="txt"><b>${pendN} request${pendN > 1 ? 's' : ''} waiting</b><div class="sub">Time off, swaps and covers to approve</div></div><span class="pill warn" style="margin-right:8px">${pendN}</span><span>›</span>`)}</div>` : ''}
+    <h2>People & pay</h2><div class="card">
+      ${on('timeclock') ? item('time', 'Time sheets', 'Labor by day, week or pay period; fix punches') : ''}
+      ${payCan() ? item('pay', 'Payroll', 'Hours, tips and pay for each pay period') : ''}
+      ${item('team', 'Team & sign-in codes', 'People, roles, wages and codes')}</div>
+    <h2>Numbers</h2><div class="card">
+      ${repCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>`}
+      ${y ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : ''}</div>
+    <h2>Shop</h2><div class="card">
+      ${setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : ''}
+      ${data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : ''}</div>`;
+}
+
+/* ---------- Manager › Reports: pick a report and dates, preview it, download CSV or PDF.
+   The server builds every report (reports_ in Reports.gs); CSV is made here from the same table. ---------- */
+const REP = { list: null, busy: false, err: '', key: '', range: 'period', from: '', to: '', tab: '', res: null, pdf: false, at: 0 };
+const repHere = () => tab === 'mgr' && moreView === 'reports';
+async function repLoadList() {
+  if (REP.busy) return;
+  REP.busy = true;
+  REP.err = '';
+  try {
+    REP.list = await post({ fn: 'reports', token: TOKEN, call: 'list' });
+    REP.at = Date.now();
+  } catch (e) {
+    REP.err = String(e.message || e);
+  }
+  REP.busy = false;
+  if (repHere()) render();
+}
+/** [from, to] for the chosen range. */
+function repRange() {
+  const L = REP.list,
+    t = T(),
+    mon = monday(t),
+    ym = t.slice(0, 8),
+    lastDay = (s) => {
+      const d = pd(s.slice(0, 8) + '01');
+      d.setMonth(d.getMonth() + 1);
+      d.setDate(0);
+      return ymdOf(d);
+    },
+    prevMonth = plus(ym + '01', -1);
+  switch (REP.range) {
+    case 'period':
+      return L ? [L.period.from, L.period.to] : periodOf(t);
+    case 'lastperiod':
+      return L ? [L.lastPeriod.from, L.lastPeriod.to] : periodOf(plus(periodOf(t)[0], -1));
+    case 'yesterday':
+      return [plus(t, -1), plus(t, -1)];
+    case 'week':
+      return [mon, plus(mon, 6)];
+    case 'lastweek':
+      return [plus(mon, -7), plus(mon, -1)];
+    case 'month':
+      return [ym + '01', lastDay(t)];
+    case 'lastmonth':
+      return [prevMonth.slice(0, 8) + '01', prevMonth];
+    case 'year':
+      return [t.slice(0, 4) + '-01-01', t];
+    default:
+      return [REP.from || t, REP.to || t];
+  }
+}
+function viewReports() {
+  if (!REP.list && !REP.busy && !REP.err) setTimeout(repLoadList, 0);
+  const L = REP.list;
+  if (!L)
+    return `${back()}<h1>Reports</h1>${REP.err ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load reports</b><div class="sub">${esc(REP.err)}</div></div><button class="btn sm" data-repreload>Try again</button></div></div>` : '<div class="hint">Loading…</div>'}`;
+  const groups = [...new Set(L.reports.map((r) => r.group))],
+    cur = L.reports.find((r) => r.key === REP.key),
+    raw = REP.key === 'raw',
+    [f, t] = repRange();
+  const pick = `<label class="f">Report<select data-repkey><option value="">Choose a report…</option>${groups
+    .map((g) => `<optgroup label="${esc(g)}">${L.reports.filter((r) => r.group === g).map((r) => `<option value="${r.key}" ${r.key === REP.key ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</optgroup>`)
+    .join('')}</select></label>${cur ? `<div class="sub" style="margin:-4px 2px 4px">${esc(cur.desc)}</div>` : ''}`;
+  const ranges = [
+    ['period', 'This pay period'],
+    ['lastperiod', 'Last pay period'],
+    ['yesterday', 'Yesterday'],
+    ['week', 'This week'],
+    ['lastweek', 'Last week'],
+    ['month', 'This month'],
+    ['lastmonth', 'Last month'],
+    ['year', 'This year'],
+    ['custom', 'Custom dates'],
+  ];
+  const when = raw
+    ? `<label class="f">Tab<select data-reptab><option value="">Choose a tab…</option>${L.tabs.map((n) => `<option ${n === REP.tab ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label><div class="sub" style="margin:-4px 2px 4px">The whole tab. Sign-in codes and "do not edit" columns are left out.</div>`
+    : `<label class="f">Dates<select data-reprange>${ranges.map(([k, n]) => `<option value="${k}" ${k === REP.range ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${REP.range === 'custom' ? `<div class="two"><label class="f">From<input type="date" data-repfrom value="${esc(REP.from || f)}"></label><label class="f">To<input type="date" data-repto value="${esc(REP.to || t)}"></label></div>` : `<div class="sub" style="margin:-4px 2px 4px">${f === t ? shortDay(f) : shortDay(f) + ' – ' + shortDay(t)}</div>`}`;
+  const ready = !!cur && (raw ? !!REP.tab : true);
+  const R = REP.res;
+  return `${back()}<h1>Reports</h1>
+    <div class="card"><div class="stack" style="padding:14px">${pick}${cur ? when : ''}
+      <div class="btnrow" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <button class="btn go" data-reprun ${ready && !REP.running ? '' : 'disabled'}>${REP.running === 'run' ? 'Building…' : 'Show report'}</button>
+        <button class="btn" data-repcsv ${ready && !REP.running ? '' : 'disabled'}>${REP.running === 'csv' ? 'Building…' : 'Download CSV'}</button>
+        <button class="btn" data-reppdf ${ready && !REP.running ? '' : 'disabled'}>${REP.running === 'pdf' ? 'Making PDF…' : 'Download PDF'}</button>
+      </div></div></div>
+    ${R ? repTable(R) : ''}`;
+}
+const repFmt = (v, isNum) =>
+  isNum && typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : esc(v == null ? '' : String(v));
+function repTable(R) {
+  const SHOW = 300,
+    num = R.num || [],
+    td = (r, tag) => r.map((v, i) => `<${tag}${num.indexOf(i) >= 0 ? ' style="text-align:right"' : ' style="text-align:left"'}>${repFmt(v, num.indexOf(i) >= 0)}</${tag}>`).join('');
+  const range = R.from ? (R.from === R.to ? shortDay(R.from) : shortDay(R.from) + ' – ' + shortDay(R.to)) : '';
+  return `<h2>${esc(R.title)} <span class="sub" style="font-weight:400">· ${R.rows.length} row${R.rows.length === 1 ? '' : 's'}${range ? ' · ' + range : ''}</span></h2>
+    ${R.sub ? `<p class="sub" style="margin:0 4px 8px">${esc(R.sub)}</p>` : ''}
+    ${(R.notes || []).map((n) => `<p class="sub" style="margin:0 4px 8px"><b>Note:</b> ${esc(n)}</p>`).join('')}
+    ${R.rows.length ? `<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr>${td(R.cols, 'th')}</tr></thead><tbody>${R.rows.slice(0, SHOW).map((r) => `<tr>${td(r, 'td')}</tr>`).join('')}${R.totals ? `<tr class="paytot">${td(R.totals, 'td')}</tr>` : ''}</tbody></table></div></div>${R.rows.length > SHOW ? `<p class="sub" style="margin:6px 4px">Showing the first ${SHOW}. The CSV and PDF have all ${R.rows.length}.</p>` : ''}` : '<div class="card"><div class="empty">Nothing in this range.</div></div>'}`;
+}
+function repArgs() {
+  const [from, to] = repRange();
+  return { key: REP.key, from, to, tab: REP.tab };
+}
+async function repGet(kind) {
+  REP.running = kind;
+  render();
+  try {
+    if (kind === 'pdf') {
+      const r = await post({ fn: 'reports', token: TOKEN, call: 'pdf', args: Object.assign(repArgs(), { logo: await logoData() }) });
+      const bin = atob(r.data),
+        bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const id = 'rep-' + Date.now();
+      viewer = { id, name: r.name.replace(/\.pdf$/, ''), file: r.name, state: 'ready', dl: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), drive: r.url || '' };
+      REP.running = '';
+      render();
+      drawPdf(id, bytes);
+      return;
+    }
+    const R = await post({ fn: 'reports', token: TOKEN, call: 'run', args: repArgs() });
+    REP.res = R;
+    if (kind === 'csv') repCsv(R);
+  } catch (e) {
+    const m = String(e.message || e);
+    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
+    toast(m === 'timeout' ? 'That report took too long – try fewer days' : m);
+  }
+  REP.running = '';
+  if (repHere()) render();
+}
+function repCsv(R) {
+  const q = (v) => {
+    const s = v == null ? '' : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const out = [[R.title + (R.from ? ' · ' + (R.from === R.to ? R.from : R.from + ' to ' + R.to) : '')], [], R.cols].concat(R.rows);
+  if (R.totals) out.push(R.totals);
+  (R.notes || []).forEach((n) => out.push([], ['Note: ' + n]));
+  const blob = new Blob(['﻿' + out.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }),
+    a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (R.title + (R.from ? ' ' + (R.from === R.to ? R.from : R.from + ' to ' + R.to) : '')).replace(/[^\w\- ]+/g, ' ').replace(/\s+/g, ' ').trim() + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 4000);
+}
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el || !el.dataset) return;
+  const d = el.dataset;
+  if (d.repkey === undefined && d.reprange === undefined && d.reptab === undefined && d.repfrom === undefined && d.repto === undefined) return;
+  if (d.repkey !== undefined) {
+    REP.key = el.value;
+    REP.res = null;
+  }
+  if (d.reprange !== undefined) {
+    if (el.value === 'custom' && REP.range !== 'custom') [REP.from, REP.to] = repRange();
+    REP.range = el.value;
+    REP.res = null;
+  }
+  if (d.reptab !== undefined) {
+    REP.tab = el.value;
+    REP.res = null;
+  }
+  if (d.repfrom !== undefined) REP.from = el.value;
+  if (d.repto !== undefined) REP.to = el.value;
+  render();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-reprun],[data-repcsv],[data-reppdf],[data-repreload]');
+  if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.repreload !== undefined) {
+    REP.err = '';
+    repLoadList();
+    render();
+    return;
+  }
+  if (REP.running) return;
+  if (d.reprun !== undefined) repGet('run');
+  if (d.repcsv !== undefined) repGet('csv');
+  if (d.reppdf !== undefined) repGet('pdf');
+});
+
 function viewMore() {
   const views = {
     settings: viewSettings,
@@ -9057,7 +9280,7 @@ function viewMoreList() {
   const pill = (n) => (n ? `<span class="pill warn" style="margin-right:8px">${n}</span>` : '');
   return `<h1>More</h1><div class="card">
       ${on('news') ? item('news', 'Announcements', '', pill(unreadN)) : ''}
-      ${on('timeclock') ? item('time', mgr() ? 'Time sheets' : 'My time', mgr() ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
+      ${on('timeclock') && !mgrTab() ? item('time', mgr() ? 'Time sheets' : 'My time', mgr() ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
       ${on('requests') ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
       ${on('availability') ? item('avail', 'Availability', "When you can't work") : ''}
       ${on('dialin') ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
@@ -9069,10 +9292,7 @@ function viewMoreList() {
       ${lead() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
-      ${payCan() ? item('pay', 'Payroll', 'Hours, tips and pay for each pay period') : ''}
-      ${mgr() ? item('team', 'Team & sign-in codes') : ''}
-      ${setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : ''}
-      ${data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : ''}</div>
+      ${mgrTab() ? rowBtn('data-tab="mgr"', '<div class="txt"><b>Manager</b><div class="sub">Time sheets, payroll, team, reports, shop setup</div></div><span>›</span>') : ''}</div>
     <div class="card">${item('settings', 'Settings', 'Notifications, reminders, look, sign out')}</div>
     ${poweredLine()}`;
 }
@@ -9768,6 +9988,12 @@ const mainTabs = () => {
     .concat([['more', 'More', '☰']]);
   bar.splice(Math.floor(bar.length / 2), 0, ['today', 'Today', '☀︎', 'home']);
   if (st === 'lead' && keep(INV_TAB)) bar.splice(bar.length - 1, 0, INV_TAB.concat(['deskonly'])); // leads keep Inventory on wide screens
+  if (mgrTab()) {
+    // managers: Manager takes Training's place on the phone bar (Training stays in More, and in the desktop sidebar)
+    const ti = bar.findIndex((t) => t[0] === 'tests');
+    if (ti >= 0) bar[ti] = bar[ti].slice(0, 3).concat(['deskonly']);
+    bar.splice(bar.length - 1, 0, ['mgr', 'Manager', '◆']);
+  }
   return bar;
 };
 const TABS = [
@@ -9815,7 +10041,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}${payCan() ? it('pay', 'Payroll', '¤') : ''}${mgr() ? it('team', 'Team', '☺') : ''}${setupCan() ? it('setup', 'Shop setup', '✎') : ''}${data.master ? it('master', 'Master admin', '⚙︎') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrTab() ? it('time', mgr() ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {
@@ -10158,7 +10384,9 @@ function render() {
                 ? viewChat()
                 : tab === 'more'
                   ? viewMore()
-                  : viewToday();
+                  : tab === 'mgr' && mgrTab()
+                    ? viewMgr()
+                    : viewToday();
   if (mainHtml !== lastMainHtml || !$('#main').firstChild) {
     $('#main').innerHTML = mainHtml;
     lastMainHtml = mainHtml;
@@ -10432,7 +10660,7 @@ document.addEventListener('click', async (e) => {
     recEdit = '';
     editUser = null;
     tsPerson = '';
-    if (tab === 'more') moreView = '';
+    if (tab === 'more' || tab === 'mgr') moreView = '';
     stopChat();
     window.scrollTo(0, 0);
     /* a tab always opens on its main screen: backs out of a DM, a More page, etc. */ render();
@@ -10453,7 +10681,8 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (d.more !== undefined) {
-    tab = 'more';
+    tab = mgrOwns(d.more) || (d.more === '' && tab === 'mgr') ? 'mgr' : 'more'; // manager pages open in the Manager tab
+    save('pt-tab', tab);
     moreView = d.more;
     editUser = null;
     recSel = '';
@@ -10578,7 +10807,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (d.tsday) {
-    tab = 'more';
+    tab = mgrTab() ? 'mgr' : 'more';
     save('pt-tab', tab);
     moreView = 'time';
     tsMode = 'day';

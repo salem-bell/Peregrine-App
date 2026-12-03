@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.27';
+const VERSION = '5.28';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -916,6 +916,7 @@ function doPost(e) {
     if (body.fn === 'file') return json_(file_(body.token, body.id));
     if (body.fn === 'inventory') return json_(inventory_(body.token, body.counts, body));
     if (body.fn === 'recipeCosts') return json_(recipeCosts_(body.token));
+    if (body.fn === 'reports') return json_(reports_(body.token, body.call, body.args || {})); // Manager › Reports (Reports.gs)
     if (body.fn === 'payroll') {
       if (!feat_('payroll')) return json_({ error: 'That part of the app is turned off for this shop' });
       return json_(payroll_(body.token, body.call, body.args || {}));
