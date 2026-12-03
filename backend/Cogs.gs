@@ -196,16 +196,90 @@ function cogsOverview_(ss) {
   });
   return { url: mss.getUrl(), categories, narrow: cogsNarrow_(mss, cats) };
 }
+/** Where a linked Ingredients cost comes from, read off its formula:
+ *  =IFERROR(VLOOKUP("Item",'Inventory Link'!…,11,FALSE)/12*80, …) → { src: 'inv', item, mult: 80/12 }
+ *  =IFERROR(VLOOKUP("Recipe",'Prep Link'!…,2,FALSE), …)           → { src: 'prep', item }
+ *  anything else → null (a plain formula: change it in the sheet). */
+function cogsLinkOf_(formula) {
+  const s = String(formula || '');
+  let m = s.match(/VLOOKUP\(\s*"([^"]+)"\s*,\s*'Inventory Link'![^,]+,\s*11\s*,\s*FALSE\s*\)((?:\s*[*\/]\s*[\d.]+)*)/i);
+  if (m) {
+    let mult = 1;
+    (m[2].match(/[*\/]\s*[\d.]+/g) || []).forEach((t) => {
+      const n = Number(t.slice(1).trim());
+      if (n > 0) mult = t[0] === '*' ? mult * n : mult / n;
+    });
+    return { src: 'inv', item: m[1], mult };
+  }
+  m = s.match(/VLOOKUP\(\s*"([^"]+)"\s*,\s*'Prep Link'!/i);
+  return m ? { src: 'prep', item: m[1] } : null;
+}
+/** The Inventory sheet and tab the "Inventory Link" tab copies (its IMPORTRANGE), else Settings › Inventory sheet + Coffee. */
+function cogsInvSource_(ss, mss) {
+  let id = '',
+    tab = 'Coffee';
+  const lk = mss.getSheetByName('Inventory Link');
+  if (lk) {
+    const m = String(lk.getRange(2, 1).getFormula() || '').match(/IMPORTRANGE\(\s*"([^"]+)"\s*,\s*"'?([^'!"]+)'?!/i);
+    if (m) {
+      id = driveId_(m[1]) || m[1];
+      tab = m[2];
+    }
+  }
+  if (!id) id = driveId_(setting_(ss, 'Inventory sheet'));
+  if (!id) throw new Error('Add the inventory sheet link in Settings › Inventory sheet');
+  let book;
+  try {
+    book = SpreadsheetApp.openById(id);
+  } catch (e) {
+    throw new Error("Can't open the Inventory sheet – check that the server account can edit it (" + e.message + ')');
+  }
+  const sh = book.getSheetByName(tab);
+  if (!sh) throw new Error('No ' + tab + ' tab in the Inventory sheet');
+  return { sh, tab };
+}
+/** Units of the Inventory items the coffee rows point at ("12 oz bag"), from the Inventory Link tab. */
+function cogsInvUnits_(mss) {
+  const out = {},
+    lk = mss.getSheetByName('Inventory Link');
+  if (!lk || lk.getLastRow() < 3) return out;
+  lk.getRange(3, 1, lk.getLastRow() - 2, 4)
+    .getValues()
+    .forEach((r) => {
+      const n = String(r[0] || '').trim();
+      if (n) out[n] = String(r[3] || '');
+    });
+  return out;
+}
 function cogsIngList_(mss) {
   const I = cogsIngSheet_(mss),
     last = cogsLast_(I.sh, I.C.name);
   if (last < 4) return [];
   const v = I.sh.getRange(4, 1, last - 3, I.width).getValues(),
     f = I.sh.getRange(4, 1, last - 3, I.width).getFormulas();
+  let units = null;
   return v
     .map((r, i) => ({ r, f: f[i], row: i + 4 }))
     .filter((x) => String(x.r[I.C.name]).trim())
-    .map(({ r, f, row }) => ({
+    .map(({ r, f, row }) => {
+      const L = I.C.cost >= 0 ? cogsLinkOf_(f[I.C.cost]) : null,
+        cost = I.C.cost >= 0 ? cogsR_(r[I.C.cost], 2) : null,
+        x = cogsIngRow_(I, r, f, row);
+      if (L) {
+        x.src = L.src;
+        x.srcItem = L.item;
+        if (L.src === 'inv') {
+          if (!units) units = cogsInvUnits_(mss);
+          x.invMult = Math.round(L.mult * 10000) / 10000;
+          x.invUnit = units[L.item] || '';
+          x.invCost = cost == null ? null : Math.round((cost / L.mult) * 100) / 100;
+        }
+      }
+      return x;
+    });
+}
+function cogsIngRow_(I, r, f, row) {
+  return {
       row,
       name: String(r[I.C.name]).trim(),
       cat: I.C.cat >= 0 ? String(r[I.C.cat] || '') : '',
@@ -217,7 +291,7 @@ function cogsIngList_(mss) {
       link: I.C.link >= 0 ? String(r[I.C.link] || '') : '',
       costLinked: I.C.cost >= 0 && !!f[I.C.cost],
       qtyLinked: I.C.qty >= 0 && !!f[I.C.qty],
-    }));
+  };
 }
 function cogsIngs_(ss) {
   return { ingredients: cogsIngList_(cogsBook_(ss, 'Menu COGS sheet')) };
@@ -402,9 +476,41 @@ function cogsSaveIng_(ss, me, args, isNew) {
   put(C.unit, unit, 'unit');
   put(C.qty, qty, 'qty');
   put(C.cost, cost, 'cost');
+  // a coffee row whose cost comes from the Inventory sheet: the new price goes into Inventory › Unit cost, the source
+  let fresh = null;
+  if (!isNew && args.invCost !== undefined && args.invCost !== '') {
+    const L = C.cost >= 0 ? cogsLinkOf_(f[C.cost]) : null;
+    if (!L || L.src !== 'inv') throw new Error("This ingredient's cost doesn't come from the Inventory sheet – reopen COGS and try again");
+    const ic = cogsAmount_(args.invCost, 100000, 'The inventory price'),
+      src = cogsInvSource_(ss, mss),
+      n = src.sh.getLastRow(),
+      names = n >= 2 ? src.sh.getRange(2, 1, n - 1, 1).getValues() : [],
+      at = names.findIndex((r) => String(r[0]).trim() === L.item);
+    if (at < 0) throw new Error(L.item + ' isn\'t on the Inventory sheet\'s ' + src.tab + ' tab any more – fix the name in the COGS sheet');
+    const cell = src.sh.getRange(at + 2, 11);
+    if (cell.getFormula()) throw new Error('Unit cost for ' + L.item + ' is a formula in the Inventory sheet – change it there');
+    const before = cogsNum_(I.sh.getRange(row, C.cost + 1).getValue());
+    cell.setValue(ic);
+    CACHE_().put('G:INV', String(Date.now()), 21600); // the app's Inventory screen shows the new cost
+    // the COGS sheet catches up through IMPORTRANGE (usually under a minute); show the new numbers now
+    fresh = { row, cost: Math.round(ic * L.mult * 100) / 100, ratio: before > 0 ? (ic * L.mult) / before : null, invCost: ic };
+    cogsAudit_(ss, me, 'COGS: ' + L.item + ' unit cost in Inventory › ' + src.tab + ' set to $' + ic + ' (from ' + name + ')');
+  }
   SpreadsheetApp.flush();
   cogsAudit_(ss, me, 'COGS: ' + (isNew ? 'added ingredient ' : 'updated ingredient ') + name);
-  return { ingredients: cogsIngList_(mss) };
+  const ingredients = cogsIngList_(mss);
+  if (fresh)
+    ingredients.forEach((x) => {
+      if (x.row !== fresh.row) return;
+      x.cost = fresh.cost;
+      x.invCost = fresh.invCost;
+      if (fresh.ratio != null) {
+        if (x.perOz != null) x.perOz = Math.round(x.perOz * fresh.ratio * 10000) / 10000;
+        if (x.perG != null) x.perG = Math.round(x.perG * fresh.ratio * 10000) / 10000;
+      }
+      x.catchingUp = true;
+    });
+  return { ingredients };
 }
 
 /* ---------- prep ---------- */

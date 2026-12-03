@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.31';
+const VERSION = '5.32';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -4190,10 +4190,18 @@ function inventory_(token, counts, body) {
         const row = Number(c.row);
         if (!(row >= 2) || row > sh.getLastRow()) return;
         if (String(sh.getRange(row, 1).getValue()).trim() !== String(c.item).trim()) return; // the sheet changed under us; skip, the reload fixes it
-        const n = String(c.onHand == null ? '' : c.onHand).trim();
-        if (n !== '' && !(Number(n) >= 0 && Number(n) < 100000)) return;
-        sh.getRange(row, 5).setValue(n === '' ? '' : Number(n));
-        sh.getRange(row, 8).setValue(n === '' ? '' : today);
+        // a par / case / cost edit from a 5.32+ phone leaves onHand out, so it doesn't touch the count or its date
+        if (c.onHand !== undefined) {
+          const n = String(c.onHand == null ? '' : c.onHand).trim();
+          if (n !== '' && !(Number(n) >= 0 && Number(n) < 100000)) return;
+          sh.getRange(row, 5).setValue(n === '' ? '' : Number(n));
+          sh.getRange(row, 8).setValue(n === '' ? '' : today);
+        }
+        if (isMgr && c.cost !== undefined) {
+          const v = String(c.cost).replace(/[$,\s]/g, '');
+          const k = sh.getRange(row, 11);
+          if ((v === '' || (Number(v) >= 0 && Number(v) < 100000)) && !k.getFormula()) k.setValue(v === '' ? '' : Number(v));
+        }
         if (isMgr && c.par !== undefined) {
           const v = String(c.par).trim();
           if (v === '' || Number(v) >= 0) sh.getRange(row, 6).setValue(v === '' ? '' : Number(v));

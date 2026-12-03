@@ -1745,15 +1745,18 @@ function queueCount(x, field, val) {
   x[field] = val === '' ? '' : Number(val);
   if (field === 'onHand') x.counted = val === '' ? '' : T();
   const k = x.tab + '|' + x.row;
+  // 5.32+ servers: a par / case / cost edit leaves the count (and its date) alone
   invQueue[k] = Object.assign(
     invQueue[k] || { tab: x.tab, row: x.row, item: x.item },
-    { onHand: x.onHand },
+    field === 'onHand' || !invCostCan() ? { onHand: x.onHand } : {},
     field === 'par' ? { par: val } : {},
-    field === 'caseSize' ? { caseSize: val } : {}
+    field === 'caseSize' ? { caseSize: val } : {},
+    field === 'cost' ? { cost: val } : {}
   );
   clearTimeout(invTimer);
   invTimer = setTimeout(flushCounts, 1200);
 }
+const invCostCan = () => !!(inv && inv.canEditPar) && Number(data.version) >= 5.32;
 async function flushCounts() {
   const counts = Object.values(invQueue);
   if (!counts.length) return;
@@ -1858,7 +1861,7 @@ function viewInvFull() {
           return (
             head +
             `<div class="row inv"><div class="txt"><b>${esc(x.item)}</b>${pill(x)}<div class="sub">${esc(x.unit || '')}${x.par !== '' ? ' · par ' + x.par : ''}${x.caseSize > 1 ? ' · case of ' + x.caseSize : ''}${x.counted ? ' · counted ' + (x.counted === T() ? 'today' : esc(x.counted)) : ''}${q ? ' · ' + esc(x.tab) : ''}</div>
-        ${inv.canEditPar ? `<div class="invmeta"><label>Par <input data-invf="par" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.par}"></label><label>Case <input data-invf="caseSize" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.caseSize}"></label></div>` : ''}${inv.canManage ? `<div class="invact"><button type="button" class="lnk" data-invoff="${k(x)}" aria-label="Deactivate ${esc(x.item)}">Deactivate</button></div>` : ''}</div>
+        ${inv.canEditPar ? `<div class="invmeta"><label>Par <input data-invf="par" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.par}"></label><label>Case <input data-invf="caseSize" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.caseSize}"></label>${invCostCan() ? `<label>Cost $<input class="invcost" data-invf="cost" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.cost || ''}" placeholder="–" aria-label="${esc(x.item)} unit cost"></label>` : ''}</div>` : ''}${inv.canManage ? `<div class="invact"><button type="button" class="lnk" data-invoff="${k(x)}" aria-label="Deactivate ${esc(x.item)}">Deactivate</button></div>` : ''}</div>
         <div class="stepper"><button class="mini" data-invstep="-1" data-invk="${esc(x.tab)}|${x.row}" aria-label="One less">–</button><input class="cnt" data-invf="onHand" data-invk="${esc(x.tab)}|${x.row}" inputmode="decimal" value="${x.onHand}" placeholder="–" aria-label="${esc(x.item)} on hand"><button class="mini" data-invstep="1" data-invk="${esc(x.tab)}|${x.row}" aria-label="One more">+</button></div></div>`
           );
         })
@@ -1879,7 +1882,7 @@ function viewInvFull() {
     <input class="search" data-invsearch placeholder="Search all items" value="${esc(invQ)}" aria-label="Search inventory">
     ${q ? '' : `<div class="seg">${tabs.map((t) => `<button data-invtab="${esc(t)}" aria-pressed="${t === invTab}">${esc(t)}${t === 'Reorder' && need.length ? ' ' + need.length : ''}</button>`).join('')}</div>`}
     ${body}
-    <p class="sub">Counts save to the Inventory & Reorder sheet as you type, with today's date. Blank = not counted.${inv.canEditPar ? ' Par and case size are editable by managers.' : ''}</p>`;
+    <p class="sub">Counts save to the Inventory & Reorder sheet as you type, with today's date. Blank = not counted.${inv.canEditPar ? (invCostCan() ? ' Managers can change par, case size and unit cost here – coffee costs flow on to COGS.' : ' Par and case size are editable by managers.') : ''}</p>`;
 }
 /** Managers: add an inventory item (goes to the end of the chosen tab in the Inventory & Reorder sheet). */
 function invAddSheet() {
@@ -9407,7 +9410,7 @@ function cgIngsView() {
       .map(
         (c) => `<h2 data-cgcathead>${esc(c)}</h2><div class="card">${CG.ings
           .filter((x) => (x.cat || 'Other') === c)
-          .map((x) => rowBtn(`data-cging="${x.row}" data-q="${esc((x.name + ' ' + x.cat).toLowerCase())}"`, `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${x.cost == null ? 'No cost' : m4(x.cost)} for ${x.qty == null ? '?' : x.qty} ${esc(x.unit)} · ${m4(x.perOz)}/oz${x.costLinked ? ' · linked' : ''}</div></div>${x.cost == null || !x.cost ? '<span class="pill mute">No cost</span>' : ''}<span>›</span>`))
+          .map((x) => rowBtn(`data-cging="${x.row}" data-q="${esc((x.name + ' ' + x.cat).toLowerCase())}"`, `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${x.cost == null ? 'No cost' : m4(x.cost)} for ${x.qty == null ? '?' : x.qty} ${esc(x.unit)} · ${m4(x.perOz)}/oz${x.src === 'inv' ? ' · from Inventory' : x.src === 'prep' ? ' · from Prep' : x.costLinked ? ' · linked' : ''}${x.catchingUp ? ' · updating' : ''}</div></div>${x.cost == null || !x.cost ? '<span class="pill mute">No cost</span>' : ''}<span>›</span>`))
           .join('')}</div>`
       )
       .join('')}`;
@@ -9422,8 +9425,19 @@ function cgIngForm() {
       <datalist id="cgcats">${[...new Set((CG.ings || []).map((i) => i.cat).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="two"><label class="f">Purchase unit<input name="unit" maxlength="30" value="${esc(x.unit || '')}" placeholder="oz, lbs, gal, each"></label>
       <label class="f">Purchase qty<input name="qty" type="text" inputmode="decimal" value="${x.qty == null ? '' : x.qty}" ${x.qtyLinked ? 'disabled' : ''}></label></div>
-      <label class="f">Cost for that qty ($)<input name="cost" type="text" inputmode="decimal" value="${x.cost == null ? '' : x.cost}" ${x.costLinked ? 'disabled' : ''}></label>
-      ${x.costLinked ? `<div class="sub" style="margin:-4px 2px 4px">This cost is linked${x.link ? ' (' + esc(x.link) + ')' : ''} – change it there, e.g. the Inventory sheet.</div>` : ''}
+      ${
+        x.src === 'inv'
+          ? `<label class="f">Price in Inventory ($ per ${esc(x.invUnit || 'unit')})<input name="invcost" type="text" inputmode="decimal" value="${x.invCost == null ? '' : x.invCost}"></label>
+      <div class="sub" style="margin:-4px 2px 4px">Saves to Inventory › ${esc(x.srcItem)} › Unit cost, so the Inventory screen and reorder costs match.${x.invMult && x.invMult !== 1 ? ` COGS uses it × ${Math.round(x.invMult * 100) / 100} for the ${x.qty == null ? '' : x.qty + ' '}${esc(x.unit)} here.` : ''} Cost for that qty now: <b>${x.cost == null ? '—' : m4(x.cost)}</b>.</div>`
+          : `<label class="f">Cost for that qty ($)<input name="cost" type="text" inputmode="decimal" value="${x.cost == null ? '' : x.cost}" ${x.costLinked ? 'disabled' : ''}></label>
+      ${
+        x.src === 'prep'
+          ? `<div class="sub" style="margin:-4px 2px 4px">This is the batch cost of “${esc(x.srcItem)}” in Prep COGS. Change its ingredient prices or amounts under Prep. <button type="button" class="linkbtn" data-cgsub="prep">Go to Prep ›</button></div>`
+          : x.costLinked
+            ? `<div class="sub" style="margin:-4px 2px 4px">This cost is worked out by a formula${x.link ? ' (' + esc(x.link) + ')' : ''} – change it in the sheet.</div>`
+            : ''
+      }`
+      }
       ${isNew ? '' : `<div class="sub">${m4(x.perOz)} per oz${x.perG != null ? ' · ' + m4(x.perG) + ' per g' : ''}. Renaming isn't done here because recipes look ingredients up by name.</div>`}
       <button class="btn go" data-cgingsave ${CG.saving ? 'disabled' : ''}>${CG.saving ? 'Saving…' : isNew ? 'Add ingredient' : 'Save'}</button>
     </form></div>`;
@@ -9577,7 +9591,8 @@ document.addEventListener('click', async (e) => {
     const f = $('#cgform'),
       x = CG.ing,
       isNew = !x.row;
-    const args = { row: x.row, expect: isNew ? undefined : x.name, name: isNew ? f.elements.name.value.trim() : undefined, cat: cgVal(f, 'cat'), unit: cgVal(f, 'unit'), qty: cgVal(f, 'qty'), cost: cgVal(f, 'cost') };
+    const args = { row: x.row, expect: isNew ? undefined : x.name, name: isNew ? f.elements.name.value.trim() : undefined, cat: cgVal(f, 'cat'), unit: cgVal(f, 'unit'), qty: cgVal(f, 'qty'), cost: cgVal(f, 'cost'), invCost: cgVal(f, 'invcost') };
+    if (args.invCost !== undefined && Number(String(args.invCost).replace(/[$,\s]/g, '')) === x.invCost) delete args.invCost; // unchanged
     if (isNew && !args.name) return toast('Give the ingredient a name');
     CG.saving = true;
     render();
@@ -9586,7 +9601,8 @@ document.addEventListener('click', async (e) => {
       CG.ings = r.ingredients;
       CG.ing = null;
       CG.d = null;
-      toast(isNew ? 'Added ' + args.name : 'Saved');
+      if (inv) inv.at = 0; // the Inventory screen picks up a new coffee cost
+      toast(isNew ? 'Added ' + args.name : args.invCost !== undefined ? 'Saved to Inventory – the sheet catches up in a minute' : 'Saved');
     } catch (_) {}
     CG.saving = false;
     return render();
