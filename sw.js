@@ -3,7 +3,7 @@
 // Another location (westcliffe/sw.js) loads this file after setting PT_NS (its cache names), PT_ROOT (where the shared files are) and PT_SHELL.
 const NS = self.PT_NS || '',
   ROOT = self.PT_ROOT || '';
-const VERSION = NS + 'pt-3.5.82';
+const VERSION = NS + 'pt-3.5.83';
 const SHELL = self.PT_SHELL || [
   './',
   'index.html',
@@ -20,6 +20,12 @@ const SHELL = self.PT_SHELL || [
   'brand/branch.png',
   'brand/shop-mark.svg',
   'brand/shop-logo.svg',
+  'fonts/web-fonts.css',
+  'fonts/oswald-latin-400-normal.woff2',
+  'fonts/oswald-latin-500-normal.woff2',
+  'fonts/work-sans-latin-400-normal.woff2',
+  'fonts/work-sans-latin-500-normal.woff2',
+  'fonts/work-sans-latin-600-normal.woff2',
 ];
 
 self.addEventListener('install', (e) => {
@@ -44,23 +50,33 @@ self.addEventListener('activate', (e) => {
       .then(() => self.clients.claim())
   );
 });
-// App files: try the network first (so updates show up), fall back to the saved copy when offline.
-// Requests to the server (Google) are never cached here.
+// App files: open from the copy saved on the phone straight away, and fetch the newest copy in the background for next
+// time. (Waiting on GitHub first made every open slow, and on weak Wi-Fi it hung until the network gave up.)
+// Files not saved yet come from the network and are saved as they arrive. Requests to the server (Google, Cloudflare)
+// are never handled here. A VERSION bump still installs a complete fresh set, so updates show on the next open.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  // A 404 or server error (e.g. while GitHub Pages is down) falls back to the saved copy too, so installed phones keep working.
-  const saved = () => caches.match(e.request).then((r) => r || caches.match('index.html'));
+  const nav = e.request.mode === 'navigate',
+    key = nav ? new Request(url.origin + url.pathname) : e.request; // ?go=… links share one saved page
   e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then((res) => {
-        // always ask the server (a quick "unchanged" when nothing's new)
-        if (!res.ok) return saved().then((r) => r || res);
-        const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(e.request, copy));
+    (async () => {
+      const cache = await caches.open(VERSION);
+      const hit = nav
+        ? (await cache.match(key)) || (await cache.match(e.request, { ignoreSearch: true })) || (await cache.match('index.html'))
+        : await cache.match(e.request);
+      let stored = Promise.resolve();
+      const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
+        // always ask the server (a quick "unchanged" when nothing's new); a 404 or server error never replaces a good copy
+        if (res.ok) stored = cache.put(key, res.clone()).catch(() => {});
         return res;
-      })
-      .catch(saved)
+      });
+      e.waitUntil(net.then(() => stored, () => {})); // keep the worker alive until the new copy is saved
+      if (hit) return hit;
+      // Nothing saved yet: the network, falling back to any saved copy (e.g. while GitHub Pages is down)
+      const saved = () => caches.match(e.request).then((r) => r || (nav ? caches.match('index.html') : null));
+      return net.then((res) => (res.ok ? res : saved().then((r) => r || res))).catch(() => saved().then((r) => r || Response.error()));
+    })()
   );
 });
 

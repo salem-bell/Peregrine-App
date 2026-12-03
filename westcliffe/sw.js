@@ -17,5 +17,11 @@ self.PT_SHELL = [
   '../brand/shop-mark.svg',
   '../brand/shop-logo.svg',
   '../brand/branch.png',
+  '../fonts/web-fonts.css',
+  '../fonts/oswald-latin-400-normal.woff2',
+  '../fonts/oswald-latin-500-normal.woff2',
+  '../fonts/work-sans-latin-400-normal.woff2',
+  '../fonts/work-sans-latin-500-normal.woff2',
+  '../fonts/work-sans-latin-600-normal.woff2',
 ];
 importScripts('../sw.js');

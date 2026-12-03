@@ -124,7 +124,8 @@ Settings marked secret (push/chat/data service secrets) live in **Script propert
    Westcliffe's service worker imports `../sw.js`, so one bump covers both.
 4. If you add a new file the app needs offline, add it to `SHELL` in `sw.js` **and** `PT_SHELL` in `westcliffe/sw.js`
    (with `../` in front).
-5. Push to `main`. GitHub Pages is live in about a minute; phones update on their next open (closing and reopening the
+5. Push to `main`. GitHub Pages is live in about a minute. The app always opens from the copy saved on the phone and
+   fetches the new one in the background, so phones show the update on the open after that (closing and reopening the
    app twice forces it).
 
 ### Server (Code.gs)
