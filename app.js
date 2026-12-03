@@ -455,10 +455,25 @@ async function edgeLoad() {
       body: JSON.stringify({ token: TOKEN }),
       signal: ctl.signal,
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      let why = 'HTTP ' + r.status;
+      try {
+        why = (await r.json()).error || why;
+      } catch (_) {}
+      edgeWhy = 'Cloudflare said: ' + why;
+      return null;
+    }
     const at = Number(r.headers.get('x-pushed-at') || 0),
       out = await r.json();
-    if (!out || !out.ok || at < lastWriteAt) return null;
+    if (!out || !out.ok) {
+      edgeWhy = 'Cloudflare sent nothing usable';
+      return null;
+    }
+    if (at < lastWriteAt) {
+      edgeWhy = 'Cloudflare copy (' + Math.round((Date.now() - at) / 1000) + 's old) is older than your last save';
+      return null;
+    }
+    loadLog({ src: 'Cloudflare', ms: Date.now() - t0, age: Math.round((Date.now() - at) / 1000) });
     console.info(
       '[app] loaded from Cloudflare in ' +
         (Date.now() - t0) +
@@ -467,12 +482,38 @@ async function edgeLoad() {
         's ago)'
     );
     return out;
-  } catch (_) {
+  } catch (e) {
+    edgeWhy = e && e.name === 'AbortError' ? 'Cloudflare took over 6s' : 'Couldn’t reach Cloudflare';
     return null;
   } finally {
     clearTimeout(t);
     INFLIGHT.delete(rec);
   }
+}
+/* Connection check (More › Settings): the last few loads – from Cloudflare (fast) or the Sheet (slow), how long they took,
+   and why Cloudflare wasn't used. So "it's slow" can be answered from the phone itself. */
+let edgeWhy = '';
+let LOADS = (() => {
+  try {
+    return JSON.parse(load('pt-loads') || '[]');
+  } catch (_) {
+    return [];
+  }
+})();
+function loadLog(x) {
+  x.at = Date.now();
+  LOADS = [x].concat(LOADS).slice(0, 12);
+  save('pt-loads', JSON.stringify(LOADS));
+}
+function loadsCard() {
+  const rows = LOADS.map((x) => {
+    const when = new Date(x.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      s = (x.ms / 1000).toFixed(1) + 's';
+    const sub = x.src === 'Cloudflare' ? 'data ' + x.age + 's old' : [x.server != null ? 'server ' + (x.server / 1000).toFixed(1) + 's' : '', x.why || '', x.err || ''].filter(Boolean).join(' · ');
+    return `<div class="row"><div class="txt"><b>${esc(x.src)}</b> <span class="sub">${when}</span><div class="sub">${esc(sub)}</div></div><span class="pill ${x.err ? 'warn' : x.ms > 8000 ? 'warn' : 'ok'}">${s}</span></div>`;
+  }).join('');
+  return `<h2>Connection check</h2><div class="card">${rows || '<div class="empty">No loads recorded yet.</div>'}
+    <div class="row"><div class="txt sub">${EDGE ? 'Fast loading is on.' : 'Fast loading is off on this phone (no Cloudflare address yet).'} Loads should come from Cloudflare in under a second; Sheet loads take 3–40s.</div><button class="btn sm" data-copyloads>Copy</button></div></div>`;
 }
 function unstick() {
   const now = Date.now();
@@ -621,14 +662,18 @@ async function flush() {
   flying = true;
   let got = null,
     err = null;
+  const tS = Date.now(),
+    what = actions.map((a) => a.action).join(', ').slice(0, 60);
   try {
     got = await post({
       fn: 'api',
       token: TOKEN,
       p: { actions, slim: actions.every((a) => SLIM.test(a.action)), have: haveNow() },
     });
+    loadLog({ src: 'Save', ms: Date.now() - tS, server: typeof got.ms === 'number' ? got.ms : null, why: what });
   } catch (e) {
     err = e;
+    loadLog({ src: 'Save', ms: Date.now() - tS, why: what, err: String(e.message || e) === 'timeout' ? 'timed out' : String(e.message || e).slice(0, 60) });
   }
   flying = false;
   pending -= batch.length;
@@ -720,14 +765,21 @@ async function refreshNow(p, o) {
   }
   let got = null,
     err = null;
+  edgeWhy = '';
+  const tL = Date.now();
+  let viaSheet = false;
   try {
-    got =
-      (!isAct && !(o && o.fresh) && (await edgeLoad())) ||
-      (o && o.edgeOnly
-        ? null
-        : await post({ fn: 'api', token: TOKEN, p: Object.assign({ have: haveNow() }, p || {}) }));
+    got = (!isAct && !(o && o.fresh) && (await edgeLoad())) || null;
+    if (!got && !(o && o.edgeOnly)) {
+      viaSheet = true;
+      if (!edgeWhy) edgeWhy = isAct ? 'a save' : o && o.fresh ? 'checking with the Sheet' : !EDGE ? 'fast loading not set up on this phone' : '';
+      const t1 = Date.now();
+      got = await post({ fn: 'api', token: TOKEN, p: Object.assign({ have: haveNow() }, p || {}) });
+      loadLog({ src: 'Sheet', ms: Date.now() - t1, server: got && typeof got.ms === 'number' ? got.ms : null, why: edgeWhy });
+    }
   } catch (e) {
     err = e;
+    if (viaSheet) loadLog({ src: 'Sheet', ms: Date.now() - tL, why: edgeWhy, err: String(e.message || e) === 'timeout' ? 'timed out' : String(e.message || e).slice(0, 60) });
   }
   if (!got && !err && o && o.edgeOnly) return null;
   if (got && got.edge !== undefined && got.edge !== EDGE) {
@@ -10099,6 +10151,7 @@ function viewSettings() {
     ]
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
+    ${loadsCard()}
     <h2>${esc(data.me.name)} · ${esc(data.me.role)}</h2><div class="card"><div class="row"><div class="txt sub">Signed in on this ${deviceKind()}.${!standalone() && !wide() ? ' Tip: add this app to your home screen.' : ''}</div><button class="btn sm" data-signout>Sign out</button></div></div>
     ${poweredLine()}`;
 }
@@ -11596,6 +11649,16 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (confirm('Sign out on this phone?')) signOut();
+    return;
+  }
+  if (d.copyloads !== undefined) {
+    const txt = LOADS.map((x) => new Date(x.at).toISOString() + ' ' + x.src + ' ' + x.ms + 'ms' + (x.server != null ? ' server ' + x.server + 'ms' : '') + (x.age != null ? ' age ' + x.age + 's' : '') + (x.why ? ' (' + x.why + ')' : '') + (x.err ? ' ERROR ' + x.err : '')).join('\n');
+    try {
+      await navigator.clipboard.writeText(txt);
+      toast('Copied – paste it to Claude');
+    } catch (_) {
+      prompt('Copy this', txt);
+    }
     return;
   }
   if (d.permopen) {
