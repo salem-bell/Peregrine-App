@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.26';
+const VERSION = '5.27';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -6948,7 +6948,7 @@ const SALES_KEYS_ = [
   ['disc', /^(discounts?|total\s*discounts?|comps?\s*(&|and)?\s*discounts?|discounts?\s*(&|and)?\s*comps?)$/],
   ['refund', /^(refunds?|voids?|refunds?\s*(&|and|\/)?\s*voids?|voids?\s*(&|and|\/)?\s*refunds?|returns?)$/],
   ['tax', /^(tax|taxes|sales\s*tax|total\s*tax(es)?)$/],
-  ['tips', /^(tips?|gratuit(y|ies)|tips?\s*(&|and|\/)?\s*gratuit(y|ies)|credit\s*card\s*tips?|total\s*tips?)$/],
+  ['tips', /^(tips?|gratuit(y|ies)|tips?\s*(&|and|\/)?\s*gratuit(y|ies)|credit\s*(card\s*)?tips?|total\s*tips?|gross\s*tips?|(total\s*)?adjusted\s*tips?|tip\s*total|total\s*gratuit(y|ies))$/],
   [
     'checks',
     /^(checks?|tickets?|orders?|transactions?|check\s*count|ticket\s*count|order\s*count|#\s*of\s*(checks|tickets|orders)|number\s*of\s*(checks|tickets|orders|transactions))$/,
@@ -7016,7 +7016,7 @@ function parseSalesCsv_(text, fallbackDay, tz) {
   }
   // 1) Table: the first row that names a net/gross sales column
   const hi = rows.findIndex(
-    (r) => r.some((c) => /^(net|gross)$/.test(salesKey_(c))) && !r.some((c) => salesNum_(c) !== null)
+    (r) => r.some((c) => /^(net|gross|tips)$/.test(salesKey_(c))) && !r.some((c) => salesNum_(c) !== null)
   ); // a header row has names, no amounts
   if (hi >= 0) {
     const head = rows[hi],
@@ -7075,11 +7075,19 @@ function parseSalesCsv_(text, fallbackDay, tz) {
   });
   if (Object.keys(x).length) days[d] = x;
   Object.keys(days).forEach((k) => {
-    if (days[k].net == null && days[k].gross == null) delete days[k];
-  }); // a day needs at least a sales figure
+    if (days[k].net == null && days[k].gross == null && days[k].tips == null) delete days[k];
+  }); // a day needs a sales or tips figure (the tips report has no sales)
   return days;
 }
 /** One importSales trigger, every 10 minutes (replaces the older hourly one). */
+/** "(net $1,234.56, tips $210.00)" for the import log. */
+function salesWhat_(x) {
+  const p = [];
+  if (x.net != null) p.push('net $' + x.net.toFixed(2));
+  else if (x.gross != null) p.push('gross $' + x.gross.toFixed(2));
+  if (x.tips != null) p.push('tips $' + x.tips.toFixed(2));
+  return ' (' + p.join(', ') + ')';
+}
 function salesTrigger_() {
   const t = APP_().getProjectTriggers().filter((x) => x.getHandlerFunction() === 'importSales');
   if (t.length === 1 && PROPS_().getProperty('SALES_EVERY') === '10') return;
@@ -7145,8 +7153,8 @@ function importSales_(ss) {
     const keys = Object.keys(days).sort(),
       from = String(r[1] || 'Shop inbox') + ' · ' + String(r[2] || '');
     keys.forEach((d) => {
-      got[d] = Object.assign({}, days[d], { from, id: String(r[5] || '') });
-    }); // a newer report replaces, never merges
+      got[d] = Object.assign({}, got[d], days[d], { from, id: String(r[5] || '') });
+    }); // each report fills in the columns it has (sales report + tips report); a newer one wins column by column
     const res = err
       ? "Couldn't read it: " + err
       : keys.length
@@ -7155,12 +7163,10 @@ function importSales_(ss) {
             .map(
               (d) =>
                 d +
-                (days[d].net != null
-                  ? ' (net $' + days[d].net.toFixed(2) + ')'
-                  : ' (gross $' + days[d].gross.toFixed(2) + ')')
+salesWhat_(days[d])
             )
             .join(', ')
-        : 'No net or gross sales found – kept the report here so the import can be adjusted';
+        : 'No sales or tips found – kept the report here so the import can be adjusted';
     log.getRange(i + 2, 4).setValue(res);
     out.found++;
     out.lines.push(String(r[2] || 'Report') + ': ' + res + '.');
@@ -7200,8 +7206,10 @@ function importSales_(ss) {
           }
           const keys = Object.keys(days).sort();
           keys.forEach((d) => {
-            if (!got[d] || !got[d].at || got[d].at <= when.getTime())
-              got[d] = Object.assign({}, days[d], { from: subject + ' · ' + f.getName(), id, at: when.getTime() });
+            got[d] =
+              !got[d] || !got[d].at || got[d].at <= when.getTime()
+                ? Object.assign({}, got[d], days[d], { from: subject + ' · ' + f.getName(), id, at: when.getTime() })
+                : Object.assign({}, days[d], got[d]);
           });
           const res = err
             ? "Couldn't read it: " + err
@@ -7211,12 +7219,10 @@ function importSales_(ss) {
                   .map(
                     (d) =>
                       d +
-                      (days[d].net != null
-                        ? ' (net $' + days[d].net.toFixed(2) + ')'
-                        : ' (gross $' + days[d].gross.toFixed(2) + ')')
+salesWhat_(days[d])
                   )
                   .join(', ')
-              : 'No net or gross sales found – kept the report here so the import can be adjusted';
+              : 'No sales or tips found – kept the report here so the import can be adjusted';
           out.lines.push(f.getName() + ': ' + res + '.');
           logRows.push([when, subject, f.getName(), res, text.slice(0, 45000), id]);
         });
@@ -7227,16 +7233,20 @@ function importSales_(ss) {
   const dates = Object.keys(got);
   if (dates.length) {
     const v = vals_(sales),
-      at = {};
+      at = {},
+      had = {};
     v.forEach((r, i) => {
       const d = salesDate_(r[0], tz);
-      if (d) at[d] = i + 2;
+      if (d) (at[d] = i + 2), (had[d] = r);
     });
     dates.sort().forEach((d) => {
       const x = got[d],
+        old = had[d] || [],
         row = [d].concat(
-          SALES_COLS_.map((k) => (x[k] == null ? '' : Math.round(x[k] * 100) / 100)),
-          x.from,
+          SALES_COLS_.map((k, i) =>
+            x[k] == null ? (old[i + 1] == null ? '' : old[i + 1]) : Math.round(x[k] * 100) / 100
+          ), // a tips-only report keeps the day's sales, and the sales report keeps its tips
+          old[9] && String(old[9]) !== x.from && String(old[9]).indexOf(x.from) < 0 ? String(old[9]) + ' + ' + x.from : x.from,
           new Date(),
           x.id
         );
@@ -7248,8 +7258,39 @@ function importSales_(ss) {
     });
     sales.getRange(2, 1, Math.max(1, sales.getLastRow() - 1), 1).setNumberFormat('@');
     dirty_(['Sales']);
+    tipPoolFromPos_(ss, got, tz);
   }
   return out;
+}
+/** SkyTab's tip total goes straight into payroll's Tip pool for days nobody has typed. Rows it fills say "SkyTab" in
+    Entered by and are kept up to date if a later report changes the number; a day a manager typed or cleared is never touched. */
+function tipPoolFromPos_(ss, got, tz) {
+  const days = Object.keys(got).filter((d) => got[d].tips != null && got[d].tips >= 0 && got[d].tips < 100000);
+  if (!days.length) return;
+  if (!ss.getSheetByName('Tip pool')) buildTab_(ss, 'Tip pool');
+  const sh = ss.getSheetByName('Tip pool'),
+    rows = vals_(sh),
+    changed = [];
+  days.sort().forEach((d) => {
+    const v = Math.round(got[d].tips * 100) / 100,
+      i = rows.findIndex((r) => ymd_(r[0], tz) === d);
+    if (i < 0) {
+      sh.appendRow([Utilities.parseDate(d, tz, 'yyyy-MM-dd'), v, 'SkyTab', new Date(), 'Card tips from the SkyTab report']);
+      rows.push([d, v, 'SkyTab']);
+      changed.push(d.slice(5) + ' $' + v.toFixed(2));
+    } else if (String(rows[i][2]).trim() === 'SkyTab' && Number(rows[i][1]) !== v) {
+      sh.getRange(i + 2, 2, 1, 3).setValues([[v, 'SkyTab', new Date()]]);
+      changed.push(d.slice(5) + ' $' + v.toFixed(2) + ' (updated)');
+    }
+  });
+  if (!changed.length) return;
+  sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), 1).setNumberFormat('ddd mm/dd/yyyy');
+  sh.getRange(2, 2, Math.max(1, sh.getLastRow() - 1), 1).setNumberFormat('$#,##0.00');
+  try {
+    const au = ss.getSheetByName('Audit');
+    if (au) au.appendRow([new Date(), 'SkyTab', 'Payroll tips from SkyTab: ' + changed.join(', ')]);
+  } catch (e) {}
+  dirty_('Tip pool');
 }
 /** Sales for the last 35 days with labor cost for the same days (hours × wage + Labor cost extra), for managers. */
 function salesFor_(ss, users, today, tz) {
