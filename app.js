@@ -1581,10 +1581,12 @@ document.addEventListener(
     if (d.meal !== undefined) {
       e.preventDefault();
       if (!confirm('Start your meal break? You\'ll be clocked out (unpaid). Tap End meal break when you\'re back.')) return;
-      b.disabled = true;
-      const r = await act('clockOut', Object.assign({ meal: '1' }, await getPos()));
-      if (r) toast('Meal break started · ' + timeOf(new Date().toISOString()));
-      return render();
+      if (clockTapTooSoon()) return;
+      localClockOut(true);
+      render();
+      toast('Meal break started · ' + timeOf(new Date().toISOString()));
+      withPos((pos) => act('clockOut', Object.assign({ meal: '1' }, pos)));
+      return;
     }
     if (d.brgo !== undefined) {
       e.preventDefault();
@@ -7833,11 +7835,9 @@ document.addEventListener('click', async (e) => {
     const as = shop() ? v('as') : '';
     if (shop() && !as) return toast("Pick who's dialing in");
     if (as) setWho(as);
-    DIAL.busy = true;
-    render();
-    const r = await act('dialIn', Object.assign({ coffee: v('coffee'), grind: v('grind'), dose: v('dose'), yield: v('yield'), time: v('time'), note: v('note') }, as ? { as } : {}));
-    DIAL.busy = false;
-    if (r) {
+    // show it now: the dial-in and the check-offs save together in the background
+    act('dialIn', Object.assign({ coffee: v('coffee'), grind: v('grind'), dose: v('dose'), yield: v('yield'), time: v('time'), note: v('note') }, as ? { as } : {}));
+    {
       (data.checklists || []).forEach((c) =>
         (c.items || []).forEach((i) => {
           if (!i.by && isDialTask(i.task)) {
@@ -8342,18 +8342,23 @@ document.addEventListener(
       if (!(HO.low || HO.prepped || HO.issues || HO.note || CK.note).trim() && !HO.nothing) return toast('Fill in at least one part, or tick "Nothing to hand off"');
       if (breaksAsk() && breaksOwed().mealDue && !breaksOwed().mealTaken && !BR.meal) return toast('Say what happened with your meal break');
       const note = [CK.note, HO.note].filter((x) => String(x || '').trim()).join('\n\n');
-      HO.busy = true;
-      render();
-      const pos = await getPos();
-      const r = await act('clockOut', Object.assign({ handoff: { low: HO.low, prepped: HO.prepped, issues: HO.issues, note, nothing: HO.nothing && !hoFilled() && !CK.note } }, pos, breaksPayload()));
+      if (clockTapTooSoon()) return;
+      const send = Object.assign({ handoff: { low: HO.low, prepped: HO.prepped, issues: HO.issues, note, nothing: HO.nothing && !hoFilled() && !CK.note } }, breaksPayload()),
+        keep = { HO: Object.assign({}, HO), CK: Object.assign({}, CK) };
+      // show it now; the Sheet saves the handoff and the clock-out in the background
       Object.assign(BR, { asked: false, missed: 0, meal: '' });
-      HO.busy = false;
-      if (r) {
-        Object.assign(HO, { open: false, low: '', prepped: '', issues: '', note: '', nothing: false });
-        Object.assign(CK, { why: '', note: '' });
-        toast('Handoff saved · clocked out · have a good one');
-      }
+      Object.assign(HO, { open: false, busy: false, low: '', prepped: '', issues: '', note: '', nothing: false });
+      Object.assign(CK, { why: '', note: '' });
+      localClockOut(false);
       render();
+      toast('Handoff saved · clocked out · have a good one');
+      const r = await withPos((pos) => act('clockOut', Object.assign(send, pos)));
+      // the Sheet said no and still has them clocked in: bring the handoff back so nothing they typed is lost
+      if (!r && data && data.open) {
+        Object.assign(HO, keep.HO, { open: true, busy: false });
+        Object.assign(CK, keep.CK);
+        render();
+      }
     }
   },
   true
@@ -11387,6 +11392,38 @@ function scrollToday() {
   const h = $('#todayh');
   if (h) window.scrollTo(0, h.getBoundingClientRect().top + window.scrollY - 70);
 }
+/* ---------- Instant saves: the screen changes at the tap and the Sheet confirms in the background ----------
+   If the Sheet says no, its own copy replaces the guess on screen and the reason shows as a toast. While the phone is
+   still finding its location, the save counts as pending so a background refresh can't undo what's showing. */
+let clockTapAt = 0;
+function clockTapTooSoon() {
+  // a second tap lands on the button that just turned from Clock in to Clock out
+  if (Date.now() - clockTapAt < 2500) return true;
+  clockTapAt = Date.now();
+  return false;
+}
+async function withPos(fn) {
+  pending++;
+  saving();
+  const pos = await getPos();
+  pending--;
+  return fn(pos); // act() counts the save as pending straight away, so there's no gap
+}
+function localClockIn(type) {
+  const s = myShiftNow(),
+    p = { id: 'tmp' + Date.now(), name: data.me.name, date: T(), in: new Date().toISOString(), out: '', shift: s ? s.id : '', inPlace: '', outPlace: '', note: '', edited: '', type: '', as: type || '', missed: 0, meal: '' };
+  (data.punches = data.punches || []).push(p);
+  data.open = p;
+}
+function localClockOut(meal) {
+  const o = data.open;
+  if (!o) return;
+  const L = (data.punches = data.punches || []),
+    p = L.find((x) => x.id === o.id) || (L.push(Object.assign({}, o)), L[L.length - 1]);
+  p.out = new Date().toISOString();
+  if (meal) p.meal = 'Clocked out for meal';
+  data.open = null;
+}
 function getPos() {
   if (!data.geo || !navigator.geolocation) return Promise.resolve({});
   return new Promise((res) =>
@@ -11989,35 +12026,29 @@ document.addEventListener('click', async (e) => {
       return;
     }
     const type = d.clock === 'in' ? d.ctype || (types.length === 1 ? types[0] : '') : '';
-    if (sheet && sheet.kind === 'clocktype') {
-      sheet = null;
-      render();
+    if (sheet && sheet.kind === 'clocktype') sheet = null;
+    if (clockTapTooSoon()) return render();
+    const isIn = d.clock === 'in',
+      brk = !isIn && BR.asked ? breaksPayload() : {};
+    // show it now; the Sheet records it in the background (and corrects the screen if it says no)
+    if (isIn) localClockIn(type);
+    else {
+      localClockOut(false);
+      Object.assign(BR, { asked: false, missed: 0, meal: '' });
     }
-    const cb = $('[data-clock]') || b;
-    cb.disabled = true;
-    cb.textContent = d.clock === 'in' ? 'Clocking in…' : 'Clocking out…';
-    const pos = await getPos();
-    const brk = d.clock === 'out' && BR.asked ? breaksPayload() : {};
-    act(d.clock === 'in' ? 'clockIn' : 'clockOut', Object.assign(type ? { type } : {}, pos, brk)).then((r) => {
-      if (d.clock === 'out') Object.assign(BR, { asked: false, missed: 0, meal: '' });
-      if (r && d.clock === 'in' && on('dialin') && !/meeting/i.test(type) && !sheet) sheet = { kind: 'dialpop' };
-      if (r && d.clock === 'in' && tab === 'today') {
-        const L = shiftList();
-        if (L) {
-          listTab = L;
-          tab = 'lists';
-          save('pt-tab', tab);
-          window.scrollTo(0, 0);
-          render();
-        }
+    if (isIn && on('dialin') && !/meeting/i.test(type) && !sheet) sheet = { kind: 'dialpop' };
+    if (isIn && tab === 'today') {
+      const L = shiftList();
+      if (L) {
+        listTab = L;
+        tab = 'lists';
+        save('pt-tab', tab);
+        window.scrollTo(0, 0);
       }
-      if (r)
-        toast(
-          d.clock === 'in'
-            ? 'Clocked in' + (type ? ' as ' + type : '') + ' · ' + timeOf(new Date().toISOString())
-            : 'Clocked out · have a good one'
-        );
-    });
+    }
+    render();
+    toast(isIn ? 'Clocked in' + (type ? ' as ' + type : '') + ' · ' + timeOf(new Date().toISOString()) : 'Clocked out · have a good one');
+    withPos((pos) => act(isIn ? 'clockIn' : 'clockOut', Object.assign(type ? { type } : {}, pos, brk)));
     return;
   }
   if (
@@ -13236,17 +13267,20 @@ document.addEventListener('submit', async (e) => {
   if (kind === 'publish') {
     const notify = f.elements.namedItem('notify').checked ? '1' : '0';
     sheet = null;
+    const to = plus(week, 6),
+      inWk = (x) => x.date >= week && x.date <= to;
+    data.shifts = (data.shifts || []).filter((x) => !(inWk(x) && x.status === 'removed'));
+    data.shifts.forEach((x) => {
+      if (inWk(x) && (x.status === 'draft' || x.status === 'changed')) {
+        x.status = 'published';
+        delete x.was;
+      }
+    });
+    data.unpublished = data.shifts.filter((x) => x.status === 'draft' || x.status === 'changed' || x.status === 'removed').length;
     render();
-    act('publish', { from: week, to: plus(week, 6), notify }).then((r) => {
-      if (r && r.result)
-        toast(
-          'Published' +
-            (notify === '1'
-              ? ' · emailed ' +
-                r.result.emailed +
-                (r.result.noEmail.length ? ' · no email: ' + r.result.noEmail.map(first).join(', ') : '')
-              : '')
-        );
+    toast(notify === '1' ? 'Published · emailing the team…' : 'Published');
+    act('publish', { from: week, to, notify }).then((r) => {
+      if (r && r.result && notify === '1') toast('Emailed ' + r.result.emailed + (r.result.noEmail.length ? ' · no email: ' + r.result.noEmail.map(first).join(', ') : ''));
     });
     return;
   }
@@ -13506,6 +13540,17 @@ document.addEventListener('submit', async (e) => {
       toast('Add a title');
       return;
     }
+    (data.announcements = data.announcements || []).unshift({
+      id: 'tmp' + Date.now(),
+      title: v('title'),
+      message: f.elements.namedItem('message').value,
+      pinned: v('pinned') === '1',
+      mustAck: v('mustAck') === '1',
+      from: data.me.name,
+      posted: new Date().toISOString(),
+      read: true,
+    });
+    render();
     act('announce', {
       title: v('title'),
       message: f.elements.namedItem('message').value,
