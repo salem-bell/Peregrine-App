@@ -1,8 +1,9 @@
 # Keeps the shared "The Shop – Server" Apps Script library in step with backend/ on main.
 # Every shop's sheet runs a small stub that uses the library in development mode, so a push here updates all shops.
-# It also runs every hour and pushes main again, so if someone saves over the library in the Apps Script editor
-# (an old editor tab autosaving does this), every shop is back on the right code within the hour. Hourly runs
-# don't create a new library version; only pushes and manual runs do.
+# It also runs once a day (about 5:17 AM Central) and pushes main again, so if someone saves over the library in the
+# Apps Script editor (an old editor tab autosaving does this), every shop is back on the right code by the next morning.
+# Daily runs don't create a new library version; only pushes and manual runs do. (Was hourly until Dec 2026: when the
+# sign-in expired, that meant a failure email every hour.)
 # Needs two repository secrets (Settings › Secrets and variables › Actions):
 #   CLASPRC_JSON       – the contents of ~/.clasprc.json from a one-time `npx @google/clasp login` on a Mac (opens the browser).
 #                        If runs fail with "invalid_grant", the sign-in was revoked: log in again and replace this secret.
@@ -14,7 +15,7 @@ on:
     paths: ['backend/**', '.github/workflows/server-library.yml']
   workflow_dispatch: {}
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 11 * * *'
 concurrency: { group: server-library, cancel-in-progress: false }
 jobs:
   push:
