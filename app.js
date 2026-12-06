@@ -5217,10 +5217,10 @@ function viewClockOutCheck() {
     return viewToday();
   }
   return `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-ckcancel>‹ Back</button></div><h1>Before you clock out</h1>
-    <p class="sub" style="margin:-4px 4px 10px">${open.length} left on the ${esc(CK.list)} checklist. Finish ${open.length > 1 ? 'them' : 'it'}, or say in one line why you can't${ho ? ' – that goes in your handoff' : ''}.</p>
+    <p class="sub" style="margin:-4px 4px 10px">${open.length} left on the ${esc(CK.list)} checklist. Finish ${open.length > 1 ? 'them' : 'it'}, or clock out anyway – ${ho ? 'the unfinished list goes in your handoff' : 'what\'s left stays unticked on the checklist'}.</p>
     <div class="card">${open.map((i) => `<div class="row"><div class="txt"><b>${esc(i.task)}</b>${CK.list.indexOf('&') > 0 ? `<div class="sub">${esc(i.list)}</div>` : ''}</div></div>`).join('')}</div>
-    <label class="f" style="margin-top:12px">Why couldn't ${open.length > 1 ? 'these' : 'it'} get done?<textarea class="ckwhy" data-ckwhy rows="2" maxlength="500" placeholder="e.g. Slammed with a rush until close" aria-label="Why the checklist isn't finished">${esc(CK.why)}</textarea></label>
-    <div class="btns" style="margin-top:12px"><button class="btn go" data-ckgo>Go finish them</button><button class="btn" data-ckskip>Clock out with this reason</button></div>`;
+    <label class="f" style="margin-top:12px">Why couldn't ${open.length > 1 ? 'these' : 'it'} get done? <span class="sub">(optional)</span><textarea class="ckwhy" data-ckwhy rows="2" maxlength="500" placeholder="e.g. Slammed with a rush until close" aria-label="Why the checklist isn't finished">${esc(CK.why)}</textarea></label>
+    <div class="btns" style="margin-top:12px"><button class="btn go" data-ckgo>Go finish them</button><button class="btn" data-ckskip>Clock out anyway</button></div>`;
 }
 document.addEventListener('input', (e) => {
   if (e.target.dataset && e.target.dataset.ckwhy !== undefined) CK.why = e.target.value;
@@ -5259,8 +5259,7 @@ document.addEventListener(
     if (d.ckskip !== undefined) {
       const open = clockOutOpen(),
         why = String(CK.why || '').trim();
-      if (open.length && !why) return toast('Say why in one line, or go finish ' + (open.length > 1 ? 'them' : 'it'));
-      CK.note = open.length ? 'Not finished (' + CK.list + '):\n' + open.map((i) => '• ' + i.task).join('\n') + '\nWhy: ' + why : '';
+      CK.note = open.length ? 'Not finished (' + CK.list + '):\n' + open.map((i) => '• ' + i.task).join('\n') + (why ? '\nWhy: ' + why : '') : '';
       CK.open = false;
       CK.pass = true;
       if (CK.note && on('handoff') && !skipHandoff()) {

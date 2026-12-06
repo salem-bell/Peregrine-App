@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.37';
+const VERSION = '5.38';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -4637,13 +4637,15 @@ function shiftClassifier_(ss, tz) {
         tie = false;
       } else if (g === gap && best && p.list !== best.list) tie = true;
     });
-    if (best && !tie && gap <= 90) return [best.list];
+    // Whoever starts first that day opens and whoever leaves last closes, whatever the shift's times look like
+    // (a 6:30–2:00 Sunday open sits closer to the Mid preset, but it's still the open).
     const d = days[x.date],
       out = [];
     if (d && L.open && s <= d.min + 30) out.push(L.open);
     if (d && L.close && e >= d.max - 30) out.push(L.close);
-    if (!out.length && L.mid) out.push(L.mid);
-    return out;
+    if (out.length) return out;
+    if (best && !tie && gap <= 90) return [best.list];
+    return L.mid ? [L.mid] : [];
   };
 }
 /** The last night with a closing shift before today: who closed (scheduled, plus anyone who ticked Closing tasks) and what was left unticked. */
