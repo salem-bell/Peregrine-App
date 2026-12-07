@@ -4638,7 +4638,9 @@ button.row.later .sub {
 .finchart .fbar { fill: var(--fin1); }
 .finchart .fbar.faint { fill: var(--fin1); opacity: 0.45; }
 .finchart .fhit { cursor: pointer; }
-.finchart .fhit.on .fbar { fill: var(--fin2); opacity: 1; }
+.finchart .fbar.s2 { fill: var(--fin2); }
+.finchart .fhit.on > rect { fill: var(--line); fill-opacity: 0.55; }
+.finchart .fhit.on .fbar.faint { opacity: 0.7; }
 .finchart .fline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .finchart .fline.s1 { stroke: var(--fin1); }
 .finchart .fline.s2 { stroke: var(--fin2); stroke-dasharray: 5 3; }
@@ -4668,3 +4670,8 @@ h2.finsec button:focus-visible { outline: 2px solid var(--fin1); outline-offset:
 .finfold { font-size: 13px; color: var(--muted); margin: -4px 2px 4px; text-align: right; }
 .finbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
 .finbar .sub { margin-left: 2px; }
+.flegend b.sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--fin1); vertical-align: middle; margin-right: 6px; }
+.flegend b.sq.s2 { background: var(--fin2); }
+.finrange .f { margin-bottom: 4px; }
+.findates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.findgran button { flex: 1 1 0; }

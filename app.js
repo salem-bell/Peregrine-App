@@ -9743,14 +9743,64 @@ document.addEventListener('click', (e) => {
   if (d.reppdf !== undefined) repGet('pdf');
 });
 
-/* ---------- Manager › Financial: sales, labor % and sales-tax history on charts (managers only).
-   Daily numbers come from the Sales vs. labor report (SkyTab import + time clock); months before the daily import come
-   from the "Sales history" tab (one row per month, e.g. from the Texas sales tax return). No new server code: it uses
-   the Reports calls managers already have (server 5.29+). ---------- */
-const FIN = { d: null, busy: false, err: '', gran: 'month', at: 0, tip: null, per: 'lastmonth', pos: null, posBusy: false, posErr: '', posAt: 0 };
+/* ---------- Manager › Financial: sales, labor and SkyTab numbers on charts (managers only).
+   One date range at the top drives every section: a preset (this week … this year) or custom dates, up to 400 days.
+   Time charts group by day, week or month (picked from the range's length unless the manager picks one).
+   Daily numbers come from the Sales vs. labor report (SkyTab import + time clock); whole months before the daily import
+   come from the "Sales history" tab (e.g. the Texas sales tax return). SkyTab's other reports (hourly, items, mix,
+   discounts, tax) come from Pos.gs (server 5.41+). ---------- */
+const FIN = { d: null, busy: false, err: '', at: 0, key: '', hist: null, histAt: 0, tip: null, pos: null, posBusy: false, posErr: '', posAt: 0, posKey: '', sal: false };
+const finCan = () => mgr() && repCan() && Number(data.version) >= 5.29;
 const finPosCan = () => finCan() && Number(data.version) >= 5.41;
-/* Every Financial section folds: tap its heading. Which ones are closed is kept on this device. */
-const FIN_SECS = ['sales', 'labor', 'dow', 'hours', 'selling', 'items', 'disc', 'tax'];
+const finHere = () => tab === 'mgr' && moreView === 'fin';
+/* The range and grouping are kept on this device. */
+const FIN_RANGES = [
+  ['thisweek', 'This week'],
+  ['lastweek', 'Last week'],
+  ['thismonth', 'This month'],
+  ['lastmonth', 'Last month'],
+  ['last30', 'Last 30 days'],
+  ['last90', 'Last 90 days'],
+  ['thisyear', 'This year'],
+  ['last365', 'Last 12 months'],
+  ['custom', 'Custom dates…'],
+];
+let finPick = (() => {
+  try {
+    return Object.assign({ rng: 'last30', from: '', to: '', gran: '' }, JSON.parse(load('fin-range') || '{}') || {});
+  } catch (_) {
+    return { rng: 'last30', from: '', to: '', gran: '' };
+  }
+})();
+const finPickSave = () => save('fin-range', JSON.stringify(finPick));
+/** [from, to, note] for the chosen range. Days run through yesterday (today's sales arrive tomorrow morning). */
+function finRange() {
+  const t = T(),
+    y = plus(t, -1),
+    first = (d) => d.slice(0, 8) + '01',
+    clamp = (a, b) => [a > b ? b : a, b];
+  const k = finPick.rng;
+  if (k === 'thisweek') return clamp(monday(t), monday(t) > y ? t : y);
+  if (k === 'lastweek') return [plus(monday(t), -7), plus(monday(t), -1)];
+  if (k === 'thismonth') return clamp(first(t), first(t) > y ? t : y);
+  if (k === 'lastmonth') {
+    const e = plus(first(t), -1);
+    return [first(e), e];
+  }
+  if (k === 'last90') return [plus(y, -89), y];
+  if (k === 'thisyear') return clamp(t.slice(0, 4) + '-01-01', y);
+  if (k === 'last365') return [plus(y, -364), y];
+  if (k === 'custom' && /^\d{4}-\d\d-\d\d$/.test(finPick.from) && /^\d{4}-\d\d-\d\d$/.test(finPick.to)) {
+    let [a, b] = finPick.from <= finPick.to ? [finPick.from, finPick.to] : [finPick.to, finPick.from];
+    if (plus(a, 399) < b) a = plus(b, -399); // the server reads 400 days at most
+    return [a, b];
+  }
+  return [plus(y, -29), y];
+}
+const finDaysIn = (a, b) => Math.round((pd(b) - pd(a)) / 864e5) + 1;
+const finGran = (a, b) => finPick.gran || (finDaysIn(a, b) <= 31 ? 'day' : finDaysIn(a, b) <= 150 ? 'week' : 'month');
+/* Every section folds: tap its heading. Which ones are closed is kept on this device. */
+const FIN_SECS = ['sales', 'sl', 'dow', 'hours', 'selling', 'items', 'disc', 'tax'];
 let finShut = (() => {
   try {
     return JSON.parse(load('fin-shut') || '{}') || {};
@@ -9762,12 +9812,17 @@ const finSec = (id, title, body) => {
   const shut = !!finShut[id];
   return `<h2 class="finsec"><button type="button" data-finsec="${id}" aria-expanded="${!shut}"><span class="finchev">${shut ? '▸' : '▾'}</span>${title}</button></h2>${shut ? '' : body}`;
 };
-const finCan = () => mgr() && repCan() && Number(data.version) >= 5.29;
-const finHere = () => tab === 'mgr' && moreView === 'fin';
 const finNum = (v) => (v === '' || v == null || isNaN(Number(String(v).replace(/[$,%\s]/g, ''))) ? null : Number(String(v).replace(/[$,%\s]/g, '')));
 const finK = (v) => (Math.abs(v) >= 1000 ? '$' + (v / 1000).toLocaleString('en-US', { maximumFractionDigits: v >= 10000 ? 0 : 1 }) + 'k' : '$' + Math.round(v));
 const finMon = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString([], { month: 'short' });
 const finMonLong = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' });
+const finMD = (d) => pd(d).toLocaleDateString([], { month: 'numeric', day: 'numeric' });
+const finMonthEnd = (m) => {
+  const d = pd(m + '-01');
+  d.setMonth(d.getMonth() + 1);
+  d.setDate(0);
+  return ymdOf(d);
+};
 const finCol = (R, re) => (R && R.cols ? R.cols.findIndex((c) => re.test(String(c).trim())) : -1);
 function finDays(R) {
   const iD = finCol(R, /^date$/i),
@@ -9801,156 +9856,73 @@ function finHist(R) {
     .filter((h) => /^\d{4}-\d\d$/.test(h.m) && h.sales != null)
     .sort((a, b) => (a.m < b.m ? -1 : 1));
 }
+const finFail = (e) => {
+  const m = String(e.message || e);
+  if (/^signin/.test(m)) {
+    signOut(m.replace(/^signin:\s*/, ''));
+    return '';
+  }
+  return m === 'timeout' ? 'That took too long – try again' : m;
+};
+/** Daily sales + labor for the range (and the Sales history tab, kept for 5 minutes). */
 async function finLoad(force) {
   if (FIN.busy) return;
-  if (!FIN.d && (FIN.d = stashGet('fin'))) setTimeout(() => finHere() && render(), 0);
-  if (!force && FIN.d && Date.now() - FIN.at < 5 * 60e3) return;
+  const [from, to] = finRange(),
+    key = from + '|' + to;
+  if (!FIN.d) {
+    const st = stashGet('fin2');
+    if (st && st.key === key) (FIN.d = st.d), (FIN.key = key), (FIN.hist = st.hist), setTimeout(() => finHere() && render(), 0);
+  }
+  if (!force && FIN.d && FIN.key === key && Date.now() - FIN.at < 5 * 60e3) return;
   FIN.busy = true;
   FIN.err = '';
-  const to = plus(T(), -1),
-    from = plus(to, -399);
   try {
+    const needHist = force || !FIN.hist || Date.now() - FIN.histAt > 5 * 60e3;
     const [sl, hist] = await Promise.all([
       post({ fn: 'reports', token: TOKEN, call: 'run', args: { key: 'saleslabor', from, to } }),
-      post({ fn: 'reports', token: TOKEN, call: 'run', args: { key: 'raw', tab: 'Sales history' } }).catch(() => null), // no tab yet = no history, not an error
+      needHist ? post({ fn: 'reports', token: TOKEN, call: 'run', args: { key: 'raw', tab: 'Sales history' } }).catch(() => null) : Promise.resolve(undefined), // no tab yet = no history, not an error
     ]);
-    FIN.d = { days: finDays(sl), hist: finHist(hist), from, to };
+    if (hist !== undefined) (FIN.hist = finHist(hist)), (FIN.histAt = Date.now());
+    FIN.d = { days: finDays(sl), from, to };
+    FIN.key = key;
     FIN.at = Date.now();
-    stashPut('fin', FIN.d);
+    stashPut('fin2', { key, d: FIN.d, hist: FIN.hist });
   } catch (e) {
-    const m = String(e.message || e);
-    FIN.busy = false;
-    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
-    FIN.err = m === 'timeout' ? 'That took too long – try again' : m;
+    FIN.err = finFail(e);
   }
   FIN.busy = false;
   if (finHere()) render();
 }
-/** The other SkyTab reports (Pos.gs on the server): busiest hours for the last 90 days, and mix, items, discounts and the
-   tax check for the chosen stretch (last month by default, since Lighthouse's monthly reports cover whole months). */
-function finPer(k) {
-  const y = plus(T(), -1),
-    first = (d) => d.slice(0, 8) + '01';
-  if (k === 'thismonth') return [first(T()) > y ? first(y) : first(T()), y];
-  if (k === 'last30') return [plus(y, -29), y];
-  const end = plus(first(T()), -1);
-  return [first(end), end];
-}
+/** SkyTab's other reports for the same range. */
 async function finPosLoad(force) {
   if (FIN.posBusy || !finPosCan()) return;
-  if (!force && FIN.pos && FIN.pos.per === FIN.per && Date.now() - FIN.posAt < 5 * 60e3) return;
+  const [from, to] = finRange(),
+    key = from + '|' + to;
+  if (!force && FIN.pos && FIN.posKey === key && Date.now() - FIN.posAt < 5 * 60e3) return;
   FIN.posBusy = true;
   FIN.posErr = '';
-  const y = plus(T(), -1),
-    [from, to] = finPer(FIN.per),
-    run = (key, f, t) => post({ fn: 'reports', token: TOKEN, call: 'run', args: { key, from: f, to: t } });
+  const run = (k) => post({ fn: 'reports', token: TOKEN, call: 'run', args: { key: k, from, to } });
   try {
-    const [hours, cls, items, disc, tax] = await Promise.all([run('poshours', plus(y, -89), y), run('posclass', from, to), run('positems', from, to), run('posdisc', from, to), run('postax', from, to)]);
-    FIN.pos = { per: FIN.per, from, to, hours, cls, items, disc, tax };
+    const [hours, cls, items, disc, tax] = await Promise.all([run('poshours'), run('posclass'), run('positems'), run('posdisc'), run('postax')]);
+    FIN.pos = { hours, cls, items, disc, tax };
+    FIN.posKey = key;
     FIN.posAt = Date.now();
   } catch (e) {
-    const m = String(e.message || e);
-    FIN.posBusy = false;
-    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
-    FIN.posErr = m === 'timeout' ? 'That took too long – try again' : m;
+    FIN.posErr = finFail(e);
   }
   FIN.posBusy = false;
   if (finHere()) render();
 }
-function finPosView() {
-  if (!finPosCan()) return '';
-  if (!FIN.posBusy && !FIN.posErr && (!FIN.pos || FIN.pos.per !== FIN.per || Date.now() - FIN.posAt > 5 * 60e3)) setTimeout(finPosLoad, 0);
-  const P = FIN.pos && FIN.pos.per === FIN.per ? FIN.pos : null,
-    pb = (k, n) => `<button class="btn sm${FIN.per === k ? ' go' : ''}" data-finper="${k}">${n}</button>`,
-    [pf, pt] = finPer(FIN.per),
-    span = shortDay(pf) + ' – ' + shortDay(pt),
-    none = (what) => `<div class="empty">No SkyTab ${what} report for ${esc(span)} yet. Lighthouse emails of it to the shop inbox land here on their own.</div>`;
-  // busiest hours (last 90 days)
-  let hours = '<div class="hint">Loading…</div>';
-  if (P) {
-    const H = (P.hours.rows || []).filter((r) => Number(r[3]) > 0),
-      hl = (h) => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
-    hours = H.length
-      ? finBars('hours', H.map((r) => ({ label: hl(Number(r[1])), v: Number(r[4]) || 0, tip: r[0] + ': average ' + pm(Number(r[4]) || 0) + ' a day · ' + pm(Number(r[3]) || 0) + ' over ' + r[5] + ' day' + (r[5] == 1 ? '' : 's') })), { aria: 'Average net sales by hour of the day', labels: 14 }) +
-        `<p class="sub" style="margin:6px 0 0">Average net sales in each hour, from ${P.hours.days} day${P.hours.days === 1 ? '' : 's'} of SkyTab Hourly Sales (last 90 days). Line it up with the schedule to see where an extra person earns their keep.</p>`
-      : `<div class="empty">No SkyTab Hourly Sales reports in the last 90 days yet. Subscribe to Hourly Sales (daily) in Lighthouse, sent to the shop inbox.</div>`;
-  }
-  let mix = '', items = '', disc = '', tax = '';
-  if (P) {
-    const C = P.cls.rows || [],
-      net = C.reduce((s, r) => s + (Number(r[3]) || 0), 0),
-      giftLike = C.filter((r) => /non-?sales|gift/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
-    mix = C.length
-      ? `<div class="finmix">${C.map((r) => `<div class="fmrow"><div class="fmname">${esc(r[0])}</div><div class="fmbar"><span style="width:${Math.max(1, Math.min(100, Number(r[4]) || 0))}%"></span></div><div class="fmval"><b>${pm(Number(r[3]) || 0).replace(/\.\d\d$/, '')}</b> <span class="sub">${(Number(r[4]) || 0).toFixed(1)}%</span></div></div>`).join('')}</div>
-        <p class="sub" style="margin:8px 0 0">Net sales ${pm(net).replace(/\.\d\d$/, '')}. ${esc(P.cls.sub || '')}${giftLike ? `. <b>Non-sales revenue (${pm(giftLike)}) is usually gift cards sold</b> – that money is counted again as sales when the cards are spent, so leave it out when judging the month.` : ''}</p>`
-      : none('revenue class');
-    const I = (P.items.rows || []).slice(0, 10),
-      CG = P.items.cogs || {},
-      costLine = CG.err
-        ? `<div class="hint" style="margin:10px 12px 0">No item costs: ${esc(CG.err)}</div>`
-        : CG.net > 0
-          ? `<div class="hint" style="margin:10px 12px 0"><b>Cost of items sold: ${pm(CG.cost)}</b> on ${pm(CG.net)} of sales – <b>${((CG.cost / CG.net) * 100).toFixed(1)}%</b>, from the Menu COGS sheet.${CG.missing ? ` ${CG.missing} item${CG.missing > 1 ? 's' : ''} sold aren’t on the COGS sheet under the same name and aren’t counted (see Item sales).` : ''}</div>`
-          : '';
-    items = I.length
-      ? `${costLine}<div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Net</th><th style="text-align:right">Cost %</th></tr></thead><tbody>${I.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc(r[2] || r[1] || '')}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0)}</td><td style="text-align:right">${pm(Number(r[6]) || 0)}</td><td style="text-align:right">${r[10] === '' || r[10] == null ? '<span class="sub">—</span>' : (Number(r[10]) || 0).toFixed(0) + '%'}</td></tr>`).join('')}</tbody></table></div><p class="sub" style="margin:6px 12px 10px">Top 10 by net sales. Cost % = the item's cost on the Menu COGS sheet × qty sold, against its net sales (— = not on the COGS sheet). ${esc(P.items.sub || '')}</p>`
-      : none('Sales Summary by Item');
-    const D = P.disc.rows || [],
-      dt = D.reduce((s, r) => s + (Number(r[4]) || 0), 0),
-      base = net - giftLike;
-    disc = D.length
-      ? `<div class="hint"><b>${pm(dt)} in discounts</b>${base > 0 ? ' – ' + ((dt / base) * 100).toFixed(1) + '% of net sales' : ''}. A discount used on almost every ticket is usually a setting, not a choice – check that one first.</div><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Discount</th><th style="text-align:right">Uses</th><th style="text-align:right">Cost</th></tr></thead><tbody>${D.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc([r[1], r[2]].filter(Boolean).join(' · '))}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0).toLocaleString()}</td><td style="text-align:right">${pm(Number(r[4]) || 0)}</td></tr>`).join('')}</tbody></table></div>`
-      : none('Discount Summary');
-    const X = P.tax.rows || [],
-      taxed = X.reduce((s, r) => s + (Number(r[4]) || 0), 0),
-      untaxed = X.reduce((s, r) => s + (Number(r[6]) || 0), 0),
-      exemptClass = C.filter((r) => /non-?tax|exempt/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
-    tax = X.length
-      ? `<div class="row"><div class="txt"><b>SkyTab tax report</b><div class="sub">Taxed ${pm(taxed)} · untaxed ${pm(untaxed)} · collected ${pm(X.reduce((s, r) => s + (Number(r[5]) || 0), 0))}</div></div></div>${
-          exemptClass > 0 && untaxed < exemptClass / 2 ? `<div class="hint" style="margin:0 12px 12px"><b>Tax check:</b> ${pm(exemptClass)} was rung as non-taxable, but SkyTab shows ${pm(untaxed)} of untaxed sales. Expected for dates before retail beans were made non-taxable; if it shows up for dates after that, check those items' tax setting in SkyTab.</div>` : ''
-        }`
-      : '';
-  }
-  return `${finSec('hours', 'Busiest hours', `<div class="card"><div class="finbox">${hours}</div></div>`)}
-    ${finSec('selling', "What's selling", `<div class="card"><div class="finbox"><div class="btnrow" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pb('lastmonth', 'Last month')}${pb('thismonth', 'This month')}${pb('last30', 'Last 30 days')}</div><div class="sub">${esc(span)}${FIN.posBusy ? ' · loading…' : ''}</div>
-      ${FIN.posErr ? `<div class="hint">Couldn't load SkyTab reports: ${esc(FIN.posErr)} <button class="btn sm" data-finposreload>Try again</button></div>` : P ? `<h3 style="margin:12px 0 6px">Sales mix</h3>${mix}` : '<div class="hint">Loading…</div>'}</div></div>`)}
-    ${P ? finSec('items', 'Top items', `<div class="card">${items}</div>`) + finSec('disc', 'Discounts', `<div class="card">${disc}</div>${tax ? `<div class="card" style="margin-top:10px">${tax}</div>` : ''}`) : ''}
-`;
-}
-/** Monthly totals: a month in Sales history (a full month, e.g. from the tax return) wins; other months add up the daily
-   SkyTab import, marked "so far" when the import doesn't cover the whole month. */
-function finMonths(D) {
-  const H = {},
-    S = {};
-  D.hist.forEach((h) => (H[h.m] = h));
+/** The range's days grouped by day, week (Mon–Sun) or month. Each group: sales (all days with sales), the sales and labor
+   of days that have time-clock labor (so labor % compares like with like), and whether it's a part period. In monthly
+   view a whole month on the Sales history tab uses that total for its sales. */
+function finGroups(D, hist, gran, from, to) {
+  const G = {},
+    keyOf = (d) => (gran === 'day' ? d : gran === 'week' ? monday(d) : d.slice(0, 7));
   D.days.forEach((x) => {
-    if (x.net == null) return;
-    const m = x.d.slice(0, 7);
-    const o = (S[m] = S[m] || { v: 0, n: 0, first: x.d, last: x.d });
-    o.v += x.net;
-    o.n++;
-    if (x.d < o.first) o.first = x.d;
-    if (x.d > o.last) o.last = x.d;
-  });
-  const end = (m) => {
-    const d = pd(m + '-01');
-    d.setMonth(d.getMonth() + 1);
-    d.setDate(0);
-    return ymdOf(d);
-  };
-  return [...new Set(Object.keys(H).concat(Object.keys(S)))]
-    .sort()
-    .map((m) =>
-      H[m]
-        ? { m, v: H[m].sales, src: H[m].src || 'Sales history', partial: false }
-        : { m, v: S[m].v, src: 'SkyTab daily import', partial: S[m].first > m + '-01' || S[m].last < end(m), note: shortDay(S[m].first) + ' – ' + shortDay(S[m].last) }
-    )
-    .slice(-13);
-}
-function finWeeks(D) {
-  const W = {};
-  D.days.forEach((x) => {
-    const k = monday(x.d),
-      o = (W[k] = W[k] || { net: 0, netL: 0, lab: 0, labS: 0, n: 0, nl: 0 });
+    if (x.d < from || x.d > to) return;
+    const k = keyOf(x.d),
+      o = (G[k] = G[k] || { k, net: 0, netL: 0, lab: 0, labS: 0, n: 0, nl: 0 });
     if (x.net != null) {
       o.net += x.net;
       o.n++;
@@ -9962,16 +9934,35 @@ function finWeeks(D) {
       }
     }
   });
-  return Object.keys(W)
+  if (gran === 'month')
+    (hist || []).forEach((h) => {
+      if (h.m + '-01' < from || finMonthEnd(h.m) > to) return; // only whole months inside the range
+      const o = (G[h.m] = G[h.m] || { k: h.m, net: 0, netL: 0, lab: 0, labS: 0, n: 0, nl: 0 });
+      o.net = h.sales;
+      o.hist = h.src || 'Sales history';
+    });
+  return Object.keys(G)
     .sort()
-    .map((k) => Object.assign({ w: k }, W[k], { partial: W[k].n < 7 })) // a week the import doesn't fully cover
-    .filter((w) => w.n);
+    .map((k) => {
+      const o = G[k],
+        start = gran === 'day' ? k : gran === 'week' ? k : k + '-01',
+        end = gran === 'day' ? k : gran === 'week' ? plus(k, 6) : finMonthEnd(k),
+        span = finDaysIn(start, end);
+      o.start = start;
+      o.end = end;
+      o.partial = !o.hist && (start < from || end > to || o.n < span);
+      o.label = gran === 'month' ? finMon(k) : finMD(k);
+      o.long = gran === 'day' ? shortDay(k) : gran === 'week' ? 'Week of ' + shortDay(k) : finMonLong(k);
+      return o;
+    })
+    .filter((o) => o.n || o.hist);
 }
-/* One bar chart. items: [{ label, v, tip, faint }]. A tap shows the bar's numbers under the chart. */
+/* Bar chart, one or two series on one $ axis. items: [{ label, v, v2?, tip, faint }]. Tapping a bar shows its numbers. */
 function finBars(id, items, opt) {
   opt = opt || {};
   if (!items.length) return `<div class="empty">${opt.empty || 'No numbers yet.'}</div>`;
-  const W = 360,
+  const two = items.some((x) => x.v2 != null),
+    W = 360,
     H = 190,
     L = 40,
     R = 6,
@@ -9979,33 +9970,36 @@ function finBars(id, items, opt) {
     B = 22,
     pw = W - L - R,
     ph = H - Tp - B,
-    max = Math.max(...items.map((x) => x.v), 1),
-    step = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000].find((s) => max / s <= 4) || Math.ceil(max / 4),
+    max = Math.max(...items.map((x) => Math.max(x.v || 0, x.v2 || 0)), 1),
+    step = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 250000].find((s) => max / s <= 4) || Math.ceil(max / 4),
     top = Math.ceil(max / step) * step,
     y = (v) => Tp + ph - (v / top) * ph,
     slot = pw / items.length,
-    bw = Math.max(2, Math.min(34, slot - 2)),
+    bw = Math.max(2, Math.min(two ? 18 : 34, (two ? (slot - 4) / 2 : slot - 2))),
     every = Math.ceil(items.length / (opt.labels || 13)),
     sel = FIN.tip && FIN.tip.c === id ? FIN.tip.i : -1;
+  const bar = (x0, v, cls) => {
+    const h = Math.max(0, y(0) - y(v)),
+      r = Math.min(4, bw / 2, h),
+      y0 = y(v);
+    return h ? `<path d="M${x0},${y(0)}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${y(0)}Z" class="${cls}"/>` : '';
+  };
   let g = '';
   for (let v = 0; v <= top; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="fgrid"/><text x="${L - 5}" y="${y(v) + 3.5}" class="fax" text-anchor="end">${finK(v)}</text>`;
   items.forEach((x, i) => {
     const cx = L + slot * i + slot / 2,
-      h = Math.max(0, y(0) - y(x.v)),
-      r = Math.min(4, bw / 2, h),
-      x0 = cx - bw / 2,
-      y0 = y(x.v);
-    const path = h ? `M${x0},${y(0)}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${y(0)}Z` : '';
-    g += `<g class="fhit${i === sel ? ' on' : ''}" data-fintip="${id}:${i}"><rect x="${L + slot * i}" y="${Tp}" width="${slot}" height="${ph}" fill="transparent"/>${path ? `<path d="${path}" class="fbar${x.faint ? ' faint' : ''}"/>` : ''}<title>${esc(x.tip)}</title></g>`;
-    if (i % every === 0 || i === items.length - 1) g += `<text x="${cx}" y="${H - 7}" class="fax" text-anchor="middle">${esc(x.label)}</text>`;
+      f = x.faint ? ' faint' : '';
+    const marks = two ? bar(cx - bw - 1, x.v || 0, 'fbar' + f) + bar(cx + 1, x.v2 || 0, 'fbar s2' + f) : bar(cx - bw / 2, x.v || 0, 'fbar' + f);
+    g += `<g class="fhit${i === sel ? ' on' : ''}" data-fintip="${id}:${i}"><rect x="${L + slot * i}" y="${Tp}" width="${slot}" height="${ph}" fill="transparent"/>${marks}<title>${esc(x.tip)}</title></g>`;
+    if ((i % every === 0 && items.length - 1 - i >= every * 0.6) || i === items.length - 1) g += `<text x="${cx}" y="${H - 7}" class="fax" text-anchor="middle">${esc(x.label)}</text>`;
   });
   const read = sel >= 0 && items[sel] ? items[sel].tip : opt.hint || 'Tap a bar for its numbers.';
-  return `<svg class="finchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.aria || 'Bar chart')}">${g}</svg><div class="finread">${esc(read)}</div>`;
+  const legend = opt.legend ? `<div class="flegend"><span><b class="sq s1"></b>${esc(opt.legend[0])}</span><span><b class="sq s2"></b>${esc(opt.legend[1])}</span></div>` : '';
+  return `${legend}<svg class="finchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.aria || 'Bar chart')}">${g}</svg><div class="finread">${esc(read)}</div>`;
 }
-/* Labor % by week: hourly labor, and labor including manager salaries. Two lines, one % axis. */
-function finLabor(weeks) {
-  const P = weeks.filter((w) => w.nl && w.netL > 0).slice(-26);
-  if (P.length < 2) return '<div class="empty">Labor % shows here once the time clock and SkyTab sales overlap for two weeks or more.</div>';
+/* Labor % per period: hourly labor, and labor including manager salaries. Two lines, one % axis. */
+function finLabor(P) {
+  if (P.length < 2) return '';
   const W = 360,
     H = 190,
     L = 34,
@@ -10018,98 +10012,200 @@ function finLabor(weeks) {
     b = P.map((w) => (w.labS / w.netL) * 100),
     top = Math.max(10, Math.ceil(Math.max(...a, ...b) / 10) * 10),
     y = (v) => Tp + ph - (v / top) * ph,
-    x = (i) => L + (P.length === 1 ? pw / 2 : (i / (P.length - 1)) * pw),
+    x = (i) => L + (i / (P.length - 1)) * pw,
     sel = FIN.tip && FIN.tip.c === 'lab' ? FIN.tip.i : -1,
     every = Math.ceil(P.length / 7);
   let g = '';
   for (let v = 0; v <= top; v += top > 60 ? 20 : 10) g += `<line x1="${L}" x2="${L + pw}" y1="${y(v)}" y2="${y(v)}" class="fgrid"/><text x="${L - 5}" y="${y(v) + 3.5}" class="fax" text-anchor="end">${v}%</text>`;
   if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${Tp}" y2="${Tp + ph}" class="fcross"/>`;
-  const line = (arr, cls) => `<path d="${arr.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1)).join('')}" class="fline ${cls}"/>` + arr.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="${i === sel ? 5 : 3.5}" class="fdot ${cls}"/>`).join('');
+  const dots = P.length <= 40;
+  const line = (arr, cls) => `<path d="${arr.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1)).join('')}" class="fline ${cls}"/>` + (dots ? arr.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="${i === sel ? 5 : 3.5}" class="fdot ${cls}"/>`).join('') : sel >= 0 ? `<circle cx="${x(sel)}" cy="${y(arr[sel])}" r="5" class="fdot ${cls}"/>` : '');
   g += line(b, 's2') + line(a, 's1');
-  // direct labels at the last point, pushed apart if they'd overlap
   let ya = y(a[a.length - 1]) + 3.5,
     yb = y(b[b.length - 1]) + 3.5;
   if (Math.abs(ya - yb) < 12) yb = ya - 12;
   g += `<text x="${L + pw + 7}" y="${ya}" class="flab">Hourly ${a[a.length - 1].toFixed(0)}%</text><text x="${L + pw + 7}" y="${yb}" class="flab">+ salaries ${b[b.length - 1].toFixed(0)}%</text>`;
+  const half = pw / (P.length - 1) / 2;
   P.forEach((w, i) => {
-    const half = P.length > 1 ? pw / (P.length - 1) / 2 : pw / 2;
     g += `<rect x="${x(i) - half}" y="${Tp}" width="${half * 2}" height="${ph}" fill="transparent" data-fintip="lab:${i}"><title>${esc(finLabTip(w))}</title></rect>`;
-    if (i % every === 0 || i === P.length - 1) g += `<text x="${x(i)}" y="${H - 7}" class="fax" text-anchor="middle">${esc(pd(w.w).toLocaleDateString([], { month: 'numeric', day: 'numeric' }))}</text>`;
+    if ((i % every === 0 && P.length - 1 - i >= every * 0.6) || i === P.length - 1) g += `<text x="${x(i)}" y="${H - 7}" class="fax" text-anchor="middle">${esc(w.label)}</text>`;
   });
-  const read = sel >= 0 && P[sel] ? finLabTip(P[sel]) : 'Tap a week for its numbers.';
-  return `<div class="flegend"><span><i class="s1"></i>Hourly labor %</span><span><i class="s2"></i>Labor % with manager salaries</span></div><svg class="finchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Labor percent by week">${g}</svg><div class="finread">${esc(read)}</div>`;
+  const read = sel >= 0 && P[sel] ? finLabTip(P[sel]) : 'Tap a point for its numbers.';
+  return `<h3 style="margin:14px 0 6px">Labor %</h3><div class="flegend"><span><i class="s1"></i>Hourly labor %</span><span><i class="s2"></i>With manager salaries</span></div><svg class="finchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Labor percent over time">${g}</svg><div class="finread">${esc(read)}</div>`;
 }
 const finLabTip = (w) =>
-  'Week of ' + shortDay(w.w) + (w.partial ? ' (part week)' : '') + ': sales ' + pm(w.netL) + ' · hourly labor ' + pm(w.lab) + ' (' + ((w.lab / w.netL) * 100).toFixed(1) + '%) · with salaries ' + pm(w.labS) + ' (' + ((w.labS / w.netL) * 100).toFixed(1) + '%)';
-function viewFin() {
-  if (!FIN.busy && (!FIN.d || Date.now() - FIN.at > 5 * 60e3) && !FIN.err) setTimeout(finLoad, 0);
-  const D = FIN.d;
-  if (!D)
-    return `${back()}<h1>Financial</h1>${FIN.err ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load the numbers</b><div class="sub">${esc(FIN.err)}</div></div><button class="btn sm" data-finreload>Try again</button></div></div>` : '<div class="hint">Loading sales and labor…</div>'}`;
-  const days = D.days.filter((x) => x.net != null),
-    open = days.filter((x) => x.net > 0),
-    months = finMonths(D),
-    weeks = finWeeks(D),
-    last30 = days.filter((x) => x.d > plus(D.to, -30)),
-    s30 = last30.reduce((a, x) => a + x.net, 0),
-    o30 = last30.filter((x) => x.net > 0).length,
-    l30 = last30.filter((x) => x.lab),
-    lp = l30.length ? (l30.reduce((a, x) => a + x.lab, 0) / l30.reduce((a, x) => a + x.net, 0)) * 100 : null,
-    yr = D.to.slice(0, 4),
-    ytd = months.filter((m) => m.m.slice(0, 4) === yr),
-    ytdV = ytd.reduce((a, m) => a + m.v, 0);
-  const tile = (n, v, s) => `<div class="fintile"><div class="sub">${n}</div><b>${v}</b>${s ? `<div class="sub">${s}</div>` : ''}</div>`;
-  const tiles = `<div class="fintiles">${tile('Last 30 days', days.length ? pm(s30).replace(/\.\d\d$/, '') : '—', o30 ? o30 + ' open days' : 'No SkyTab days yet')}${tile('Per open day', o30 ? pm(s30 / o30).replace(/\.\d\d$/, '') : '—', 'last 30 days')}${tile('Hourly labor %', lp == null ? '—' : lp.toFixed(1) + '%', 'last 30 days')}${tile(yr + ' so far', ytd.length ? pm(ytdV).replace(/\.\d\d$/, '') : '—', ytd.length ? finMon(ytd[0].m) + ' – ' + finMon(ytd[ytd.length - 1].m) + (ytd[0].m > yr + '-01' ? ' (no earlier months yet)' : '') : '')}</div>`;
-  // sales over time
-  const G = FIN.gran;
-  let items, cap;
-  if (G === 'day') {
-    items = days.slice(-60).map((x) => ({ label: pd(x.d).toLocaleDateString([], { month: 'numeric', day: 'numeric' }), v: x.net, tip: shortDay(x.d) + ': ' + pm(x.net) + (x.net ? '' : ' (closed)') }));
-    cap = 'Net sales each day, last 60 days with sales (SkyTab).';
-  } else if (G === 'week') {
-    items = weeks.slice(-26).map((w) => ({ label: pd(w.w).toLocaleDateString([], { month: 'numeric', day: 'numeric' }), v: w.net, faint: w.partial, tip: 'Week of ' + shortDay(w.w) + ': ' + pm(w.net) + (w.partial ? ' (part week)' : '') + ' · ' + w.n + ' day' + (w.n > 1 ? 's' : '') }));
-    cap = 'Net sales by week (Mon–Sun). A lighter bar is a part week (still going, or before the SkyTab import started).';
-  } else {
-    items = months.map((m) => ({ label: finMon(m.m), v: m.v, faint: m.partial, tip: finMonLong(m.m) + ': ' + pm(m.v) + (m.partial ? ' so far (' + m.note + ')' : '') + ' · from ' + m.src }));
-    cap = 'Sales by month. Months on the Sales history tab use those totals (sales tax return); the rest add up SkyTab days. A lighter bar is a partial month.';
+  w.long + (w.partial ? ' (part)' : '') + ': sales ' + pm(w.netL) + ' · hourly labor ' + pm(w.lab) + ' (' + ((w.lab / w.netL) * 100).toFixed(1) + '%) · with salaries ' + pm(w.labS) + ' (' + ((w.labS / w.netL) * 100).toFixed(1) + '%)';
+function finPosView(span) {
+  if (!finPosCan()) return '';
+  const [from, to] = finRange(),
+    key = from + '|' + to;
+  if (!FIN.posBusy && !FIN.posErr && (!FIN.pos || FIN.posKey !== key || Date.now() - FIN.posAt > 5 * 60e3)) setTimeout(finPosLoad, 0);
+  const P = FIN.pos && FIN.posKey === key ? FIN.pos : null,
+    wait = FIN.posErr ? `<div class="hint">Couldn't load SkyTab reports: ${esc(FIN.posErr)} <button class="btn sm" data-finposreload>Try again</button></div>` : '<div class="hint">Loading…</div>',
+    none = (what) => `<div class="empty">No SkyTab ${what} report for ${esc(span)} yet. Lighthouse emails of it to the shop inbox land here on their own.</div>`;
+  let hours = wait,
+    mix = wait,
+    items = wait,
+    disc = wait,
+    tax = '';
+  if (P) {
+    const Hr = (P.hours.rows || []).filter((r) => Number(r[3]) > 0),
+      hl = (h) => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
+    hours = Hr.length
+      ? finBars('hours', Hr.map((r) => ({ label: hl(Number(r[1])), v: Number(r[4]) || 0, tip: r[0] + ': average ' + pm(Number(r[4]) || 0) + ' a day · ' + pm(Number(r[3]) || 0) + ' over ' + r[5] + ' day' + (r[5] == 1 ? '' : 's') })), { aria: 'Average net sales by hour of the day', labels: 14 }) +
+        `<p class="sub" style="margin:6px 0 0">Average net sales in each hour, from ${P.hours.days} day${P.hours.days === 1 ? '' : 's'} of SkyTab Hourly Sales. Line it up with the schedule to see where an extra person earns their keep.</p>`
+      : none('Hourly Sales');
+    const C = P.cls.rows || [],
+      net = C.reduce((s, r) => s + (Number(r[3]) || 0), 0),
+      giftLike = C.filter((r) => /non-?sales|gift/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
+    mix = C.length
+      ? `<div class="finmix">${C.map((r) => `<div class="fmrow"><div class="fmname">${esc(r[0])}</div><div class="fmbar"><span style="width:${Math.max(1, Math.min(100, Number(r[4]) || 0))}%"></span></div><div class="fmval"><b>${pm(Number(r[3]) || 0).replace(/\.\d\d$/, '')}</b> <span class="sub">${(Number(r[4]) || 0).toFixed(1)}%</span></div></div>`).join('')}</div>
+        <p class="sub" style="margin:8px 0 0">Net sales ${pm(net).replace(/\.\d\d$/, '')}. ${esc(P.cls.sub || '')}${giftLike ? `. <b>Non-sales revenue (${pm(giftLike)}) is usually gift cards sold</b> – that money is counted again as sales when the cards are spent, so leave it out when judging the period.` : ''}</p>`
+      : none('revenue class');
+    const I = (P.items.rows || []).slice(0, 10),
+      CG = P.items.cogs || {},
+      costLine = CG.err
+        ? `<div class="hint" style="margin:10px 12px 0">No item costs: ${esc(CG.err)}</div>`
+        : CG.net > 0
+          ? `<div class="hint" style="margin:10px 12px 0"><b>Cost of items sold: ${pm(CG.cost)}</b> on ${pm(CG.net)} of sales – <b>${((CG.cost / CG.net) * 100).toFixed(1)}%</b>, from the Menu COGS sheet.${CG.missing ? ` ${CG.missing} item${CG.missing > 1 ? 's' : ''} sold aren’t on the COGS sheet under the same name and aren’t counted (see Item sales in Reports).` : ''}</div>`
+          : '';
+    items = I.length
+      ? `${costLine}<div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Net</th><th style="text-align:right">Cost %</th></tr></thead><tbody>${I.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc(r[2] || r[1] || '')}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0)}</td><td style="text-align:right">${pm(Number(r[6]) || 0)}</td><td style="text-align:right">${r[10] === '' || r[10] == null ? '<span class="sub">—</span>' : (Number(r[10]) || 0).toFixed(0) + '%'}</td></tr>`).join('')}</tbody></table></div><p class="sub" style="margin:6px 12px 10px">Top 10 by net sales. Cost % = the item's cost on the Menu COGS sheet × qty sold, against its net sales (— = not on the COGS sheet). ${esc(P.items.sub || '')}</p>`
+      : none('Sales Summary by Item');
+    const Dd = P.disc.rows || [],
+      dt = Dd.reduce((s, r) => s + (Number(r[4]) || 0), 0),
+      base = net - giftLike;
+    disc = Dd.length
+      ? `<div class="hint"><b>${pm(dt)} in discounts</b>${base > 0 ? ' – ' + ((dt / base) * 100).toFixed(1) + '% of net sales' : ''}. A discount used on almost every ticket is usually a setting, not a choice – check that one first.</div><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Discount</th><th style="text-align:right">Uses</th><th style="text-align:right">Cost</th></tr></thead><tbody>${Dd.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc([r[1], r[2]].filter(Boolean).join(' · '))}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0).toLocaleString()}</td><td style="text-align:right">${pm(Number(r[4]) || 0)}</td></tr>`).join('')}</tbody></table></div>`
+      : none('Discount Summary');
+    const X = P.tax.rows || [],
+      taxed = X.reduce((s, r) => s + (Number(r[4]) || 0), 0),
+      untaxed = X.reduce((s, r) => s + (Number(r[6]) || 0), 0),
+      exemptClass = C.filter((r) => /non-?tax|exempt/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
+    tax = X.length
+      ? `<div class="card" style="margin-top:10px"><div class="row"><div class="txt"><b>SkyTab tax report</b><div class="sub">Taxed ${pm(taxed)} · untaxed ${pm(untaxed)} · collected ${pm(X.reduce((s, r) => s + (Number(r[5]) || 0), 0))}</div></div></div>${
+          exemptClass > 0 && untaxed < exemptClass / 2 ? `<div class="hint" style="margin:0 12px 12px"><b>Tax check:</b> ${pm(exemptClass)} was rung as non-taxable, but SkyTab shows ${pm(untaxed)} of untaxed sales. Expected for dates before retail beans were made non-taxable; if it shows up for dates after that, check those items' tax setting in SkyTab.</div>` : ''
+        }</div>`
+      : '';
   }
-  const gb = (k, n) => `<button class="btn sm${G === k ? ' go' : ''}" data-fingran="${k}">${n}</button>`;
+  return `${finSec('hours', 'Busiest hours', `<div class="card"><div class="finbox">${hours}</div></div>`)}
+    ${finSec('selling', 'Sales mix', `<div class="card"><div class="finbox">${mix}</div></div>`)}
+    ${finSec('items', 'Top items', `<div class="card">${items}</div>`)}
+    ${finSec('disc', 'Discounts', `<div class="card">${disc}</div>${tax}`)}`;
+}
+function viewFin() {
+  const [from, to] = finRange(),
+    key = from + '|' + to,
+    gran = finGran(from, to),
+    span = from === to ? shortDay(from) : shortDay(from) + ' – ' + shortDay(to);
+  if (!FIN.busy && !FIN.err && (!FIN.d || FIN.key !== key || Date.now() - FIN.at > 5 * 60e3)) setTimeout(finLoad, 0);
+  const upd = FIN.busy || FIN.posBusy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const custom = finPick.rng === 'custom';
+  const top = `${back()}<h1>Financial</h1>
+    <div class="finbar"><button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button><button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>
+    <div class="card finrange"><div class="finbox">
+      <label class="f">Dates<select data-finrng>${FIN_RANGES.map(([k, n]) => `<option value="${k}" ${finPick.rng === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${custom ? `<div class="findates"><label class="f">From<input type="date" data-finfrom value="${esc(finPick.from || from)}" max="${T()}"></label><label class="f">To<input type="date" data-finto value="${esc(finPick.to || to)}" max="${T()}"></label></div>${finDaysIn(finPick.from || from, finPick.to || to) > 400 ? '<div class="hint">Up to 400 days at a time – showing the last 400.</div>' : ''}` : ''}
+      <div class="sub" style="margin:4px 0 8px">${esc(span)} · ${finDaysIn(from, to)} day${finDaysIn(from, to) === 1 ? '' : 's'}</div>
+      <div class="seg findgran" aria-label="Group by">${[['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']].map(([k, n]) => `<button type="button" aria-pressed="${gran === k}" data-fingran="${k}">${n}</button>`).join('')}</div>
+      ${finPick.gran ? '' : '<div class="sub" style="margin-top:4px">Grouping follows the range; tap one to choose.</div>'}
+    </div></div>`;
+  const D = FIN.d && FIN.key === key ? FIN.d : null;
+  if (!D)
+    return `${top}${FIN.err ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load the numbers</b><div class="sub">${esc(FIN.err)}</div></div><button class="btn sm" data-finreload>Try again</button></div></div>` : '<div class="hint">Loading sales and labor…</div>'}`;
+  const days = D.days.filter((x) => x.net != null && x.d >= from && x.d <= to),
+    open = days.filter((x) => x.net > 0),
+    hist = FIN.hist || [],
+    groups = finGroups(D, hist, gran, from, to),
+    salesTot = groups.reduce((a, o) => a + (o.net || 0), 0),
+    fromHist = groups.filter((o) => o.hist).length,
+    lab = days.filter((x) => x.lab),
+    labNet = lab.reduce((a, x) => a + x.net, 0),
+    lp = labNet ? (lab.reduce((a, x) => a + x.lab, 0) / labNet) * 100 : null,
+    lps = labNet ? (lab.reduce((a, x) => a + (x.labS || x.lab), 0) / labNet) * 100 : null,
+    openSum = open.reduce((a, x) => a + x.net, 0);
+  const tile = (n, v, s) => `<div class="fintile"><div class="sub">${n}</div><b>${v}</b>${s ? `<div class="sub">${s}</div>` : ''}</div>`;
+  const tiles = `<div class="fintiles">${tile('Sales', groups.length ? pm(salesTot).replace(/\.\d\d$/, '') : '—', fromHist ? fromHist + ' month' + (fromHist > 1 ? 's' : '') + ' from Sales history' : open.length + ' open day' + (open.length === 1 ? '' : 's'))}${tile('Per open day', open.length ? pm(openSum / open.length).replace(/\.\d\d$/, '') : '—', 'SkyTab days')}${tile('Labor %', lp == null ? '—' : lp.toFixed(1) + '%', 'hourly wages')}${tile('With salaries', lps == null ? '—' : lps.toFixed(1) + '%', lab.length ? lab.length + ' days with labor' : 'no time-clock days')}</div>`;
+  const per = gran === 'day' ? 'day' : gran === 'week' ? 'week' : 'month',
+    lbl = gran === 'day' ? 10 : gran === 'week' ? 8 : 13;
+  // sales over time
+  const sItems = groups.map((o) => ({ label: o.label, v: o.net || 0, faint: o.partial, tip: o.long + ': ' + pm(o.net || 0) + (o.hist ? ' · from ' + o.hist : o.partial ? ' (part ' + per + ', ' + o.n + ' day' + (o.n === 1 ? '' : 's') + ')' : '') + (gran === 'day' && !o.net ? ' (closed)' : '') }));
+  // sales vs labor: periods with time-clock labor
+  const LP = groups.filter((o) => o.nl && o.netL > 0),
+    slItems = LP.map((o) => {
+      const l = FIN.sal ? o.labS : o.lab;
+      return { label: o.label, v: o.netL, v2: l, faint: o.partial, tip: o.long + (o.partial ? ' (part)' : '') + ': sales ' + pm(o.netL) + ' · labor ' + pm(l) + ' (' + ((l / o.netL) * 100).toFixed(1) + '%)' + (FIN.sal ? ' incl. salaries' : '') };
+    });
+  const salT = (k, n) => `<button type="button" aria-pressed="${FIN.sal === k}" data-finsal="${k ? 1 : 0}">${n}</button>`;
+  const sl = LP.length
+    ? `<div class="seg" aria-label="Labor" style="margin-bottom:8px">${salT(false, 'Hourly wages')}${salT(true, 'With salaries')}</div>
+      ${finBars('sl', slItems, { aria: 'Sales and labor cost by ' + per, labels: lbl, legend: ['Sales (days with labor)', FIN.sal ? 'Labor incl. salaries' : 'Hourly labor'] })}
+      ${finLabor(LP)}
+      <p class="sub" style="margin:6px 0 0">Only days with time-clock labor count here, so sales and labor cover the same days. Labor = wages + overtime (+ employer cost if set in Shop setup); tips aren't labor. Paid pay periods use final payroll numbers, the rest are estimates. The daily table is in Reports › Sales vs. labor.</p>`
+    : '<div class="empty">No days in this range have both SkyTab sales and time-clock labor.</div>';
   // day of week
+  const dname = (wd) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][wd];
   const DW = [1, 2, 3, 4, 5, 6, 0].map((wd) => {
     const xs = open.filter((x) => pd(x.d).getDay() === wd);
     return { wd, n: xs.length, v: xs.length ? xs.reduce((a, x) => a + x.net, 0) / xs.length : 0 };
   });
-  const dname = (wd) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][wd];
-  const dowItems = open.length >= 7 ? DW.map((x) => ({ label: dname(x.wd), v: x.v, tip: dname(x.wd) + ': average ' + pm(x.v) + ' over ' + x.n + ' day' + (x.n === 1 ? '' : 's') })) : [];
-  // sales tax
-  const H = D.hist.filter((h) => h.paid != null || h.tax != null),
-    penT = H.reduce((a, h) => a + (h.pen || 0), 0),
-    lateN = H.filter((h) => h.pen > 0).length;
-  const taxRows = H.slice()
+  const dowItems = open.length ? DW.map((x) => ({ label: dname(x.wd), v: x.v, tip: dname(x.wd) + ': average ' + pm(x.v) + ' over ' + x.n + ' day' + (x.n === 1 ? '' : 's') })) : [];
+  // sales tax: returns for months that overlap the range
+  const Hx = hist.filter((h) => (h.paid != null || h.tax != null) && h.m >= from.slice(0, 7) && h.m <= to.slice(0, 7)),
+    penT = Hx.reduce((a, h) => a + (h.pen || 0), 0),
+    lateN = Hx.filter((h) => h.pen > 0).length;
+  const taxRows = Hx.slice()
     .reverse()
     .map((h) => {
       const late = h.pen > 0 || (h.filed && h.due && h.filed > h.due);
       return `<tr><td style="text-align:left">${esc(finMon(h.m) + ' ' + h.m.slice(2, 4))}</td><td style="text-align:right">${h.sales == null ? '' : pm(h.sales).replace(/\.00$/, '')}</td><td style="text-align:right">${h.paid == null ? '' : pm(h.paid)}</td><td style="text-align:left">${h.filed ? esc(pd(h.filed).toLocaleDateString([], { month: 'short', day: 'numeric' })) : ''}${late ? ` <span class="pill warn">Late${h.pen ? ' +$' + Math.round(h.pen) : ''}</span>` : h.disc ? ' <span class="sub">✓ on time</span>' : ''}</td></tr>`;
     })
     .join('');
-  const tax = H.length
-    ? finSec('tax', 'Sales tax', `${lateN ? `<div class="hint"><b>${lateN} late return${lateN > 1 ? 's' : ''} cost ${pm(penT)}</b> in fees and penalties, on top of the timely-filing discount those months lost. Texas returns are due the 20th of the next month.</div>` : ''}<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Month</th><th style="text-align:right">Sales</th><th style="text-align:right">Paid</th><th style="text-align:left">Filed</th></tr></thead><tbody>${taxRows}</tbody></table></div></div>`)
-    : finSec('tax', 'Sales tax', `<div class="card"><div class="empty">Add a "Sales history" tab to the sheet (Month, Total sales, Tax due, Late fees &amp; penalties, Timely discount, Amount paid, Filed, Due) to see months before the SkyTab import and your sales tax here.</div></div>`);
-  const upd = FIN.busy || FIN.posBusy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy';
-  return `${back()}<h1>Financial</h1>
-    <div class="finbar"><button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button><button type="button" class="btn sm" data-repgo="saleslabor" data-repback="fin">Sales vs. labor</button><button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>
+  const tax = finSec(
+    'tax',
+    'Sales tax',
+    Hx.length
+      ? `${lateN ? `<div class="hint"><b>${lateN} late return${lateN > 1 ? 's' : ''} cost ${pm(penT)}</b> in fees and penalties, on top of the timely-filing discount those months lost. Texas returns are due the 20th of the next month.</div>` : ''}<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Month</th><th style="text-align:right">Sales</th><th style="text-align:right">Paid</th><th style="text-align:left">Filed</th></tr></thead><tbody>${taxRows}</tbody></table></div></div>`
+      : `<div class="card"><div class="empty">${hist.length ? 'No sales tax returns on the Sales history tab for these months (' + hist.length + ' on file – pick a longer range to see them).' : 'Add a "Sales history" tab to the sheet (Month, Total sales, Tax due, Late fees &amp; penalties, Timely discount, Amount paid, Filed, Due) to see your sales tax here.'}</div></div>`
+  );
+  return `${top}
     ${tiles}
     <div class="finfold"><button type="button" class="linkbtn" data-finall="open">Open all</button> · <button type="button" class="linkbtn" data-finall="shut">Close all</button></div>
-    ${finSec('sales', 'Sales over time', `<div class="card"><div class="finbox"><div class="btnrow" style="display:flex;gap:6px;margin-bottom:8px">${gb('day', 'Daily')}${gb('week', 'Weekly')}${gb('month', 'Monthly')}</div>
-      ${finBars('sales', items, { aria: 'Net sales ' + (G === 'day' ? 'by day' : G === 'week' ? 'by week' : 'by month'), labels: G === 'day' ? 7 : G === 'week' ? 7 : 13, empty: 'No sales yet for this view.' })}
-      <p class="sub" style="margin:6px 0 0">${cap}</p></div></div>`)}
-    ${finSec('labor', 'Labor % by week', `<div class="card"><div class="finbox">${finLabor(weeks)}<p class="sub" style="margin:6px 0 0">Labor = wages + overtime (+ employer cost if set in Shop setup); tips aren't labor. Paid pay periods use final payroll numbers, the rest are estimates.</p></div></div>`)}
-    ${finSec('dow', 'Sales by day of the week', `<div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'Needs a week or more of SkyTab days.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' days of SkyTab sales' : ''}. Use it to staff the busy days.</p></div></div>`)}
-    ${finPosView()}
+    ${finSec('sales', 'Sales over time', `<div class="card"><div class="finbox">${finBars('sales', sItems, { aria: 'Net sales by ' + per, labels: lbl, empty: 'No sales in this range yet.' })}
+      <p class="sub" style="margin:6px 0 0">Net sales by ${per}. A lighter bar is a part ${per} (the range cuts it, or SkyTab days are missing).${gran === 'month' ? ' Whole months on the Sales history tab use those totals (sales tax return).' : ''}</p></div></div>`)}
+    ${finSec('sl', 'Sales vs. labor', `<div class="card"><div class="finbox">${sl}</div></div>`)}
+    ${finSec('dow', 'Sales by day of the week', `<div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'No SkyTab days in this range yet.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' day' + (open.length === 1 ? '' : 's') : ''}. Use it to staff the busy days.</p></div></div>`)}
+    ${finPosView(span)}
     ${tax}`;
 }
+function finSetRange() {
+  finPickSave();
+  FIN.tip = null;
+  FIN.err = '';
+  FIN.posErr = '';
+  render();
+}
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  if (t.matches('[data-finrng]')) {
+    finPick.rng = t.value;
+    finPick.gran = '';
+    if (t.value === 'custom' && !(finPick.from && finPick.to)) {
+      const y = plus(T(), -1);
+      finPick.from = plus(y, -29);
+      finPick.to = y;
+    }
+    finSetRange();
+  } else if (t.matches('[data-finfrom],[data-finto]')) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(t.value)) return;
+    finPick[t.matches('[data-finfrom]') ? 'from' : 'to'] = t.value;
+    finPick.gran = '';
+    finSetRange();
+  }
+});
 document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('[data-fintip],[data-fingran],[data-finreload],[data-finper],[data-finposreload],[data-finsec],[data-finall]');
+  const b = e.target.closest && e.target.closest('[data-fintip],[data-fingran],[data-finreload],[data-finposreload],[data-finsec],[data-finall],[data-finsal]');
   if (!b) return;
   const d = b.dataset;
   if (d.fintip) {
@@ -10122,19 +10218,19 @@ document.addEventListener('click', (e) => {
     save('fin-shut', JSON.stringify(finShut));
   }
   if (d.fingran) {
-    FIN.gran = d.fingran;
+    finPick.gran = d.fingran;
+    finPickSave();
+    FIN.tip = null;
+  }
+  if (d.finsal) {
+    FIN.sal = d.finsal === '1';
     FIN.tip = null;
   }
   if (d.finreload !== undefined) {
     FIN.err = '';
     FIN.posErr = '';
+    FIN.histAt = 0;
     finLoad(true);
-    finPosLoad(true);
-  }
-  if (d.finper) {
-    FIN.per = d.finper;
-    FIN.posErr = '';
-    FIN.tip = null;
     finPosLoad(true);
   }
   if (d.finposreload !== undefined) {
