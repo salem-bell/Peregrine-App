@@ -2320,7 +2320,7 @@ document.addEventListener(
   (e) => {
     const b = e.target.closest && e.target.closest('[data-more], [data-tab]');
     if (b) reqPre = b.dataset.reqpre || ''; // any other way into a screen starts the form fresh
-    if (b && b.dataset.more === 'reports') REP.back = '';
+    if (b && b.dataset.more === 'reports') REP.back = b.dataset.repback || ''; // opened from Financial: Back goes there
   },
   true
 );
@@ -9512,9 +9512,9 @@ function viewMgrHub() {
   ].join('');
   const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '');
   const numbers =
-    (finCan() ? item('fin', 'Financial', 'Sales, labor % and sales tax on charts; Sales vs. labor') : '') +
+    (finCan() ? item('fin', 'Financial', 'Sales and labor charts, sales tax, Sales vs. labor and all reports') : '') +
     (!M && repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
-    (repCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
+    (repCan() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
   const shopRows = (setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
@@ -10002,7 +10002,7 @@ function viewFin() {
     <h2>Sales by day of the week</h2>
     <div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'Needs a week or more of SkyTab days.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' days of SkyTab sales' : ''}. Use it to staff the busy days.</p></div></div>
     <h2>Details</h2>
-    <div class="card">${rowBtn('data-repgo="saleslabor" data-repback="fin"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>')}${rowBtn('data-finreload', `<div class="txt"><b>Refresh numbers</b><div class="sub">${FIN.busy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy – tap to update'}</div></div><span>↻</span>`)}</div>
+    <div class="card">${rowBtn('data-repgo="saleslabor" data-repback="fin"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>')}${rowBtn('data-more="reports" data-repback="fin"', '<div class="txt"><b>Reports</b><div class="sub">Every report for any dates, as CSV or PDF</div></div><span>›</span>')}${rowBtn('data-finreload', `<div class="txt"><b>Refresh numbers</b><div class="sub">${FIN.busy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy – tap to update'}</div></div><span>↻</span>`)}</div>
     ${tax}`;
 }
 document.addEventListener('click', (e) => {
