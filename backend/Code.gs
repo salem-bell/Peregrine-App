@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.39';
+const VERSION = '5.40';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1153,6 +1153,7 @@ function api_(token, p) {
   const t0 = Date.now(),
     ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
+  fixIds_(ss);
   // Several edits can arrive in one request (the app batches quick changes): one lock, one rebuild of the data.
   const batch = Array.isArray(p.actions),
     list = batch ? p.actions.slice(0, 50) : p.action ? [p] : [];
@@ -5956,7 +5957,53 @@ function nextId_(sh, prefix) {
     key = 'LASTID_' + sh.getName() + '_' + prefix;
   n = Math.max(n, Number(props.getProperty(key)) || 0) + 1;
   props.setProperty(key, String(n));
-  return prefix + pad_(n);
+  // Not pad_(): that keeps only the last two digits (made for times), so ID 100 came out as p00 and IDs repeated.
+  return prefix + (n < 10 ? '0' + n : String(n));
+}
+/** Tabs whose rows get IDs from nextId_, and their prefix. */
+const ID_TABS_ = [['Time clock', 'p'], ['Availability', 'u'], ['Requests', 'r'], ['Announcements', 'a'], ['Prep', 'x'], ['Trainees', 't']];
+/**
+ * One-time repair (5.40): before the nextId_ fix, the 100th row of a tab got the same ID as the 1st (p00, p01, …).
+ * Editing or deleting one of those then changed the OLDER row with that ID. Keeps the first row with each ID and gives
+ * every later repeat a new, unused ID. Runs once per sheet.
+ */
+function fixIds_(ss) {
+  const props = PROPS_();
+  if (props.getProperty('IDS_UNIQUE')) return;
+  const lock = LOCK_();
+  lock.waitLock(20000);
+  try {
+    if (props.getProperty('IDS_UNIQUE')) return;
+    const fixed = [];
+    ID_TABS_.forEach(([name, prefix]) => {
+      const sh = ss.getSheetByName(name);
+      if (!sh || sh.getLastRow() < 2) return;
+      const col = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues(),
+        seen = {};
+      col.forEach((r) => (seen[String(r[0]).trim()] = (seen[String(r[0]).trim()] || 0) + 1));
+      const used = {};
+      let n = 0;
+      col.forEach((r, i) => {
+        const id = String(r[0]).trim();
+        if (!id || !new RegExp('^' + prefix + '\\d+$').test(id)) return;
+        if (!used[id]) return (used[id] = 1);
+        let nu = nextId_(sh, prefix);
+        while (seen[nu]) nu = nextId_(sh, prefix);
+        seen[nu] = 1;
+        sh.getRange(i + 2, 1).setValue(nu);
+        fixed.push(name + ' ' + id + '→' + nu);
+        n++;
+      });
+      if (n) dirty_([name]);
+    });
+    if (fixed.length) {
+      if (!ss.getSheetByName('Audit')) buildTab_(ss, 'Audit');
+      ss.getSheetByName('Audit').appendRow([new Date(), 'App update', 'Gave repeated IDs new ones: ' + fixed.join(', ').slice(0, 45000)]);
+    }
+    props.setProperty('IDS_UNIQUE', '1');
+  } finally {
+    lock.releaseLock();
+  }
 }
 function findRow_(sh, id) {
   const v = vals_(sh);
