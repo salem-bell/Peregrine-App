@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.38';
+const VERSION = '5.39';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -111,6 +111,7 @@ const TABS = {
     'Last day (time off)',
     'Shift (ID, cover requests)',
     'Taken by',
+    'Their shift (ID, swaps)',
   ],
   Links: ['Name', 'Link', 'Who sees it', 'Order', 'Opens in (blank = the app, or Drive)', 'Group (shop iPad tab)'],
   'Training items': ['Section', 'Skill', 'Standard', 'Order'],
@@ -1563,6 +1564,7 @@ function state_(ss, me, slim, have) {
         until: ymd_(r[10], tz) || '',
         shift: String(r[11] || ''),
         takenBy: String(r[12] || ''),
+        withShift: String(r[13] || ''),
       }))
       .map((q) => {
         if (!/^\d{4}-/.test(q.until) || q.until <= q.date) q.until = '';
@@ -1575,6 +1577,7 @@ function state_(ss, me, slim, have) {
           q.from === me.name ||
           (q.type === 'Cover' && q.status === 'Pending' && !isShop && q.date >= today) || // open shifts anyone can pick up
           (q.type === 'Cover' && q.takenBy === me.name) ||
+          (q.type === 'Swap' && q.takenBy === me.name) || // the coworker named in a swap
           (isLead && q.type === 'Time off' && (q.status === 'Approved' || q.status === 'Pending')) ||
           (P.swaps && (q.type === 'Swap' || q.type === 'Cover')) // Leads who approve swaps and covers see them all
       )
@@ -2007,7 +2010,24 @@ function act_(ss, me, p, touched) {
       if (until === p.date) until = '';
       const sh = tab('Requests');
       if (sh.getLastColumn() < TABS.Requests.length) buildTab_(ss, 'Requests');
-      let shiftId = '';
+      let shiftId = '',
+        withName = '',
+        withShift = '';
+      if (type === 'Swap' && p.withShift) {
+        // a swap names both shifts (5.39+): mine and a coworker's, both on the published schedule
+        const pub = vals_(ss.getSheetByName('Shifts')).map((r) => pubObj_(r, tz)).filter(Boolean),
+          a = pub.find((o) => o.id === String(p.shift || '')),
+          b = pub.find((o) => o.id === String(p.withShift));
+        if (!a || a.name !== me.name) throw new Error('Pick one of your own shifts to swap');
+        if (!b || b.name === me.name) throw new Error("Pick the coworker's shift you're swapping for");
+        if (a.date < today || b.date < today) throw new Error('That shift has already passed');
+        const on = vals_(ss.getSheetByName('Users')).some((u) => String(u[0]).trim() === b.name && truthy_(u[3]));
+        if (!on) throw new Error(b.name + " isn't on the team anymore");
+        p.date = a.date;
+        shiftId = a.id;
+        withName = b.name;
+        withShift = b.id;
+      }
       if (type === 'Cover' && p.shift) {
         const x = vals_(ss.getSheetByName('Shifts'))
           .map((r) => pubObj_(r, tz))
@@ -2034,7 +2054,18 @@ function act_(ss, me, p, touched) {
         ],
       ]);
       sh.getRange(row, 11).setNumberFormat('@').setValue(until);
-      if (shiftId) {
+      if (withShift) {
+        sh.getRange(row, 12, 1, 3).setValues([[shiftId, withName, withShift]]);
+        try {
+          // the coworker hears about it right away
+          push_(
+            ss,
+            vals_(ss.getSheetByName('Users'))
+              .filter((u) => truthy_(u[3]) && u[6] && String(u[0]).trim() === withName)
+              .map((u) => ({ uid: String(u[6]), kind: 'schedule', title: first_(me.name) + ' asked to swap shifts with you', body: 'Your ' + longDay_(p.date) + ' shift · a manager approves it', url: '?go=more:requests', tag: 'swap-' + row }))
+          );
+        } catch (e) {}
+      } else if (shiftId) {
         sh.getRange(row, 12).setValue(shiftId);
         try {
           push_(
@@ -2164,7 +2195,50 @@ function act_(ss, me, p, touched) {
         need('swaps', 'Approve swaps & covers');
         if (qFrom === me.name) throw new Error('Ask a manager to decide your own request');
       }
+      // An approved swap that names both shifts (5.39+): the two shifts trade names and are published right away.
+      // Checked first, so a swap that can't go through is never marked approved.
+      let swap = null;
+      if (st === 'Approved' && qType === 'Swap' && sh.getLastColumn() >= 14) {
+        const q = sh.getRange(r, 1, 1, 14).getValues()[0],
+          aId = String(q[11] || ''),
+          partner = String(q[12] || '').trim(),
+          bId = String(q[13] || '');
+        if (aId && partner && bId) {
+          const ssh = tab('Shifts'),
+            v = vals_(ssh),
+            i = v.findIndex((x) => String(x[6]) === aId),
+            j = v.findIndex((x) => String(x[6]) === bId),
+            pa = i >= 0 ? pubObj_(v[i], tz) : null,
+            pb = j >= 0 ? pubObj_(v[j], tz) : null;
+          if (!pa || !pb) throw new Error('One of those shifts was taken off the schedule – deny this swap and ask for a new one');
+          if (pa.name !== qFrom || pb.name !== partner)
+            throw new Error('Those shifts changed since the swap was asked for – deny it and ask for a new one');
+          swap = { ssh, v, i, j, pa, pb, partner };
+        }
+      }
       sh.getRange(r, 7, 1, 4).setValues([[st, me.name, new Date(), clean_(p.note, 300)]]);
+      if (swap) {
+        const { ssh, v, i, j, pa, pb, partner } = swap;
+        // only the names change and go live: any other unpublished edits on those rows stay unpublished
+        [[i, pa, partner], [j, pb, qFrom]].forEach(([k, pub, to]) => {
+          const was = pub.name;
+          pub.name = to;
+          if (String(v[k][3] || '').trim() === was) ssh.getRange(k + 2, 4).setValue(to);
+          ssh.getRange(k + 2, 8).setValue(pubJson_(pub));
+        });
+        audit('Swapped ' + qFrom + "'s " + pa.date + ' shift with ' + partner + "'s " + pb.date + ' shift (swap approved, published)');
+        try {
+          const us = vals_(ss.getSheetByName('Users')),
+            line = (x, who) => longDay_(x.date) + ' ' + t12_(x.start) + '–' + t12_(x.end) + ' is now ' + first_(who) + "'s";
+          push_(
+            ss,
+            [qFrom, partner]
+              .map((n) => us.find((u) => String(u[0]).trim() === n && truthy_(u[3])))
+              .filter((u) => u && u[6])
+              .map((u) => ({ uid: String(u[6]), kind: 'schedule', title: 'Shift swap approved', body: line(pa, partner) + ' · ' + line(pb, qFrom), url: '?go=schedule', tag: 'swap-ok-' + r }))
+          );
+        } catch (e) {}
+      }
       // an approved cover with someone who took it: the shift moves to them and is published right away
       if (st === 'Approved' && sh.getLastColumn() >= 13) {
         const q = sh.getRange(r, 1, 1, 13).getValues()[0],

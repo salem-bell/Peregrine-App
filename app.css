@@ -2335,7 +2335,10 @@ mark {
 [data-rem][hidden] {
   display: none !important;
 }
-[data-reqthru][hidden] {
+[data-reqthru][hidden],
+[data-reqshift][hidden],
+[data-reqwith][hidden],
+[data-reqdate][hidden] {
   display: none !important;
 }
 /* refresh: the ↻ button spins while loading; pull down from the top on phones */

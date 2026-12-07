@@ -2282,7 +2282,7 @@ function viewMyCalendar() {
     <div class="cal"><div class="cal-h">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal-g">${cells}</div></div>
     ${detail}
     <p class="sub" style="margin:8px 4px">Shows your published shifts and approved time off.</p>
-    <div class="btns" style="margin-top:14px"><button class="btn" data-more="requests">Requests</button><button class="btn" data-more="avail">My availability</button><button class="btn" data-more="reminders">Reminders & calendar</button></div></div>`;
+    <div class="btns" style="margin-top:14px"><button class="btn" data-more="reminders">Reminders & calendar</button></div></div>`;
 }
 function viewMyList() {
   const vis = (data.shifts || []).map(pubView).filter(Boolean),
@@ -2304,21 +2304,40 @@ function viewMyList() {
       <div style="display:flex;align-items:baseline;gap:8px"><b style="flex:1;font:400 1.05rem/1.2 var(--head);letter-spacing:.06em;text-transform:uppercase">${dayName(s.date)}</b><span class="sub">${shortDay(s.date)}</span></div>
       <div class="big2">${t12(s.start)} – ${t12(s.end)} <span class="sub">${hrs(mins(s.end) - mins(s.start))}${s.position ? ' · ' + esc(s.position) : ''}</span></div>
       ${s.notes ? `<div class="sub">${esc(s.notes)}</div>` : ''}
-      <div class="crew">${c.length ? '<span class="sub">Working with</span> ' + c.map((o) => `<span class="pill mute">${esc(first(o.name))} ${t12(o.start)}–${t12(o.end)}</span>`).join(' ') : '<span class="sub">No one else on yet</span>'}</div></div></div>`;
+      <div class="crew">${c.length ? '<span class="sub">Working with</span> ' + c.map((o) => `<span class="pill mute">${esc(first(o.name))} ${t12(o.start)}–${t12(o.end)}</span>`).join(' ') : '<span class="sub">No one else on yet</span>'}</div>
+      ${on('requests') && s.date >= T() && !reqFor(s.id) ? `<div class="btns" style="margin-top:8px"><button class="btn sm" data-more="requests" data-reqpre="${esc(s.id)}">Swap or cover</button></div>` : reqFor(s.id) ? `<div class="sub" style="margin-top:6px">${esc(reqFor(s.id).type)} requested · ${esc(reqFor(s.id).status.toLowerCase())}</div>` : ''}</div></div>`;
   };
   const wk = mine.filter((s) => s.date <= plus(monday(T()), 6)).reduce((n, s) => n + mins(s.end) - mins(s.start), 0);
   return `<div class="mywrap">${mine.length ? `<p class="sub" style="margin:0 4px 10px">${mine.length} upcoming shift${mine.length > 1 ? 's' : ''}${wk ? ' · ' + hrs(wk) + ' left this week' : ''}</p>${mine.map(card).join('')}` : '<div class="card"><div class="empty">No upcoming shifts on the published schedule.</div></div>'}
     ${past.length ? `<details class="more" style="margin:12px 4px"><summary>Last 7 days</summary>${past.map(card).join('')}</details>` : ''}
-    <div class="btns" style="margin-top:14px"><button class="btn" data-more="requests">Requests</button><button class="btn" data-more="avail">My availability</button><button class="btn" data-more="reminders">Reminders & calendar</button></div></div>`;
+    <div class="btns" style="margin-top:14px"><button class="btn" data-more="reminders">Reminders & calendar</button></div></div>`;
 }
+/** Your pending swap or cover for this shift, if there is one. */
+const reqFor = (id) => (data.requests || []).find((q) => q.shift === id && q.from === data.me.name && q.status === 'Pending' && (q.type === 'Swap' || q.type === 'Cover'));
+let reqPre = ''; // a shift picked with "Swap or cover": the Requests form opens with it filled in
+document.addEventListener(
+  'click',
+  (e) => {
+    const b = e.target.closest && e.target.closest('[data-more], [data-tab]');
+    if (b) reqPre = b.dataset.reqpre || ''; // any other way into a screen starts the form fresh
+  },
+  true
+);
 function weekBounds() {
   return [monday(plus(T(), -21)), monday(plus(T(), can('schedView') ? 49 : 7))];
 }
+/** Schedule's quick links: requests (time off, swaps, covers), your hours and when you can't work – one tap from your shifts. */
+function schedLinks() {
+  const pendN = (data.requests || []).filter((q) => canDecide(q) || (q.status === 'Pending' && q.type === 'Swap' && q.takenBy === data.me.name)).length;
+  const b = (k, n, badge) => `<button class="btn sm" data-more="${k}">${n}${badge ? ` <span class="pill warn" style="margin-left:4px">${badge}</span>` : ''}</button>`;
+  return `<div class="btns qlinks" style="margin:0 0 12px">${on('requests') ? b('requests', 'Requests', pendN) : ''}${on('timeclock') ? b('time', mgrCan('time') ? 'Time sheets' : 'My time') : ''}${on('availability') ? b('avail', 'Availability') : ''}</div>`;
+}
 function viewSchedule() {
   if (shop()) return viewShopSchedule();
-  const seg = can('schedView')
+  const seg0 = can('schedView')
     ? `<div class="seg" style="max-width:420px;margin-left:0"><button data-sview="build" aria-pressed="${schedView !== 'mine'}">${can('schedEdit') ? 'Build schedule' : 'Full schedule'}</button><button data-sview="mine" aria-pressed="${schedView === 'mine'}">My shifts</button></div>`
     : '';
+  const seg = seg0 + schedLinks();
   if (!can('schedView') || schedView === 'mine') {
     document.body.classList.remove('wide');
     return `<h1>${can('schedView') ? 'Schedule' : 'My shifts'}</h1>${seg}${viewMyShifts()}`;
@@ -2393,8 +2412,7 @@ function viewScheduleBuild(seg) {
     ? `<div class="btns" style="margin:10px 0 4px">${pubBtn}${can('schedEdit') ? '<button class="btn sm" data-copyweek>Copy last week here</button><button class="btn sm" data-clearweek>Clear this week</button>' : ''}</div>`
     : '';
   return `<h1>Schedule</h1>${seg || ''}${nav}${can('schedEdit') && pend ? '<p class="sub" style="margin:0 4px 6px">Drafts and changes stay hidden from the team until you publish.</p>' : ''}${mgr() ? '' : `<div class="seg"><button data-mine="0" aria-pressed="${!schedMine}">Everyone</button><button data-mine="1" aria-pressed="${schedMine}">My shifts</button></div>`}
-    ${tools}${days.map(dayCard).join('')}${totals}
-    <div class="btns" style="margin-top:14px"><button class="btn" data-more="requests">Requests</button><button class="btn" data-more="avail">My availability</button></div>`;
+    ${tools}${days.map(dayCard).join('')}${totals}`;
 }
 
 /** Desktop: the whole week as a grid, people down the side. Click a cell to add, click a shift to edit, drag to move (hold Alt/Option to copy). */
@@ -4182,13 +4200,23 @@ function viewNews() {
 /* ----- requests ----- */
 /** Managers decide every request; Leads with "Approve swaps & covers" decide other people's swaps and covers. */
 const swapReq = (q) => q.type === 'Swap' || q.type === 'Cover';
+/** A swap that names both shifts: "Jake's Sat 6:30am–1pm ⇄ Maya's Sun 12–6pm". */
+function swapLine(q) {
+  const f = (id) => (data.shifts || []).find((x) => x.id === id),
+    a = f(q.shift),
+    b = f(q.withShift),
+    who = (n) => (n === data.me.name ? 'Your' : esc(first(n)) + "'s"),
+    one = (n, s) => `${who(n)} ${s ? esc(shortDay(s.date)) + ' ' + t12(s.start) + '–' + t12(s.end) : 'shift'}`;
+  return `<div class="sub"><b>${one(q.from, a)}</b> ⇄ <b>${one(q.takenBy, b)}</b>${q.status === 'Approved' ? ' · on the schedule now' : ''}</div>`;
+}
 const canDecide = (q) => q.status === 'Pending' && q.from !== data.me.name && (mgr() || (can('swaps') && swapReq(q)));
 function reqRow(q) {
   const cls = q.status === 'Approved' ? 'ok' : q.status === 'Denied' ? 'warn' : 'mute';
   return `<div class="row" style="display:block"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(q.type)} · ${reqWhen(q)}</b><span class="pill ${cls}">${esc(q.status)}</span></div>
     <div class="sub">${(mgr() || can('swaps')) && q.from !== data.me.name ? esc(q.from) + ' · ' : ''}${esc(q.details)}${q.note ? ' — ' + esc(q.by) + ': ' + esc(q.note) : ''}</div>
+    ${q.type === 'Swap' && q.withShift ? swapLine(q) : ''}
     ${q.type === 'Cover' && q.takenBy ? `<div class="sub"><b>${esc(q.takenBy)}</b> offered to take it${q.status === 'Approved' ? ' · the shift is theirs now' : ''}</div>` : ''}
-    ${canDecide(q) ? `<div class="btns" style="margin-top:8px"><button class="btn sm go" data-decide="${esc(q.id)}" data-ok="1">${q.type === 'Cover' && q.takenBy && q.shift ? 'Approve · give it to ' + esc(first(q.takenBy)) : 'Approve'}</button><button class="btn sm" data-decide="${esc(q.id)}" data-ok="0">Deny</button>${((n) => (n ? `<span class="pill warn" style="align-self:center">Scheduled ${q.until ? n + (n > 1 ? ' shifts' : ' shift') + ' in this time' : 'that day'}</span>` : ''))(Array.from({ length: offDays(q) }, (_, k) => plus(q.date, k)).reduce((a, d) => a + shiftsOn(d).filter((s) => s.name === q.from).length, 0))}</div>` : ''}
+    ${canDecide(q) ? `<div class="btns" style="margin-top:8px"><button class="btn sm go" data-decide="${esc(q.id)}" data-ok="1">${q.type === 'Cover' && q.takenBy && q.shift ? 'Approve · give it to ' + esc(first(q.takenBy)) : q.type === 'Swap' && q.withShift ? 'Approve · swap and publish' : 'Approve'}</button><button class="btn sm" data-decide="${esc(q.id)}" data-ok="0">Deny</button>${((n) => (n && q.type === 'Time off' ? `<span class="pill warn" style="align-self:center">Scheduled ${q.until ? n + (n > 1 ? ' shifts' : ' shift') + ' in this time' : 'that day'}</span>` : ''))(Array.from({ length: offDays(q) }, (_, k) => plus(q.date, k)).reduce((a, d) => a + shiftsOn(d).filter((s) => s.name === q.from).length, 0))}</div>` : ''}
     ${reqCanChange(q) ? `<div class="btns" style="margin-top:8px"><button class="btn sm" data-editreq="${esc(q.id)}">Edit</button><button class="btn sm" data-cancelreq="${esc(q.id)}">${q.status === 'Approved' ? 'Cancel time off' : 'Cancel request'}</button></div>` : ''}</div>`;
 }
 /** Your own pending or approved request that hasn't finished yet – or anyone's, for a manager. */
@@ -4312,18 +4340,23 @@ function viewRequests() {
     pend = all.filter(canDecide),
     decider = mgr() || can('swaps');
   const open = all.filter((q) => q.type === 'Cover' && q.status === 'Pending' && q.date >= T() && q.from !== data.me.name && !mgr());
-  const myShifts = (data.shifts || []).filter((x) => x.name === data.me.name && x.date >= T() && x.status !== 'draft').slice(0, 20);
+  const myShifts = (data.shifts || []).map(pubView).filter((x) => x && x.name === data.me.name && x.date >= T()).slice(0, 20);
+  const swapOk = Number(data.version) >= 5.39,
+    theirShifts = swapOk ? (data.shifts || []).map(pubView).filter((x) => x && x.name !== data.me.name && x.date >= T() && (data.people || []).some((u) => u.name === x.name)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 60) : [];
+  const pre = reqPre && myShifts.find((x) => x.id === reqPre),
+    preType = pre ? (swapOk ? 'Swap' : 'Cover') : '';
   const mine = all.filter((q) => q.from === data.me.name),
     others = all.filter((q) => q.status !== 'Pending' && q.from !== data.me.name && (mgr() || (can('swaps') && swapReq(q))));
   return `${back()}<h1>Requests</h1>
     ${decider ? `<h2>Waiting for you</h2><div class="card">${pend.map(reqRow).join('') || '<div class="empty">All caught up. Nothing to approve.</div>'}</div>${mgr() ? '' : '<p class="sub" style="margin:-4px 4px 10px">You can approve swaps and covers. Time off goes to a manager, and managers hear about each one you decide.</p>'}` : ''}
     ${open.length ? `<h2>Open shifts</h2><div class="card">${open.map(openShiftRow).join('')}</div>` : ''}
     <h2>New request</h2><div class="card"><form class="stack" data-form="request">
-      <label class="f">What<select name="type"><option>Time off</option><option>Swap</option><option value="Cover">Cover (post my shift for pickup)</option></select></label>
-      ${myShifts.length ? `<label class="f" data-reqshift hidden>Which shift<select name="shift"><option value="">Pick a shift</option>${myShifts.map((x) => `<option value="${esc(x.id)}" data-date="${esc(x.date)}">${esc(shortDay(x.date))} · ${t12(x.start)}–${t12(x.end)}</option>`).join('')}</select></label>` : ''}
-      <label class="f">First day<input name="date" type="date" min="${T()}" value="${plus(T(), 1)}"></label>
-      <label class="f" data-reqthru>Last day<input name="until" type="date" min="${T()}"><span class="sub">Leave blank for one day.</span></label>
-      <label class="f">Details<textarea name="details" maxlength="1000" placeholder="e.g. Swap my Saturday open with Kelsey"></textarea></label><button class="btn go">${mgr() ? 'Send' : 'Send to managers'}</button>${mgr() ? '<p class="sub">Your own time off is approved right away.</p>' : ''}</form></div>
+      <label class="f">What<select name="type"><option>Time off</option><option ${preType === 'Swap' ? 'selected' : ''} value="Swap">Swap (trade shifts with someone)</option><option value="Cover" ${preType === 'Cover' ? 'selected' : ''}>Cover (post my shift for pickup)</option></select></label>
+      ${myShifts.length ? `<label class="f" data-reqshift ${preType ? '' : 'hidden'}>Your shift<select name="shift"><option value="">Pick a shift</option>${myShifts.map((x) => `<option value="${esc(x.id)}" data-date="${esc(x.date)}" ${pre && pre.id === x.id ? 'selected' : ''}>${esc(shortDay(x.date))} · ${t12(x.start)}–${t12(x.end)}</option>`).join('')}</select></label>` : ''}
+      ${swapOk ? `<label class="f" data-reqwith ${preType === 'Swap' ? '' : 'hidden'}>Swap for<select name="withShift"><option value="">Pick their shift</option>${theirShifts.map((x) => `<option value="${esc(x.id)}">${esc(first(x.name))} · ${esc(shortDay(x.date))} · ${t12(x.start)}–${t12(x.end)}</option>`).join('')}</select><span class="sub">When it's approved, the schedule updates and both of you are told. Check with them first.</span></label>` : ''}
+      <label class="f" data-reqdate ${pre ? 'hidden' : ''}>First day<input name="date" type="date" min="${T()}" value="${pre ? pre.date : plus(T(), 1)}"></label>
+      <label class="f" data-reqthru ${preType ? 'hidden' : ''}>Last day<input name="until" type="date" min="${T()}"><span class="sub">Leave blank for one day.</span></label>
+      <label class="f">Details<textarea name="details" maxlength="1000" placeholder="Anything a manager should know (optional for swaps and covers)"></textarea></label><button class="btn go">${mgr() ? 'Send' : 'Send to managers'}</button>${mgr() ? '<p class="sub">Your own time off is approved right away.</p>' : ''}</form></div>
     <h2>Yours</h2><div class="card">${mine.map(reqRow).join('') || '<div class="empty">Nothing yet. Need a day off, a swap, or someone to cover? Use the form above.</div>'}</div>
     ${others.length ? `<h2>Recently decided</h2><div class="card">${others.map(reqRow).join('')}</div>` : ''}
     <p class="sub">Regular times you can't work go under <button class="lnk" data-more="avail">Availability</button>.</p>`;
@@ -7961,14 +7994,21 @@ document.addEventListener('change', (e) => {
   const f = e.target.closest && e.target.closest('form[data-form="request"]');
   if (f && e.target.name === 'type') {
     const w = f.querySelector('[data-reqshift]'),
-      cover = e.target.value === 'Cover';
-    if (w) w.hidden = !cover;
+      ww = f.querySelector('[data-reqwith]'),
+      dt = f.querySelector('[data-reqdate]'),
+      t = e.target.value,
+      shiftKind = t === 'Cover' || t === 'Swap';
+    if (w) w.hidden = !shiftKind;
+    if (ww) ww.hidden = t !== 'Swap';
+    if (dt) dt.hidden = shiftKind && !!w && !!f.elements.namedItem('shift').value;
     const thru = f.querySelector('[data-reqthru]');
     if (thru) thru.hidden = e.target.value !== 'Time off';
   }
   if (f && e.target.name === 'shift') {
     const o = e.target.selectedOptions[0];
     if (o && o.dataset.date) f.elements.namedItem('date').value = o.dataset.date;
+    const dt = f.querySelector('[data-reqdate]');
+    if (dt) dt.hidden = !!e.target.value;
   }
 });
 document.addEventListener('click', async (e) => {
@@ -8259,7 +8299,7 @@ function forYouCard() {
     const ack = TRN.dash.team.filter((p) => p.level.code === 'L2P').length;
     if (ack) add('data-tab="tests" data-trsub="dash"', ack + ' waiting on a Level II acknowledgment', 'Training › Progress', '');
   }
-  const swaps = (d.requests || []).filter((q) => q.status === 'Pending' && q.from !== d.me.name && (mgr() || (can('swaps') && q.type !== 'Time off') || (q.type !== 'Time off' && String(q.details || '').indexOf(d.me.name) >= 0)));
+  const swaps = (d.requests || []).filter((q) => q.status === 'Pending' && q.from !== d.me.name && (mgr() || (can('swaps') && q.type !== 'Time off') || (q.type !== 'Time off' && String(q.details || '').indexOf(d.me.name) >= 0) || (q.type === 'Swap' && q.takenBy === d.me.name)));
   const minePend = (d.requests || []).filter((q) => q.from === d.me.name && q.status === 'Pending');
   if (!mgr() && minePend.length) add('data-more="requests"', minePend.length === 1 ? 'Your ' + esc(String(minePend[0].type || 'request').toLowerCase()) + ' request is waiting' : minePend.length + ' of your requests are waiting', 'A manager will approve or deny it', '');
   if (swaps.length) add('data-more="requests"', swaps.length + ' request' + (swaps.length > 1 ? 's' : '') + ' waiting on you', mgr() ? 'To approve' : can('swaps') ? 'Swaps and covers to approve' : 'Swaps and covers that name you', '');
@@ -10179,7 +10219,7 @@ function viewMoreList() {
   const pill = (n) => (n ? `<span class="pill warn" style="margin-right:8px">${n}</span>` : '');
   return `<h1>More</h1><div class="card">
       ${on('news') ? item('news', 'Announcements', '', pill(unreadN)) : ''}
-      ${on('timeclock') && !mgrOwns('time') ? item('time', mgrCan('time') ? 'Time sheets' : 'My time', mgrCan('time') ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
+      ${on('timeclock') && !mgrOwns('time') && mgr() ? item('time', mgrCan('time') ? 'Time sheets' : 'My time', mgrCan('time') ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
       ${on('requests') && !mgrOwns('requests') ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
       ${on('availability') ? item('avail', 'Availability', "When you can't work") : ''}
       ${dialPage() && !leadOnly() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
@@ -13603,6 +13643,13 @@ document.addEventListener('submit', async (e) => {
   }
   if (kind === 'request') {
     const until = v('type') === 'Time off' && v('until') && v('until') !== v('date') ? v('until') : '';
+    const swapNew = v('type') === 'Swap' && !!f.querySelector('[data-reqwith]');
+    if (swapNew && (!v('shift') || !v('withShift'))) {
+      toast(!v('shift') ? 'Pick your shift' : 'Pick the shift you want instead');
+      return;
+    }
+    const theirs = swapNew ? (data.shifts || []).find((x) => x.id === v('withShift')) : null;
+    reqPre = '';
     if (!v('date')) {
       toast('Pick a date');
       return;
@@ -13620,9 +13667,12 @@ document.addEventListener('submit', async (e) => {
       details: v('details'),
       status: mgr() && v('type') === 'Time off' ? 'Approved' : 'Pending',
       created: new Date().toISOString(),
+      shift: v('type') !== 'Time off' ? v('shift') : '',
+      takenBy: theirs ? theirs.name : '',
+      withShift: theirs ? theirs.id : '',
     });
     render();
-    act('request', { type: v('type'), date: v('date'), until, details: v('details'), shift: v('type') === 'Cover' ? v('shift') : '' }).then((r) => {
+    act('request', { type: v('type'), date: v('date'), until, details: v('details'), shift: v('type') !== 'Time off' ? v('shift') : '', withShift: swapNew ? v('withShift') : '' }).then((r) => {
       if (r) toast(mgr() && v('type') === 'Time off' ? 'Time off approved' : 'Sent to managers');
     });
     f.reset();
