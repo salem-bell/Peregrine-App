@@ -4661,3 +4661,8 @@ button.row.later .sub {
 .fmbar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
 .fmbar span { display: block; height: 100%; background: var(--fin1); border-radius: 5px; }
 .fmval { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+h2.finsec { padding: 0; }
+h2.finsec button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer; padding: 6px 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; min-height: 36px; }
+h2.finsec button:focus-visible { outline: 2px solid var(--fin1); outline-offset: 2px; border-radius: 4px; }
+.finchev { display: inline-block; width: 12px; color: var(--muted); }
+.finfold { font-size: 13px; color: var(--muted); margin: -4px 2px 4px; text-align: right; }
