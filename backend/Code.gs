@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.40';
+const VERSION = '5.41';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -160,6 +160,12 @@ const TABS = {
     'Email ID',
   ],
   'Sales import': ['Received', 'Subject', 'File', 'Result', 'Report (first 45,000 characters)', 'Email ID'],
+  // Other SkyTab reports (Pos.gs), each kept on its own tab; From/To are the dates the report covers.
+  'Sales by hour': ['Date', 'Hour (0–23)', 'Gross sales', 'Net sales', 'From report', 'Imported'],
+  'Item sales': ['From', 'To', 'Item', 'Revenue class', 'Department', 'Qty', 'Gross sales', 'Discounts', 'Net sales', 'From report', 'Imported'],
+  'Sales by class': ['From', 'To', 'Revenue class', 'Gross sales', 'Discounts', 'Net sales', 'From report', 'Imported'],
+  'POS discounts': ['From', 'To', 'Discount', 'Type', 'Value', 'Uses', 'Total', 'From report', 'Imported'],
+  'Tax detail': ['From', 'To', 'Tax', 'Rate', 'Taxed sales', 'Collected', 'Untaxed sales', 'Exempt', 'From report', 'Imported'],
   // Training tab (Training.gs): the Employee Manual, HR records, food handler certificates, reimbursements, recipe alerts.
   Manual: ['Chapter', 'Chapter intro (first row of a chapter)', 'Section', 'Text (formatting: see Start Here)', 'Order', 'Active'],
   'Manual checks': ['Chapter', 'Question', 'Right answer', 'Wrong answer 1', 'Wrong answer 2', 'Wrong answer 3', 'Why (shown after a right answer)', 'Active'],
@@ -7556,13 +7562,26 @@ function importSales_(ss) {
       fallback = addDays_(Utilities.formatDate(when, tz, 'yyyy-MM-dd'), -1);
     let days = {},
       err = '';
+    const from = String(r[1] || 'Shop inbox') + ' · ' + String(r[2] || '');
+    // Hourly, item, revenue class, discount and tax reports go to their own tabs (Pos.gs), never the daily Sales row
+    let pos = '';
+    try {
+      pos = typeof posImport_ === 'function' ? posImport_(ss, String(r[4]), fallback, tz, from) : '';
+    } catch (e) {
+      pos = "Couldn't read it: " + String(e.message || e);
+    }
+    if (pos) {
+      log.getRange(i + 2, 4).setValue(pos);
+      out.found++;
+      out.lines.push(String(r[2] || 'Report') + ': ' + pos + '.');
+      return;
+    }
     try {
       days = parseSalesCsv_(String(r[4]), fallback, tz);
     } catch (e) {
       err = String(e.message || e);
     }
-    const keys = Object.keys(days).sort(),
-      from = String(r[1] || 'Shop inbox') + ' · ' + String(r[2] || '');
+    const keys = Object.keys(days).sort();
     keys.forEach((d) => {
       got[d] = Object.assign({}, got[d], days[d], { from, id: String(r[5] || '') });
     }); // each report fills in the columns it has (sales report + tips report); a newer one wins column by column
@@ -7608,6 +7627,17 @@ salesWhat_(days[d])
         out.found++;
         files.forEach((f) => {
           const text = f.getDataAsString();
+          let pos = '';
+          try {
+            pos = typeof posImport_ === 'function' ? posImport_(ss, text, fallback, tz, subject + ' · ' + f.getName()) : '';
+          } catch (e) {
+            pos = "Couldn't read it: " + String(e.message || e);
+          }
+          if (pos) {
+            out.lines.push(f.getName() + ': ' + pos + '.');
+            logRows.push([when, subject, f.getName(), pos, text.slice(0, 45000), id]);
+            return;
+          }
           let days = {},
             err = '';
           try {

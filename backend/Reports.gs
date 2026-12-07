@@ -16,6 +16,11 @@ const REPORTS_ = [
   ['schedvact', 'Scheduled vs. actual', 'Published shifts next to clock-ins: late, early, no-show, unscheduled', 'Time'],
   ['requests', 'Requests', 'Time off, swaps, covers and open shifts with their outcome', 'Time'],
   ['sales', 'Daily sales', 'Net and gross sales, discounts, tips from the SkyTab import', 'Sales'],
+  ['poshours', 'Sales by hour', 'Net sales for each hour of the day, and the average per day (SkyTab Hourly Sales)', 'Sales'],
+  ['positems', 'Item sales', 'What sold: quantity and net sales per item (SkyTab Sales Summary by Item)', 'Sales'],
+  ['posclass', 'Sales by revenue class', 'Coffee, food, retail and the rest, with their share of sales (SkyTab)', 'Sales'],
+  ['posdisc', 'Discounts given', 'Each discount: how often it was used and what it cost (SkyTab Discount Summary)', 'Sales'],
+  ['postax', 'Sales tax (SkyTab)', 'Taxed and untaxed sales and tax collected (SkyTab Tax Detail)', 'Sales'],
   ['checklists', 'Checklist completion', 'Tasks done per list per day, and by whom', 'Shift'],
   ['prep', 'Prep requests', 'What was asked for, by whom, and when it was done', 'Shift'],
   ['handoffs', 'Shift handoffs', 'Every handoff note left at clock-out', 'Shift'],
@@ -91,6 +96,11 @@ function reportRun_(ss, tz, args) {
     training: repTraining_,
     audit: (s, z, f, t) => repTab_(s, z, 'Audit', f, t, { date: [0], cols: [0, 1, 2] }),
     raw: (s, z) => repRaw_(s, z, String(args.tab || '')),
+    poshours: repPosHours_,
+    positems: repPosItems_,
+    posclass: repPosClass_,
+    posdisc: repPosDisc_,
+    postax: repPosTax_,
   }[key];
   const R = fn(ss, tz, from, to);
   if (R.rows.length > REPORT_MAX_ROWS_) {

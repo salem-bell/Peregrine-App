@@ -9747,7 +9747,8 @@ document.addEventListener('click', (e) => {
    Daily numbers come from the Sales vs. labor report (SkyTab import + time clock); months before the daily import come
    from the "Sales history" tab (one row per month, e.g. from the Texas sales tax return). No new server code: it uses
    the Reports calls managers already have (server 5.29+). ---------- */
-const FIN = { d: null, busy: false, err: '', gran: 'month', at: 0, tip: null };
+const FIN = { d: null, busy: false, err: '', gran: 'month', at: 0, tip: null, per: 'lastmonth', pos: null, posBusy: false, posErr: '', posAt: 0 };
+const finPosCan = () => finCan() && Number(data.version) >= 5.41;
 const finCan = () => mgr() && repCan() && Number(data.version) >= 5.29;
 const finHere = () => tab === 'mgr' && moreView === 'fin';
 const finNum = (v) => (v === '' || v == null || isNaN(Number(String(v).replace(/[$,%\s]/g, ''))) ? null : Number(String(v).replace(/[$,%\s]/g, '')));
@@ -9811,6 +9812,98 @@ async function finLoad(force) {
   }
   FIN.busy = false;
   if (finHere()) render();
+}
+/** The other SkyTab reports (Pos.gs on the server): busiest hours for the last 90 days, and mix, items, discounts and the
+   tax check for the chosen stretch (last month by default, since Lighthouse's monthly reports cover whole months). */
+function finPer(k) {
+  const y = plus(T(), -1),
+    first = (d) => d.slice(0, 8) + '01';
+  if (k === 'thismonth') return [first(T()) > y ? first(y) : first(T()), y];
+  if (k === 'last30') return [plus(y, -29), y];
+  const end = plus(first(T()), -1);
+  return [first(end), end];
+}
+async function finPosLoad(force) {
+  if (FIN.posBusy || !finPosCan()) return;
+  if (!force && FIN.pos && FIN.pos.per === FIN.per && Date.now() - FIN.posAt < 5 * 60e3) return;
+  FIN.posBusy = true;
+  FIN.posErr = '';
+  const y = plus(T(), -1),
+    [from, to] = finPer(FIN.per),
+    run = (key, f, t) => post({ fn: 'reports', token: TOKEN, call: 'run', args: { key, from: f, to: t } });
+  try {
+    const [hours, cls, items, disc, tax] = await Promise.all([run('poshours', plus(y, -89), y), run('posclass', from, to), run('positems', from, to), run('posdisc', from, to), run('postax', from, to)]);
+    FIN.pos = { per: FIN.per, from, to, hours, cls, items, disc, tax };
+    FIN.posAt = Date.now();
+  } catch (e) {
+    const m = String(e.message || e);
+    FIN.posBusy = false;
+    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
+    FIN.posErr = m === 'timeout' ? 'That took too long – try again' : m;
+  }
+  FIN.posBusy = false;
+  if (finHere()) render();
+}
+function finPosView() {
+  if (!finPosCan()) return '';
+  if (!FIN.posBusy && !FIN.posErr && (!FIN.pos || FIN.pos.per !== FIN.per || Date.now() - FIN.posAt > 5 * 60e3)) setTimeout(finPosLoad, 0);
+  const P = FIN.pos && FIN.pos.per === FIN.per ? FIN.pos : null,
+    pb = (k, n) => `<button class="btn sm${FIN.per === k ? ' go' : ''}" data-finper="${k}">${n}</button>`,
+    [pf, pt] = finPer(FIN.per),
+    span = shortDay(pf) + ' – ' + shortDay(pt),
+    none = (what) => `<div class="empty">No SkyTab ${what} report for ${esc(span)} yet. Lighthouse emails of it to the shop inbox land here on their own.</div>`,
+    link = (key, name, sub) => rowBtn(`data-repgo="${key}" data-repback="fin"`, `<div class="txt"><b>${name}</b><div class="sub">${sub}</div></div><span>›</span>`);
+  // busiest hours (last 90 days)
+  let hours = '<div class="hint">Loading…</div>';
+  if (P) {
+    const H = (P.hours.rows || []).filter((r) => Number(r[3]) > 0),
+      hl = (h) => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
+    hours = H.length
+      ? finBars('hours', H.map((r) => ({ label: hl(Number(r[1])), v: Number(r[4]) || 0, tip: r[0] + ': average ' + pm(Number(r[4]) || 0) + ' a day · ' + pm(Number(r[3]) || 0) + ' over ' + r[5] + ' day' + (r[5] == 1 ? '' : 's') })), { aria: 'Average net sales by hour of the day', labels: 14 }) +
+        `<p class="sub" style="margin:6px 0 0">Average net sales in each hour, from ${P.hours.days} day${P.hours.days === 1 ? '' : 's'} of SkyTab Hourly Sales (last 90 days). Line it up with the schedule to see where an extra person earns their keep.</p>`
+      : `<div class="empty">No SkyTab Hourly Sales reports in the last 90 days yet. Subscribe to Hourly Sales (daily) in Lighthouse, sent to the shop inbox.</div>`;
+  }
+  let mix = '', items = '', disc = '', tax = '';
+  if (P) {
+    const C = P.cls.rows || [],
+      net = C.reduce((s, r) => s + (Number(r[3]) || 0), 0),
+      giftLike = C.filter((r) => /non-?sales|gift/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
+    mix = C.length
+      ? `<div class="finmix">${C.map((r) => `<div class="fmrow"><div class="fmname">${esc(r[0])}</div><div class="fmbar"><span style="width:${Math.max(1, Math.min(100, Number(r[4]) || 0))}%"></span></div><div class="fmval"><b>${pm(Number(r[3]) || 0).replace(/\.\d\d$/, '')}</b> <span class="sub">${(Number(r[4]) || 0).toFixed(1)}%</span></div></div>`).join('')}</div>
+        <p class="sub" style="margin:8px 0 0">Net sales ${pm(net).replace(/\.\d\d$/, '')}. ${esc(P.cls.sub || '')}${giftLike ? `. <b>Non-sales revenue (${pm(giftLike)}) is usually gift cards sold</b> – that money is counted again as sales when the cards are spent, so leave it out when judging the month.` : ''}</p>`
+      : none('revenue class');
+    const I = (P.items.rows || []).slice(0, 10),
+      CG = P.items.cogs || {},
+      costLine = CG.err
+        ? `<div class="hint" style="margin:10px 12px 0">No item costs: ${esc(CG.err)}</div>`
+        : CG.net > 0
+          ? `<div class="hint" style="margin:10px 12px 0"><b>Cost of items sold: ${pm(CG.cost)}</b> on ${pm(CG.net)} of sales – <b>${((CG.cost / CG.net) * 100).toFixed(1)}%</b>, from the Menu COGS sheet.${CG.missing ? ` ${CG.missing} item${CG.missing > 1 ? 's' : ''} sold aren’t on the COGS sheet under the same name and aren’t counted (see Item sales).` : ''}</div>`
+          : '';
+    items = I.length
+      ? `${costLine}<div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Net</th><th style="text-align:right">Cost %</th></tr></thead><tbody>${I.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc(r[2] || r[1] || '')}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0)}</td><td style="text-align:right">${pm(Number(r[6]) || 0)}</td><td style="text-align:right">${r[10] === '' || r[10] == null ? '<span class="sub">—</span>' : (Number(r[10]) || 0).toFixed(0) + '%'}</td></tr>`).join('')}</tbody></table></div><p class="sub" style="margin:6px 12px 10px">Top 10 by net sales. Cost % = the item's cost on the Menu COGS sheet × qty sold, against its net sales (— = not on the COGS sheet). ${esc(P.items.sub || '')}</p>`
+      : none('Sales Summary by Item');
+    const D = P.disc.rows || [],
+      dt = D.reduce((s, r) => s + (Number(r[4]) || 0), 0),
+      base = net - giftLike;
+    disc = D.length
+      ? `<div class="hint"><b>${pm(dt)} in discounts</b>${base > 0 ? ' – ' + ((dt / base) * 100).toFixed(1) + '% of net sales' : ''}. A discount used on almost every ticket is usually a setting, not a choice – check that one first.</div><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Discount</th><th style="text-align:right">Uses</th><th style="text-align:right">Cost</th></tr></thead><tbody>${D.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc([r[1], r[2]].filter(Boolean).join(' · '))}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0).toLocaleString()}</td><td style="text-align:right">${pm(Number(r[4]) || 0)}</td></tr>`).join('')}</tbody></table></div>`
+      : none('Discount Summary');
+    const X = P.tax.rows || [],
+      taxed = X.reduce((s, r) => s + (Number(r[4]) || 0), 0),
+      untaxed = X.reduce((s, r) => s + (Number(r[6]) || 0), 0),
+      exemptClass = C.filter((r) => /non-?tax|exempt/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
+    tax = X.length
+      ? `<div class="row"><div class="txt"><b>SkyTab tax report</b><div class="sub">Taxed ${pm(taxed)} · untaxed ${pm(untaxed)} · collected ${pm(X.reduce((s, r) => s + (Number(r[5]) || 0), 0))}</div></div></div>${
+          exemptClass > 0 && untaxed < exemptClass / 2 ? `<div class="hint" style="margin:0 12px 12px"><b>Tax check:</b> ${pm(exemptClass)} was rung as non-taxable, but SkyTab shows ${pm(untaxed)} of untaxed sales. Expected for dates before retail beans were made non-taxable; if it shows up for dates after that, check those items' tax setting in SkyTab.</div>` : ''
+        }`
+      : '';
+  }
+  return `<h2>Busiest hours</h2><div class="card"><div class="finbox">${hours}</div></div>
+    <h2>What's selling</h2>
+    <div class="card"><div class="finbox"><div class="btnrow" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pb('lastmonth', 'Last month')}${pb('thismonth', 'This month')}${pb('last30', 'Last 30 days')}</div><div class="sub">${esc(span)}${FIN.posBusy ? ' · loading…' : ''}</div>
+      ${FIN.posErr ? `<div class="hint">Couldn't load SkyTab reports: ${esc(FIN.posErr)} <button class="btn sm" data-finposreload>Try again</button></div>` : P ? `<h3 style="margin:12px 0 6px">Sales mix</h3>${mix}` : '<div class="hint">Loading…</div>'}</div></div>
+    ${P ? `<h2>Top items</h2><div class="card">${items}</div><h2>Discounts</h2><div class="card">${disc}</div>${tax ? `<div class="card" style="margin-top:10px">${tax}</div>` : ''}` : ''}
+    <div class="card" style="margin-top:10px">${link('positems', 'Item sales', 'Every item for any dates')}${link('posclass', 'Sales by revenue class', 'Coffee, food, retail and the rest')}${link('posdisc', 'Discounts given', 'Every discount and what it cost')}${link('poshours', 'Sales by hour', 'Each hour of the day')}${link('postax', 'Sales tax (SkyTab)', 'Taxed, untaxed and collected')}</div>`;
 }
 /** Monthly totals: a month in Sales history (a full month, e.g. from the tax return) wins; other months add up the daily
    SkyTab import, marked "so far" when the import doesn't cover the whole month. */
@@ -10001,12 +10094,13 @@ function viewFin() {
     <div class="card"><div class="finbox">${finLabor(weeks)}<p class="sub" style="margin:6px 0 0">Labor = wages + overtime (+ employer cost if set in Shop setup); tips aren't labor. Paid pay periods use final payroll numbers, the rest are estimates.</p></div></div>
     <h2>Sales by day of the week</h2>
     <div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'Needs a week or more of SkyTab days.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' days of SkyTab sales' : ''}. Use it to staff the busy days.</p></div></div>
+    ${finPosView()}
     <h2>Details</h2>
     <div class="card">${rowBtn('data-repgo="saleslabor" data-repback="fin"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>')}${rowBtn('data-more="reports" data-repback="fin"', '<div class="txt"><b>Reports</b><div class="sub">Every report for any dates, as CSV or PDF</div></div><span>›</span>')}${rowBtn('data-finreload', `<div class="txt"><b>Refresh numbers</b><div class="sub">${FIN.busy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy – tap to update'}</div></div><span>↻</span>`)}</div>
     ${tax}`;
 }
 document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('[data-fintip],[data-fingran],[data-finreload]');
+  const b = e.target.closest && e.target.closest('[data-fintip],[data-fingran],[data-finreload],[data-finper],[data-finposreload]');
   if (!b) return;
   const d = b.dataset;
   if (d.fintip) {
@@ -10019,7 +10113,19 @@ document.addEventListener('click', (e) => {
   }
   if (d.finreload !== undefined) {
     FIN.err = '';
+    FIN.posErr = '';
     finLoad(true);
+    finPosLoad(true);
+  }
+  if (d.finper) {
+    FIN.per = d.finper;
+    FIN.posErr = '';
+    FIN.tip = null;
+    finPosLoad(true);
+  }
+  if (d.finposreload !== undefined) {
+    FIN.posErr = '';
+    finPosLoad(true);
   }
   render();
 });
