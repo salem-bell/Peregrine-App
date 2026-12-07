@@ -9750,7 +9750,7 @@ document.addEventListener('click', (e) => {
 const FIN = { d: null, busy: false, err: '', gran: 'month', at: 0, tip: null, per: 'lastmonth', pos: null, posBusy: false, posErr: '', posAt: 0 };
 const finPosCan = () => finCan() && Number(data.version) >= 5.41;
 /* Every Financial section folds: tap its heading. Which ones are closed is kept on this device. */
-const FIN_SECS = ['sales', 'labor', 'dow', 'hours', 'selling', 'items', 'disc', 'skytab', 'details', 'tax'];
+const FIN_SECS = ['sales', 'labor', 'dow', 'hours', 'selling', 'items', 'disc', 'tax'];
 let finShut = (() => {
   try {
     return JSON.parse(load('fin-shut') || '{}') || {};
@@ -9864,8 +9864,7 @@ function finPosView() {
     pb = (k, n) => `<button class="btn sm${FIN.per === k ? ' go' : ''}" data-finper="${k}">${n}</button>`,
     [pf, pt] = finPer(FIN.per),
     span = shortDay(pf) + ' – ' + shortDay(pt),
-    none = (what) => `<div class="empty">No SkyTab ${what} report for ${esc(span)} yet. Lighthouse emails of it to the shop inbox land here on their own.</div>`,
-    link = (key, name, sub) => rowBtn(`data-repgo="${key}" data-repback="fin"`, `<div class="txt"><b>${name}</b><div class="sub">${sub}</div></div><span>›</span>`);
+    none = (what) => `<div class="empty">No SkyTab ${what} report for ${esc(span)} yet. Lighthouse emails of it to the shop inbox land here on their own.</div>`;
   // busiest hours (last 90 days)
   let hours = '<div class="hint">Loading…</div>';
   if (P) {
@@ -9915,7 +9914,7 @@ function finPosView() {
     ${finSec('selling', "What's selling", `<div class="card"><div class="finbox"><div class="btnrow" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pb('lastmonth', 'Last month')}${pb('thismonth', 'This month')}${pb('last30', 'Last 30 days')}</div><div class="sub">${esc(span)}${FIN.posBusy ? ' · loading…' : ''}</div>
       ${FIN.posErr ? `<div class="hint">Couldn't load SkyTab reports: ${esc(FIN.posErr)} <button class="btn sm" data-finposreload>Try again</button></div>` : P ? `<h3 style="margin:12px 0 6px">Sales mix</h3>${mix}` : '<div class="hint">Loading…</div>'}</div></div>`)}
     ${P ? finSec('items', 'Top items', `<div class="card">${items}</div>`) + finSec('disc', 'Discounts', `<div class="card">${disc}</div>${tax ? `<div class="card" style="margin-top:10px">${tax}</div>` : ''}`) : ''}
-    ${finSec('skytab', 'SkyTab reports', `<div class="card">${link('positems', 'Item sales', 'Every item for any dates')}${link('posclass', 'Sales by revenue class', 'Coffee, food, retail and the rest')}${link('posdisc', 'Discounts given', 'Every discount and what it cost')}${link('poshours', 'Sales by hour', 'Each hour of the day')}${link('postax', 'Sales tax (SkyTab)', 'Taxed, untaxed and collected')}</div>`)}`;
+`;
 }
 /** Monthly totals: a month in Sales history (a full month, e.g. from the tax return) wins; other months add up the daily
    SkyTab import, marked "so far" when the import doesn't cover the whole month. */
@@ -10096,7 +10095,9 @@ function viewFin() {
   const tax = H.length
     ? finSec('tax', 'Sales tax', `${lateN ? `<div class="hint"><b>${lateN} late return${lateN > 1 ? 's' : ''} cost ${pm(penT)}</b> in fees and penalties, on top of the timely-filing discount those months lost. Texas returns are due the 20th of the next month.</div>` : ''}<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Month</th><th style="text-align:right">Sales</th><th style="text-align:right">Paid</th><th style="text-align:left">Filed</th></tr></thead><tbody>${taxRows}</tbody></table></div></div>`)
     : finSec('tax', 'Sales tax', `<div class="card"><div class="empty">Add a "Sales history" tab to the sheet (Month, Total sales, Tax due, Late fees &amp; penalties, Timely discount, Amount paid, Filed, Due) to see months before the SkyTab import and your sales tax here.</div></div>`);
+  const upd = FIN.busy || FIN.posBusy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy';
   return `${back()}<h1>Financial</h1>
+    <div class="finbar"><button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button><button type="button" class="btn sm" data-repgo="saleslabor" data-repback="fin">Sales vs. labor</button><button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>
     ${tiles}
     <div class="finfold"><button type="button" class="linkbtn" data-finall="open">Open all</button> · <button type="button" class="linkbtn" data-finall="shut">Close all</button></div>
     ${finSec('sales', 'Sales over time', `<div class="card"><div class="finbox"><div class="btnrow" style="display:flex;gap:6px;margin-bottom:8px">${gb('day', 'Daily')}${gb('week', 'Weekly')}${gb('month', 'Monthly')}</div>
@@ -10105,7 +10106,6 @@ function viewFin() {
     ${finSec('labor', 'Labor % by week', `<div class="card"><div class="finbox">${finLabor(weeks)}<p class="sub" style="margin:6px 0 0">Labor = wages + overtime (+ employer cost if set in Shop setup); tips aren't labor. Paid pay periods use final payroll numbers, the rest are estimates.</p></div></div>`)}
     ${finSec('dow', 'Sales by day of the week', `<div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'Needs a week or more of SkyTab days.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' days of SkyTab sales' : ''}. Use it to staff the busy days.</p></div></div>`)}
     ${finPosView()}
-    ${finSec('details', 'Details', `<div class="card">${rowBtn('data-repgo="saleslabor" data-repback="fin"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>')}${rowBtn('data-more="reports" data-repback="fin"', '<div class="txt"><b>Reports</b><div class="sub">Every report for any dates, as CSV or PDF</div></div><span>›</span>')}${rowBtn('data-finreload', `<div class="txt"><b>Refresh numbers</b><div class="sub">${FIN.busy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy – tap to update'}</div></div><span>↻</span>`)}</div>`)}
     ${tax}`;
 }
 document.addEventListener('click', (e) => {

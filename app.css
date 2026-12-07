@@ -4666,3 +4666,5 @@ h2.finsec button { all: unset; box-sizing: border-box; display: flex; align-item
 h2.finsec button:focus-visible { outline: 2px solid var(--fin1); outline-offset: 2px; border-radius: 4px; }
 .finchev { display: inline-block; width: 12px; color: var(--muted); }
 .finfold { font-size: 13px; color: var(--muted); margin: -4px 2px 4px; text-align: right; }
+.finbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.finbar .sub { margin-left: 2px; }
