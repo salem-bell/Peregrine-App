@@ -4625,3 +4625,33 @@ button.row.later .sub {
 .gbar{position:sticky;top:calc(var(--safe-top) + 6px);z-index:5;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px;box-shadow:var(--shadow)}
 .gwrap textarea.gnote{min-height:42px;height:42px}
 .gwrap textarea.gnote[data-gnote="all"]{min-height:110px;height:110px}
+
+/* Manager › Financial charts. Two series colors, checked for colorblind separation and contrast in light and dark. */
+:root { --fin1: #00799e; --fin2: #b8730c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --fin1: #25a6c6; --fin2: #cf8c1c; } }
+:root[data-theme='dark'] { --fin1: #25a6c6; --fin2: #cf8c1c; }
+.finbox { padding: 12px 12px 14px; }
+.finchart { width: 100%; max-width: 560px; display: block; margin: 0 auto; overflow: visible; }
+.finchart .fgrid { stroke: var(--line); stroke-width: 1; }
+.finchart .fax { fill: var(--muted); font: 9.5px var(--body); }
+.finchart .flab { fill: var(--ink); font: 600 9.5px var(--body); }
+.finchart .fbar { fill: var(--fin1); }
+.finchart .fbar.faint { fill: var(--fin1); opacity: 0.45; }
+.finchart .fhit { cursor: pointer; }
+.finchart .fhit.on .fbar { fill: var(--fin2); opacity: 1; }
+.finchart .fline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.finchart .fline.s1 { stroke: var(--fin1); }
+.finchart .fline.s2 { stroke: var(--fin2); stroke-dasharray: 5 3; }
+.finchart .fdot { stroke: var(--card); stroke-width: 2; }
+.finchart .fdot.s1 { fill: var(--fin1); }
+.finchart .fdot.s2 { fill: var(--fin2); }
+.finchart .fcross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+.finchart rect[data-fintip] { cursor: pointer; }
+.finread { font-size: 13px; color: var(--ink); text-align: center; margin-top: 6px; min-height: 1.3em; }
+.flegend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.flegend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--fin1); vertical-align: middle; margin-right: 6px; }
+.flegend i.s2 { border-top: 2px dashed var(--fin2); }
+.fintiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; }
+@media (min-width: 760px) { .fintiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fintile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.fintile b { display: block; font-size: 20px; margin: 2px 0; font-variant-numeric: tabular-nums; }

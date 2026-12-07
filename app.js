@@ -2320,6 +2320,7 @@ document.addEventListener(
   (e) => {
     const b = e.target.closest && e.target.closest('[data-more], [data-tab]');
     if (b) reqPre = b.dataset.reqpre || ''; // any other way into a screen starts the form fresh
+    if (b && b.dataset.more === 'reports') REP.back = '';
   },
   true
 );
@@ -9467,7 +9468,7 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin'];
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
 const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
@@ -9488,6 +9489,7 @@ function viewMgr() {
     master: () => (data.master ? viewMaster() : viewMgrHub()),
     reports: () => (repCan() ? viewReports() : viewMgrHub()),
     cogs: () => (cogsCan() ? viewCogs() : viewMgrHub()),
+    fin: () => (finCan() ? viewFin() : viewMgrHub()),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
     drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
@@ -9510,7 +9512,8 @@ function viewMgrHub() {
   ].join('');
   const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '');
   const numbers =
-    (repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
+    (finCan() ? item('fin', 'Financial', 'Sales, labor % and sales tax on charts; Sales vs. labor') : '') +
+    (!M && repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
     (repCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
@@ -9595,7 +9598,7 @@ function viewReports() {
   if (!REP.list && !REP.busy && !REP.err) setTimeout(repLoadList, 0);
   const L = REP.list;
   if (!L)
-    return `${back()}<h1>Reports</h1>${REP.err ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load reports</b><div class="sub">${esc(REP.err)}</div></div><button class="btn sm" data-repreload>Try again</button></div></div>` : '<div class="hint">Loading…</div>'}`;
+    return `${back(REP.back)}<h1>Reports</h1>${REP.err ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load reports</b><div class="sub">${esc(REP.err)}</div></div><button class="btn sm" data-repreload>Try again</button></div></div>` : '<div class="hint">Loading…</div>'}`;
   const groups = [...new Set(L.reports.map((r) => r.group))],
     cur = L.reports.find((r) => r.key === REP.key),
     raw = REP.key === 'raw',
@@ -9620,7 +9623,7 @@ function viewReports() {
       ${REP.range === 'custom' ? `<div class="two"><label class="f">From<input type="date" data-repfrom value="${esc(REP.from || f)}"></label><label class="f">To<input type="date" data-repto value="${esc(REP.to || t)}"></label></div>` : `<div class="sub" style="margin:-4px 2px 4px">${f === t ? shortDay(f) : shortDay(f) + ' – ' + shortDay(t)}</div>`}`;
   const ready = !!cur && (raw ? !!REP.tab : true);
   const R = REP.res;
-  return `${back()}<h1>Reports</h1>
+  return `${back(REP.back)}<h1>Reports</h1>
     <div class="card"><div class="stack" style="padding:14px">${pick}${cur ? when : ''}
       <div class="btnrow" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
         <button class="btn go" data-reprun ${ready && !REP.running ? '' : 'disabled'}>${REP.running === 'run' ? 'Building…' : 'Show report'}</button>
@@ -9717,6 +9720,7 @@ document.addEventListener('click', (e) => {
   if (d.repgo) {
     // a shortcut straight to one report, run for this pay period
     REP.key = d.repgo;
+    REP.back = d.repback || ''; // opened from Financial: Back goes there
     REP.range = 'period';
     REP.res = null;
     tab = 'mgr';
@@ -9737,6 +9741,287 @@ document.addEventListener('click', (e) => {
   if (d.reprun !== undefined) repGet('run');
   if (d.repcsv !== undefined) repGet('csv');
   if (d.reppdf !== undefined) repGet('pdf');
+});
+
+/* ---------- Manager › Financial: sales, labor % and sales-tax history on charts (managers only).
+   Daily numbers come from the Sales vs. labor report (SkyTab import + time clock); months before the daily import come
+   from the "Sales history" tab (one row per month, e.g. from the Texas sales tax return). No new server code: it uses
+   the Reports calls managers already have (server 5.29+). ---------- */
+const FIN = { d: null, busy: false, err: '', gran: 'month', at: 0, tip: null };
+const finCan = () => mgr() && repCan() && Number(data.version) >= 5.29;
+const finHere = () => tab === 'mgr' && moreView === 'fin';
+const finNum = (v) => (v === '' || v == null || isNaN(Number(String(v).replace(/[$,%\s]/g, ''))) ? null : Number(String(v).replace(/[$,%\s]/g, '')));
+const finK = (v) => (Math.abs(v) >= 1000 ? '$' + (v / 1000).toLocaleString('en-US', { maximumFractionDigits: v >= 10000 ? 0 : 1 }) + 'k' : '$' + Math.round(v));
+const finMon = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString([], { month: 'short' });
+const finMonLong = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' });
+const finCol = (R, re) => (R && R.cols ? R.cols.findIndex((c) => re.test(String(c).trim())) : -1);
+function finDays(R) {
+  const iD = finCol(R, /^date$/i),
+    iN = finCol(R, /^net sales$/i),
+    iL = finCol(R, /^hourly labor$/i),
+    iS = finCol(R, /^labor incl\. salaries$/i),
+    iH = finCol(R, /^hours worked$/i);
+  if (iD < 0 || iN < 0) return [];
+  return R.rows
+    .filter((r) => /^\d{4}-\d\d-\d\d$/.test(String(r[iD])))
+    .map((r) => ({ d: String(r[iD]), net: finNum(r[iN]), lab: iL < 0 ? null : finNum(r[iL]), labS: iS < 0 ? null : finNum(r[iS]), h: iH < 0 ? null : finNum(r[iH]) }));
+}
+function finHist(R) {
+  if (!R || !R.cols) return [];
+  const c = (re) => finCol(R, re),
+    iM = c(/^month$/i),
+    iS = c(/^total sales$/i),
+    iX = c(/^taxable sales$/i),
+    iT = c(/^tax due$/i),
+    iP = c(/^late fees/i),
+    iC = c(/^timely discount$/i),
+    iA = c(/^amount paid$/i),
+    iF = c(/^filed$/i),
+    iU = c(/^due$/i),
+    iR = c(/^source$/i);
+  if (iM < 0 || iS < 0) return [];
+  const g = (r, i) => (i < 0 ? null : finNum(r[i])),
+    s = (r, i) => (i < 0 ? '' : String(r[i] == null ? '' : r[i]).slice(0, 10));
+  return R.rows
+    .map((r) => ({ m: String(r[iM]).slice(0, 7), sales: g(r, iS), taxable: g(r, iX), tax: g(r, iT), pen: g(r, iP) || 0, disc: g(r, iC) || 0, paid: g(r, iA), filed: s(r, iF), due: s(r, iU), src: iR < 0 ? '' : String(r[iR] || '') }))
+    .filter((h) => /^\d{4}-\d\d$/.test(h.m) && h.sales != null)
+    .sort((a, b) => (a.m < b.m ? -1 : 1));
+}
+async function finLoad(force) {
+  if (FIN.busy) return;
+  if (!FIN.d && (FIN.d = stashGet('fin'))) setTimeout(() => finHere() && render(), 0);
+  if (!force && FIN.d && Date.now() - FIN.at < 5 * 60e3) return;
+  FIN.busy = true;
+  FIN.err = '';
+  const to = plus(T(), -1),
+    from = plus(to, -399);
+  try {
+    const [sl, hist] = await Promise.all([
+      post({ fn: 'reports', token: TOKEN, call: 'run', args: { key: 'saleslabor', from, to } }),
+      post({ fn: 'reports', token: TOKEN, call: 'run', args: { key: 'raw', tab: 'Sales history' } }).catch(() => null), // no tab yet = no history, not an error
+    ]);
+    FIN.d = { days: finDays(sl), hist: finHist(hist), from, to };
+    FIN.at = Date.now();
+    stashPut('fin', FIN.d);
+  } catch (e) {
+    const m = String(e.message || e);
+    FIN.busy = false;
+    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
+    FIN.err = m === 'timeout' ? 'That took too long – try again' : m;
+  }
+  FIN.busy = false;
+  if (finHere()) render();
+}
+/** Monthly totals: a month in Sales history (a full month, e.g. from the tax return) wins; other months add up the daily
+   SkyTab import, marked "so far" when the import doesn't cover the whole month. */
+function finMonths(D) {
+  const H = {},
+    S = {};
+  D.hist.forEach((h) => (H[h.m] = h));
+  D.days.forEach((x) => {
+    if (x.net == null) return;
+    const m = x.d.slice(0, 7);
+    const o = (S[m] = S[m] || { v: 0, n: 0, first: x.d, last: x.d });
+    o.v += x.net;
+    o.n++;
+    if (x.d < o.first) o.first = x.d;
+    if (x.d > o.last) o.last = x.d;
+  });
+  const end = (m) => {
+    const d = pd(m + '-01');
+    d.setMonth(d.getMonth() + 1);
+    d.setDate(0);
+    return ymdOf(d);
+  };
+  return [...new Set(Object.keys(H).concat(Object.keys(S)))]
+    .sort()
+    .map((m) =>
+      H[m]
+        ? { m, v: H[m].sales, src: H[m].src || 'Sales history', partial: false }
+        : { m, v: S[m].v, src: 'SkyTab daily import', partial: S[m].first > m + '-01' || S[m].last < end(m), note: shortDay(S[m].first) + ' – ' + shortDay(S[m].last) }
+    )
+    .slice(-13);
+}
+function finWeeks(D) {
+  const W = {};
+  D.days.forEach((x) => {
+    const k = monday(x.d),
+      o = (W[k] = W[k] || { net: 0, netL: 0, lab: 0, labS: 0, n: 0, nl: 0 });
+    if (x.net != null) {
+      o.net += x.net;
+      o.n++;
+      if (x.lab) {
+        o.lab += x.lab;
+        o.labS += x.labS || x.lab;
+        o.netL += x.net;
+        o.nl++;
+      }
+    }
+  });
+  return Object.keys(W)
+    .sort()
+    .map((k) => Object.assign({ w: k }, W[k], { partial: W[k].n < 7 })) // a week the import doesn't fully cover
+    .filter((w) => w.n);
+}
+/* One bar chart. items: [{ label, v, tip, faint }]. A tap shows the bar's numbers under the chart. */
+function finBars(id, items, opt) {
+  opt = opt || {};
+  if (!items.length) return `<div class="empty">${opt.empty || 'No numbers yet.'}</div>`;
+  const W = 360,
+    H = 190,
+    L = 40,
+    R = 6,
+    Tp = 10,
+    B = 22,
+    pw = W - L - R,
+    ph = H - Tp - B,
+    max = Math.max(...items.map((x) => x.v), 1),
+    step = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000].find((s) => max / s <= 4) || Math.ceil(max / 4),
+    top = Math.ceil(max / step) * step,
+    y = (v) => Tp + ph - (v / top) * ph,
+    slot = pw / items.length,
+    bw = Math.max(2, Math.min(34, slot - 2)),
+    every = Math.ceil(items.length / (opt.labels || 13)),
+    sel = FIN.tip && FIN.tip.c === id ? FIN.tip.i : -1;
+  let g = '';
+  for (let v = 0; v <= top; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="fgrid"/><text x="${L - 5}" y="${y(v) + 3.5}" class="fax" text-anchor="end">${finK(v)}</text>`;
+  items.forEach((x, i) => {
+    const cx = L + slot * i + slot / 2,
+      h = Math.max(0, y(0) - y(x.v)),
+      r = Math.min(4, bw / 2, h),
+      x0 = cx - bw / 2,
+      y0 = y(x.v);
+    const path = h ? `M${x0},${y(0)}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${y(0)}Z` : '';
+    g += `<g class="fhit${i === sel ? ' on' : ''}" data-fintip="${id}:${i}"><rect x="${L + slot * i}" y="${Tp}" width="${slot}" height="${ph}" fill="transparent"/>${path ? `<path d="${path}" class="fbar${x.faint ? ' faint' : ''}"/>` : ''}<title>${esc(x.tip)}</title></g>`;
+    if (i % every === 0 || i === items.length - 1) g += `<text x="${cx}" y="${H - 7}" class="fax" text-anchor="middle">${esc(x.label)}</text>`;
+  });
+  const read = sel >= 0 && items[sel] ? items[sel].tip : opt.hint || 'Tap a bar for its numbers.';
+  return `<svg class="finchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.aria || 'Bar chart')}">${g}</svg><div class="finread">${esc(read)}</div>`;
+}
+/* Labor % by week: hourly labor, and labor including manager salaries. Two lines, one % axis. */
+function finLabor(weeks) {
+  const P = weeks.filter((w) => w.nl && w.netL > 0).slice(-26);
+  if (P.length < 2) return '<div class="empty">Labor % shows here once the time clock and SkyTab sales overlap for two weeks or more.</div>';
+  const W = 360,
+    H = 190,
+    L = 34,
+    R = 64,
+    Tp = 10,
+    B = 22,
+    pw = W - L - R,
+    ph = H - Tp - B,
+    a = P.map((w) => (w.lab / w.netL) * 100),
+    b = P.map((w) => (w.labS / w.netL) * 100),
+    top = Math.max(10, Math.ceil(Math.max(...a, ...b) / 10) * 10),
+    y = (v) => Tp + ph - (v / top) * ph,
+    x = (i) => L + (P.length === 1 ? pw / 2 : (i / (P.length - 1)) * pw),
+    sel = FIN.tip && FIN.tip.c === 'lab' ? FIN.tip.i : -1,
+    every = Math.ceil(P.length / 7);
+  let g = '';
+  for (let v = 0; v <= top; v += top > 60 ? 20 : 10) g += `<line x1="${L}" x2="${L + pw}" y1="${y(v)}" y2="${y(v)}" class="fgrid"/><text x="${L - 5}" y="${y(v) + 3.5}" class="fax" text-anchor="end">${v}%</text>`;
+  if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${Tp}" y2="${Tp + ph}" class="fcross"/>`;
+  const line = (arr, cls) => `<path d="${arr.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1)).join('')}" class="fline ${cls}"/>` + arr.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="${i === sel ? 5 : 3.5}" class="fdot ${cls}"/>`).join('');
+  g += line(b, 's2') + line(a, 's1');
+  // direct labels at the last point, pushed apart if they'd overlap
+  let ya = y(a[a.length - 1]) + 3.5,
+    yb = y(b[b.length - 1]) + 3.5;
+  if (Math.abs(ya - yb) < 12) yb = ya - 12;
+  g += `<text x="${L + pw + 7}" y="${ya}" class="flab">Hourly ${a[a.length - 1].toFixed(0)}%</text><text x="${L + pw + 7}" y="${yb}" class="flab">+ salaries ${b[b.length - 1].toFixed(0)}%</text>`;
+  P.forEach((w, i) => {
+    const half = P.length > 1 ? pw / (P.length - 1) / 2 : pw / 2;
+    g += `<rect x="${x(i) - half}" y="${Tp}" width="${half * 2}" height="${ph}" fill="transparent" data-fintip="lab:${i}"><title>${esc(finLabTip(w))}</title></rect>`;
+    if (i % every === 0 || i === P.length - 1) g += `<text x="${x(i)}" y="${H - 7}" class="fax" text-anchor="middle">${esc(pd(w.w).toLocaleDateString([], { month: 'numeric', day: 'numeric' }))}</text>`;
+  });
+  const read = sel >= 0 && P[sel] ? finLabTip(P[sel]) : 'Tap a week for its numbers.';
+  return `<div class="flegend"><span><i class="s1"></i>Hourly labor %</span><span><i class="s2"></i>Labor % with manager salaries</span></div><svg class="finchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Labor percent by week">${g}</svg><div class="finread">${esc(read)}</div>`;
+}
+const finLabTip = (w) =>
+  'Week of ' + shortDay(w.w) + (w.partial ? ' (part week)' : '') + ': sales ' + pm(w.netL) + ' · hourly labor ' + pm(w.lab) + ' (' + ((w.lab / w.netL) * 100).toFixed(1) + '%) · with salaries ' + pm(w.labS) + ' (' + ((w.labS / w.netL) * 100).toFixed(1) + '%)';
+function viewFin() {
+  if (!FIN.busy && (!FIN.d || Date.now() - FIN.at > 5 * 60e3) && !FIN.err) setTimeout(finLoad, 0);
+  const D = FIN.d;
+  if (!D)
+    return `${back()}<h1>Financial</h1>${FIN.err ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load the numbers</b><div class="sub">${esc(FIN.err)}</div></div><button class="btn sm" data-finreload>Try again</button></div></div>` : '<div class="hint">Loading sales and labor…</div>'}`;
+  const days = D.days.filter((x) => x.net != null),
+    open = days.filter((x) => x.net > 0),
+    months = finMonths(D),
+    weeks = finWeeks(D),
+    last30 = days.filter((x) => x.d > plus(D.to, -30)),
+    s30 = last30.reduce((a, x) => a + x.net, 0),
+    o30 = last30.filter((x) => x.net > 0).length,
+    l30 = last30.filter((x) => x.lab),
+    lp = l30.length ? (l30.reduce((a, x) => a + x.lab, 0) / l30.reduce((a, x) => a + x.net, 0)) * 100 : null,
+    yr = D.to.slice(0, 4),
+    ytd = months.filter((m) => m.m.slice(0, 4) === yr),
+    ytdV = ytd.reduce((a, m) => a + m.v, 0);
+  const tile = (n, v, s) => `<div class="fintile"><div class="sub">${n}</div><b>${v}</b>${s ? `<div class="sub">${s}</div>` : ''}</div>`;
+  const tiles = `<div class="fintiles">${tile('Last 30 days', days.length ? pm(s30).replace(/\.\d\d$/, '') : '—', o30 ? o30 + ' open days' : 'No SkyTab days yet')}${tile('Per open day', o30 ? pm(s30 / o30).replace(/\.\d\d$/, '') : '—', 'last 30 days')}${tile('Hourly labor %', lp == null ? '—' : lp.toFixed(1) + '%', 'last 30 days')}${tile(yr + ' so far', ytd.length ? pm(ytdV).replace(/\.\d\d$/, '') : '—', ytd.length ? finMon(ytd[0].m) + ' – ' + finMon(ytd[ytd.length - 1].m) + (ytd[0].m > yr + '-01' ? ' (no earlier months yet)' : '') : '')}</div>`;
+  // sales over time
+  const G = FIN.gran;
+  let items, cap;
+  if (G === 'day') {
+    items = days.slice(-60).map((x) => ({ label: pd(x.d).toLocaleDateString([], { month: 'numeric', day: 'numeric' }), v: x.net, tip: shortDay(x.d) + ': ' + pm(x.net) + (x.net ? '' : ' (closed)') }));
+    cap = 'Net sales each day, last 60 days with sales (SkyTab).';
+  } else if (G === 'week') {
+    items = weeks.slice(-26).map((w) => ({ label: pd(w.w).toLocaleDateString([], { month: 'numeric', day: 'numeric' }), v: w.net, faint: w.partial, tip: 'Week of ' + shortDay(w.w) + ': ' + pm(w.net) + (w.partial ? ' (part week)' : '') + ' · ' + w.n + ' day' + (w.n > 1 ? 's' : '') }));
+    cap = 'Net sales by week (Mon–Sun). A lighter bar is a part week (still going, or before the SkyTab import started).';
+  } else {
+    items = months.map((m) => ({ label: finMon(m.m), v: m.v, faint: m.partial, tip: finMonLong(m.m) + ': ' + pm(m.v) + (m.partial ? ' so far (' + m.note + ')' : '') + ' · from ' + m.src }));
+    cap = 'Sales by month. Months on the Sales history tab use those totals (sales tax return); the rest add up SkyTab days. A lighter bar is a partial month.';
+  }
+  const gb = (k, n) => `<button class="btn sm${G === k ? ' go' : ''}" data-fingran="${k}">${n}</button>`;
+  // day of week
+  const DW = [1, 2, 3, 4, 5, 6, 0].map((wd) => {
+    const xs = open.filter((x) => pd(x.d).getDay() === wd);
+    return { wd, n: xs.length, v: xs.length ? xs.reduce((a, x) => a + x.net, 0) / xs.length : 0 };
+  });
+  const dname = (wd) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][wd];
+  const dowItems = open.length >= 7 ? DW.map((x) => ({ label: dname(x.wd), v: x.v, tip: dname(x.wd) + ': average ' + pm(x.v) + ' over ' + x.n + ' day' + (x.n === 1 ? '' : 's') })) : [];
+  // sales tax
+  const H = D.hist.filter((h) => h.paid != null || h.tax != null),
+    penT = H.reduce((a, h) => a + (h.pen || 0), 0),
+    lateN = H.filter((h) => h.pen > 0).length;
+  const taxRows = H.slice()
+    .reverse()
+    .map((h) => {
+      const late = h.pen > 0 || (h.filed && h.due && h.filed > h.due);
+      return `<tr><td style="text-align:left">${esc(finMon(h.m) + ' ' + h.m.slice(2, 4))}</td><td style="text-align:right">${h.sales == null ? '' : pm(h.sales).replace(/\.00$/, '')}</td><td style="text-align:right">${h.paid == null ? '' : pm(h.paid)}</td><td style="text-align:left">${h.filed ? esc(pd(h.filed).toLocaleDateString([], { month: 'short', day: 'numeric' })) : ''}${late ? ` <span class="pill warn">Late${h.pen ? ' +$' + Math.round(h.pen) : ''}</span>` : h.disc ? ' <span class="sub">✓ on time</span>' : ''}</td></tr>`;
+    })
+    .join('');
+  const tax = H.length
+    ? `<h2>Sales tax</h2>${lateN ? `<div class="hint"><b>${lateN} late return${lateN > 1 ? 's' : ''} cost ${pm(penT)}</b> in fees and penalties, on top of the timely-filing discount those months lost. Texas returns are due the 20th of the next month.</div>` : ''}<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Month</th><th style="text-align:right">Sales</th><th style="text-align:right">Paid</th><th style="text-align:left">Filed</th></tr></thead><tbody>${taxRows}</tbody></table></div></div>`
+    : `<h2>Sales tax</h2><div class="card"><div class="empty">Add a "Sales history" tab to the sheet (Month, Total sales, Tax due, Late fees &amp; penalties, Timely discount, Amount paid, Filed, Due) to see months before the SkyTab import and your sales tax here.</div></div>`;
+  return `${back()}<h1>Financial</h1>
+    ${tiles}
+    <h2>Sales over time</h2>
+    <div class="card"><div class="finbox"><div class="btnrow" style="display:flex;gap:6px;margin-bottom:8px">${gb('day', 'Daily')}${gb('week', 'Weekly')}${gb('month', 'Monthly')}</div>
+      ${finBars('sales', items, { aria: 'Net sales ' + (G === 'day' ? 'by day' : G === 'week' ? 'by week' : 'by month'), labels: G === 'day' ? 7 : G === 'week' ? 7 : 13, empty: 'No sales yet for this view.' })}
+      <p class="sub" style="margin:6px 0 0">${cap}</p></div></div>
+    <h2>Labor % by week</h2>
+    <div class="card"><div class="finbox">${finLabor(weeks)}<p class="sub" style="margin:6px 0 0">Labor = wages + overtime (+ employer cost if set in Shop setup); tips aren't labor. Paid pay periods use final payroll numbers, the rest are estimates.</p></div></div>
+    <h2>Sales by day of the week</h2>
+    <div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'Needs a week or more of SkyTab days.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' days of SkyTab sales' : ''}. Use it to staff the busy days.</p></div></div>
+    <h2>Details</h2>
+    <div class="card">${rowBtn('data-repgo="saleslabor" data-repback="fin"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>')}${rowBtn('data-finreload', `<div class="txt"><b>Refresh numbers</b><div class="sub">${FIN.busy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saved copy – tap to update'}</div></div><span>↻</span>`)}</div>
+    ${tax}`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-fintip],[data-fingran],[data-finreload]');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.fintip) {
+    const [c, i] = d.fintip.split(':');
+    FIN.tip = FIN.tip && FIN.tip.c === c && FIN.tip.i === +i ? null : { c, i: +i };
+  }
+  if (d.fingran) {
+    FIN.gran = d.fingran;
+    FIN.tip = null;
+  }
+  if (d.finreload !== undefined) {
+    FIN.err = '';
+    finLoad(true);
+  }
+  render();
 });
 
 /* ---------- Manager › COGS: the Menu COGS and Prep COGS sheets, in the app. The sheets still do the math – the app
