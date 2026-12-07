@@ -1033,6 +1033,8 @@ const hmOf = (iso) => {
   return pad(d.getHours()) + ':' + pad(d.getMinutes());
 };
 const mgr = () => data && data.me.role === 'Manager',
+  leadOnly = () => !!data && data.me.role === 'Lead', // a Lead (not a manager): gets the Lead tab
+  staffOnly = () => !!data && data.me.role === 'Staff',
   lead = () => data && (data.me.role === 'Lead' || mgr()),
   shop = () => !!data && data.me.role === 'Shop'; // the shared counter iPad
 /* Lead permissions (server 5.34+): a manager switches each one on or off per Lead on the Lead's Team card. Managers can do
@@ -1788,10 +1790,10 @@ function viewToday() {
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     <button class="gsbar" data-gsopen aria-label="Search everything"><span aria-hidden="true">⌕</span>Search recipes, checklists, people…</button>
     ${pubHint}${stage() === 'new' ? '' : pushHint}${remindHint}${on('timeclock') ? clockCard() : ''}${handoffCard()}${firstWeekCard()}${forYouCard()}${on('timeclock') ? laborCard() : ''}${on('sales') ? salesCard() : ''}${on('prep') ? prepCard : ''}${dialCard()}
-    ${unread.length ? `<div class="card">${unread.slice(0, 3).map(annRow).join('')}</div>` : ''}
-    ${chatN ? `<div class="card">${rowBtn('data-tab="chat"', `<div class="txt"><b>${chatN} unread message${chatN > 1 ? 's' : ''}</b></div><span>›</span>`)}</div>` : ''}
+    ${unread.length && mgr() ? `<div class="card">${unread.slice(0, 3).map(annRow).join('')}</div>` : ''}
+    ${chatN && mgr() ? `<div class="card">${rowBtn('data-tab="chat"', `<div class="txt"><b>${chatN} unread message${chatN > 1 ? 's' : ''}</b></div><span>›</span>`)}</div>` : ''}
     <h2>Working today</h2><div class="card">${today.length ? today.map((s) => `<div class="row ${s.name === d.me.name ? 'mine' : ''}"><div class="txt"><b>${esc(s.name)}</b>${levelPill(s.name)}<div class="sub">${t12(s.start)}–${t12(s.end)}${s.position ? ' · ' + esc(s.position) : ''}</div></div>${mgr() ? clockState(s) : ''}</div>`).join('') : '<div class="empty">Nobody scheduled today.</div>'}</div>
-    ${!on('lists') ? '' : `<h2>Lists</h2><div class="card">${(d.checklists || []).map((c) => rowBtn(`data-golist="${esc(c.list)}"`, `<div class="txt"><b>${esc(c.list)}</b><div class="progress"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div></div><span class="pill ${c.done === c.total && c.total ? 'ok' : 'mute'}">${c.done}/${c.total}</span>`)).join('') || '<div class="empty">No lists today. A manager sets them up on the Checklists tab in the sheet.</div>'}</div>`}
+    ${!on('lists') || !mgr() ? '' : `<h2>Lists</h2><div class="card">${(d.checklists || []).map((c) => rowBtn(`data-golist="${esc(c.list)}"`, `<div class="txt"><b>${esc(c.list)}</b><div class="progress"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div></div><span class="pill ${c.done === c.total && c.total ? 'ok' : 'mute'}">${c.done}/${c.total}</span>`)).join('') || '<div class="empty">No lists today. A manager sets them up on the Checklists tab in the sheet.</div>'}</div>`}
     ${
       pendingReq.length || (att && (att.late || att.no || att.miss || att.over || att.auto))
         ? `<h2>Waiting on you</h2><div class="card">
@@ -1799,7 +1801,7 @@ function viewToday() {
       ${att && (att.late || att.no || att.miss || att.over || att.auto) ? rowBtn('data-more="time"', `<div class="txt"><b>This week's time sheet</b><div class="sub">${[att.late ? att.late + ' late' : '', att.no ? att.no + ' no-show' : '', att.over ? att.over + ' over shift' : '', att.auto ? att.auto + ' auto clock-out' : '', att.miss ? att.miss + ' missing clock-out' : ''].filter(Boolean).join(' · ')}</div></div><span>›</span>`) : ''}</div>`
         : ''
     }
-    ${mine.length ? `<h2>Your requests</h2><div class="card">${mine.map(reqRow).join('')}</div>` : ''}`;
+    ${mine.length && mgr() ? `<h2>Your requests</h2><div class="card">${mine.map(reqRow).join('')}</div>` : ''}`;
 }
 function clockState(s) {
   // managers: is this person clocked in for today's shift?
@@ -5305,7 +5307,7 @@ function dialCard() {
         ${today
           .slice(1, 4)
           .map((y) => `<div class="row dialold"><span class="sub dialt">${timeOf(y.at)}</span><div class="txt"><b>${esc(y.coffee)} · grind ${esc(y.grind)}</b><div class="sub">${sub(y)} · ${esc(first(y.by))}</div></div></div>`)
-          .join('')}${today.length > 4 || data.dialin.length > today.length ? `<button class="row rb" data-more="dialin"><div class="txt sub">All dial-ins</div><span>›</span></button>` : ''}`
+          .join('')}${dialPage() && (today.length > 4 || data.dialin.length > today.length) ? `<button class="row rb" data-more="dialin"><div class="txt sub">All dial-ins</div><span>›</span></button>` : ''}`
       : `<div class="row"><div class="txt"><b>Not dialed in yet today</b><div class="sub">${data.dialin[0] ? 'Last: ' + esc(data.dialin[0].coffee) + ' · grind ' + esc(data.dialin[0].grind) + ' (' + esc(shortDay(data.dialin[0].date)) + ')' : 'Log the first one'}</div></div>${dialCan() ? '<button class="btn go" data-dialnew>Log it</button>' : ''}</div>`
   }</div>`;
 }
@@ -5682,7 +5684,7 @@ const TOOLS_LIST = [
   ['ratio', '⚖', 'Ratio & batch', 'Coffee to water, water to coffee, cold brew'],
   ['dialhelp', '◎', 'Dial-in helper', "Shot tastes off? What to change"],
   ['wheel', '❀', 'Flavor wheel', 'Find the words and build tasting notes'],
-  ['cupping', '☕︎', 'Cupping guide', 'Protocol steps, timer and score sheet'],
+  ['cupping', '☕︎', 'Cupping guide', 'Protocol steps, timer and score sheet', 'nostaff'],
   ['cuplog', '▤', 'Cupping records', 'Saved score sheets and branded PDFs', 'lead'],
   ['drawer', '$', 'Drawer calculator', 'Count, deposit and which bills to pull'],
   ['units', '⇄', 'Unit converter', 'Grams, ounces, cups, gallons, °F and °C'],
@@ -5720,9 +5722,10 @@ const specLine = (s) => [s.dose && s.dose + ' g in', s.yield && s.yield + ' g ou
 function viewTools() {
   if (!on('tools')) return viewMoreList();
   const V = { strength: toolStrength, ratio: toolRatio, dialhelp: toolDialHelp, wheel: toolWheel, cupping: toolCupping, cuplog: toolCupLog, cuprec: toolCupRec, drawer: toolDrawer, units: toolUnits };
+  if (staffOnly() && /^cup/.test(TOOL.v)) TOOL.v = ''; // cupping is for Leads and Managers
   if (V[TOOL.v]) return V[TOOL.v]();
   return `${back()}<h1>Tools</h1><p class="sub" style="margin:-4px 4px 12px">Calculators and guides for the bar. ${can('cup') ? 'Only Cupping records are saved – the rest stays on this phone.' : 'Nothing here is saved or sent anywhere.'}</p>
-    <div class="tlgrid">${TOOLS_LIST.filter((t) => t[4] !== 'lead' || can('cup')).map(([k, ic, n, s]) => `<button class="tlcard" data-tool="${k}"><span class="tlic" aria-hidden="true">${ic}</span><b>${n}</b><span class="sub">${s}</span></button>`).join('')}</div>`;
+    <div class="tlgrid">${TOOLS_LIST.filter((t) => (t[4] !== 'lead' || can('cup')) && (t[4] !== 'nostaff' || !staffOnly())).map(([k, ic, n, s]) => `<button class="tlcard" data-tool="${k}"><span class="tlic" aria-hidden="true">${ic}</span><b>${n}</b><span class="sub">${s}</span></button>`).join('')}</div>`;
 }
 
 /* ----- coffee strength: brewing control chart ----- */
@@ -8042,9 +8045,9 @@ function searchIndex() {
   (data.checklists || []).forEach((c) => (c.items || []).forEach((it) => idx.push({ w: 'Checklist · ' + c.list, t: it.task, x: [it.section, it.notes].join(' '), a: `data-golist="${esc(c.list)}"` })));
   if (on('chat')) (data.people || []).filter((p) => p.id !== data.meId).forEach((p) => idx.push({ w: 'Message', t: p.name, x: p.role, a: `data-dm="${esc(p.id)}" data-dmname="${esc(p.name)}"` }));
   (data.announcements || []).forEach((a) => idx.push({ w: 'Announcement', t: a.title, x: a.message, a: 'data-more="news"' }));
-  if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: 'data-more="handoffs"' }));
+  if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: hoCan() ? 'data-more="handoffs"' : 'data-tab="today"' }));
   (data.links || []).forEach((l) => idx.push({ w: 'Document', t: l.name, x: l.tier || '', a: `data-tr="doclink" data-id="${esc(l.id)}"` }));
-  [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', ''], ...(payCan() ? [['Payroll', 'pay', 'payroll pay tips tip pool tip out wages timesheet top-up reimbursements', 'payroll']] : [])].filter((x) => !x[3] || on(x[3])).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
+  [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', ''], ...(payCan() ? [['Payroll', 'pay', 'payroll pay tips tip pool tip out wages timesheet top-up reimbursements', 'payroll']] : [])].filter((x) => (!x[3] || on(x[3])) && !(staffOnly() && /^(dialin|handoffs)$/.test(x[1]))).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
   if (TRN.res) {
     TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
     TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: 'data-trsub="manual"' })));
@@ -8106,7 +8109,8 @@ function viewHandoff() {
 }
 /* ----- shift handoffs: one item (open when unread, one line once read), the Today card and the Handoffs screen ----- */
 const HOH = { mode: 'day', date: '', key: '', list: null, at: 0, from: '', to: '', busy: '', err: '', open: {} };
-const hoCan = () => on('handoff') && Number(data && data.version) >= 5.1 && !shop();
+const hoCan = () => on('handoff') && Number(data && data.version) >= 5.1 && !shop() && !staffOnly(); // Staff see their shift's handoff on Today only
+const dialPage = () => on('dialin') && !staffOnly(); // Staff see today's dial-in on Today; the full log is for Leads and Managers
 function hoItem(h) {
   const part = (l, v) => (v ? `<div class="row"><div class="txt"><div class="sub">${l}</div><div>${esc(v).replace(/\n/g, '<br>')}</div></div></div>` : '');
   const who = h.mine ? 'You' : esc(first(h.name)),
@@ -8145,13 +8149,13 @@ function hoLoad(from, to) {
       const h = r && r.hoHist;
       if (!h) return;
       Object.assign(HOH, { key, list: h.list || [], from: h.from, to: h.to, at: Date.now() });
-      if (tab === 'more' && moreView === 'handoffs') render();
+      if ((tab === 'more' || tab === 'mgr') && moreView === 'handoffs') render();
     })
     .catch((e) => {
       if (HOH.busy !== key) return;
       HOH.busy = '';
       HOH.err = String(e.message || e) === 'timeout' ? 'Handoffs took too long to load – try again' : String(e.message || e);
-      if (tab === 'more' && moreView === 'handoffs') render();
+      if ((tab === 'more' || tab === 'mgr') && moreView === 'handoffs') render();
     });
   return !!have;
 }
@@ -8239,6 +8243,13 @@ function forYouCard() {
   if (b.recipes) add('data-tab="tests" data-trsub="skills"', b.recipes + ' recipe change' + (b.recipes > 1 ? 's' : '') + ' to read', 'Before your next shift', '');
   const mustAck = (d.announcements || []).filter((a) => !a.read && a.mustAck);
   if (mustAck.length) add('data-more="news"', mustAck.length + ' announcement' + (mustAck.length > 1 ? 's' : '') + ' to acknowledge', esc(mustAck[0].title), 'warn');
+  if (!mgr()) {
+    // Staff and Leads: new announcements and messages sit here instead of in their own cards on Today
+    const news = (d.announcements || []).filter((a) => !a.read && !a.mustAck);
+    if (news.length) add('data-more="news"', news.length + ' new announcement' + (news.length > 1 ? 's' : ''), esc(news[0].title), '');
+    const chatN = (d.channels || []).reduce((n, c) => n + (Number(c.unread) || 0), 0);
+    if (chatN && on('chat')) add('data-tab="chat"', chatN + ' unread message' + (chatN > 1 ? 's' : ''), '', '');
+  }
   if (!lead()) {
     if (code === 'T' && !fw) add('data-tab="tests" data-trsub="study"', 'Next: the Level I study guide and test', 'Within your first 4 shifts', '');
     else if (code === 'L1') add('data-tab="tests" data-trsub="study"', 'Next: Level II and Coffee Knowledge', 'Study guides first, then the tests', '');
@@ -8249,6 +8260,8 @@ function forYouCard() {
     if (ack) add('data-tab="tests" data-trsub="dash"', ack + ' waiting on a Level II acknowledgment', 'Training › Progress', '');
   }
   const swaps = (d.requests || []).filter((q) => q.status === 'Pending' && q.from !== d.me.name && (mgr() || (can('swaps') && q.type !== 'Time off') || (q.type !== 'Time off' && String(q.details || '').indexOf(d.me.name) >= 0)));
+  const minePend = (d.requests || []).filter((q) => q.from === d.me.name && q.status === 'Pending');
+  if (!mgr() && minePend.length) add('data-more="requests"', minePend.length === 1 ? 'Your ' + esc(String(minePend[0].type || 'request').toLowerCase()) + ' request is waiting' : minePend.length + ' of your requests are waiting', 'A manager will approve or deny it', '');
   if (swaps.length) add('data-more="requests"', swaps.length + ' request' + (swaps.length > 1 ? 's' : '') + ' waiting on you', mgr() ? 'To approve' : can('swaps') ? 'Swaps and covers to approve' : 'Swaps and covers that name you', '');
   return items.length ? `<h2>For you</h2><div class="card">${items.join('')}</div>` : '';
 }
@@ -9323,7 +9336,7 @@ async function submitTest() {
 const back = (to) =>
   !to && wide() && tab !== 'mgr'
     ? ''
-    : `<button class="btn sm" data-more="${to || ''}" style="margin-bottom:6px">‹ ${to ? (to === 'settings' ? 'Settings' : 'Back') : tab === 'mgr' ? 'Manager' : 'More'}</button>`; // desktop: the sidebar is the menu (the Manager tab keeps its own menu)
+    : `<button class="btn sm" data-more="${to || ''}" style="margin-bottom:6px">‹ ${to ? (to === 'settings' ? 'Settings' : 'Back') : tab === 'mgr' ? tabName() : 'More'}</button>`; // desktop: the sidebar is the menu (the Manager tab keeps its own menu)
 /** Team › Edit: the clock-in types this person gets on top of their role's list. */
 function ctExtraField(u) {
   const sets = data.clockSets || {},
@@ -9418,8 +9431,11 @@ const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master',
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
 const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
-const mgrTab = () => !!data && !shop() && (mgr() || Object.keys(MGR_PERM).some(mgrCan));
-const mgrOwns = (k) => mgrTab() && MGR_KEYS.indexOf(k) >= 0 && mgrCan(k);
+const mgrTab = () => !!data && !shop() && (mgr() || leadOnly());
+// Leads' own tools open in the Lead tab too
+const LEAD_KEYS = ['handoffs', 'dialin', 'drawer'];
+const mgrOwns = (k) => mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0));
+const tabName = () => (mgr() ? 'Manager' : 'Lead');
 const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
 function viewMgr() {
   const views = {
@@ -9432,6 +9448,9 @@ function viewMgr() {
     master: () => (data.master ? viewMaster() : viewMgrHub()),
     reports: () => (repCan() ? viewReports() : viewMgrHub()),
     cogs: () => (cogsCan() ? viewCogs() : viewMgrHub()),
+    handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
+    dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
+    drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
   };
   return views[moreView] ? views[moreView]() : viewMgrHub();
 }
@@ -9456,11 +9475,21 @@ function viewMgrHub() {
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
   const shopRows = (setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
-  return `<h1>Manager</h1>${M ? '' : '<p class="sub" style="margin:-4px 4px 12px">What a manager has opened up for you. Ask a manager if you need something else.</p>'}
+  const hoN = (data.handoffs || []).filter((h) => !h.read).length;
+  const leadRows = M
+    ? ''
+    : (on('inventory') ? rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>') : '') +
+      (hoCan() ? item('handoffs', 'Handoffs', 'Handoffs for your shifts, last 3 days', hoN ? `<span class="pill warn" style="margin-right:8px">${hoN}</span>` : '') : '') +
+      (dialPage() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : '') +
+      (on('drawer') ? item('drawer', 'Drawer count', 'Count and close the drawer') : '') +
+      (can('train') && on('progress') ? rowBtn('data-tab="tests" data-trsub="dash"', '<div class="txt"><b>Training progress</b><div class="sub">Check off skills, see the team</div></div><span>›</span>') : '');
+  return `<h1>${tabName()}</h1>
+    ${leadRows ? `<h2>On shift</h2><div class="card">${leadRows}</div>` : ''}
     ${sched ? `<h2>Time & scheduling</h2><div class="card">${sched}</div>` : ''}
     ${people ? `<h2>People & pay</h2><div class="card">${people}</div>` : ''}
     ${numbers ? `<h2>Numbers</h2><div class="card">${numbers}</div>` : ''}
-    ${shopRows ? `<h2>Shop</h2><div class="card">${shopRows}</div>` : ''}`;
+    ${shopRows ? `<h2>Shop</h2><div class="card">${shopRows}</div>` : ''}
+    ${M ? '' : '<p class="sub" style="margin:4px 4px 12px">Need something else here? Ask a manager to open it up for you.</p>'}`;
 }
 
 /* ---------- Manager › Reports: pick a report and dates, preview it, download CSV or PDF.
@@ -10123,7 +10152,7 @@ function viewMore() {
     resources: viewResources,
     recipes: () => viewRecipes({ back: back() }),
     training: () => (can('train') ? viewTraining() : viewMoreList()),
-    dialin: () => (on('dialin') ? viewDialIn() : viewMoreList()),
+    dialin: () => (dialPage() ? viewDialIn() : viewMoreList()),
     handoffs: () => (hoCan() ? viewHandoffs() : viewMoreList()),
     drawer: () => (on('drawer') ? viewDrawer() : viewMoreList()),
     tools: viewTools,
@@ -10153,16 +10182,16 @@ function viewMoreList() {
       ${on('timeclock') && !mgrOwns('time') ? item('time', mgrCan('time') ? 'Time sheets' : 'My time', mgrCan('time') ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
       ${on('requests') && !mgrOwns('requests') ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
       ${on('availability') ? item('avail', 'Availability', "When you can't work") : ''}
-      ${on('dialin') ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
-      ${hoCan() ? item('handoffs', 'Handoffs', mgr() ? 'Every shift handoff, by day or week' : 'Handoffs for your shifts, last 3 days', pill((data.handoffs || []).filter((h) => !h.read).length)) : ''}
-      ${on('drawer') ? item('drawer', 'Drawer count', 'Count and close the drawer') : ''}
+      ${dialPage() && !leadOnly() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
+      ${hoCan() && !leadOnly() ? item('handoffs', 'Handoffs', mgr() ? 'Every shift handoff, by day or week' : 'Handoffs for your shifts, last 3 days', pill((data.handoffs || []).filter((h) => !h.read).length)) : ''}
+      ${on('drawer') && !leadOnly() ? item('drawer', 'Drawer count', 'Count and close the drawer') : ''}
       ${['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on) ? rowBtn('data-tab="tests" class="mobonly"', '<div class="txt"><b>Training</b><div class="sub">Manual, study guides, tests, resources and forms</div></div><span>›</span>') : ''}
       ${Number(data.version) >= 5.04 && on('recipes') ? item('recipes', 'Recipes', 'Drink builds and prep, step by step') : ''}
-      ${on('tools') ? item('tools', 'Tools', 'Coffee strength, ratios, flavor wheel, cupping, drawer') : ''}
-      ${lead() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
+      ${on('tools') ? item('tools', 'Tools', staffOnly() ? 'Coffee strength, ratios, flavor wheel, drawer' : 'Coffee strength, ratios, flavor wheel, cupping, drawer') : ''}
+      ${mgr() && on('inventory') ? `<span class="mobonly">${rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>')}</span>` : ''}
       ${shop() ? item('resources', 'Resources', 'Guides, handbooks, documents') : ''}
 
-      ${mgrTab() ? rowBtn('data-tab="mgr"', `<div class="txt"><b>Manager</b><div class="sub">${mgr() ? 'Time sheets, scheduling, requests, payroll, team, reports' : 'The manager pages opened up for you'}</div></div><span>›</span>`) : ''}</div>
+      ${mgr() ? rowBtn('data-tab="mgr"', `<div class="txt"><b>Manager</b><div class="sub">${mgr() ? 'Time sheets, scheduling, requests, payroll, team, reports' : 'The manager pages opened up for you'}</div></div><span>›</span>`) : ''}</div>
     <div class="card">${item('settings', 'Settings', 'Notifications, reminders, look, sign out')}</div>
     ${poweredLine()}`;
 }
@@ -10205,7 +10234,7 @@ function viewSettings() {
     ]
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
-    ${loadsCard()}
+    ${mgr() ? loadsCard() : ''}
     <h2>${esc(data.me.name)} · ${esc(data.me.role)}</h2><div class="card"><div class="row"><div class="txt sub">Signed in on this ${deviceKind()}.${!standalone() && !wide() ? ' Tip: add this app to your home screen.' : ''}</div><button class="btn sm" data-signout>Sign out</button></div></div>
     ${poweredLine()}`;
 }
@@ -10854,6 +10883,17 @@ const mainTabs = () => {
     feat = { schedule: 'schedule', chat: 'chat', lists: 'lists', recipes: 'recipes', inventory: 'inventory' },
     keep = (t) => (t[0] === 'tests' ? trainOn : !feat[t[0]] || on(feat[t[0]]));
   // Phone bar: Schedule · Chat · Lists | Today | Recipes · Training · More – Today sits in the middle.
+  if (!mgr()) {
+    // Staff and Leads: Schedule · Chat · Today · Lists (· Lead) · More. Recipes and Training live in More on the phone
+    // and stay in the desktop sidebar.
+    const vis = [['schedule', 'Schedule', '▦'], ['chat', 'Chat', '✉︎'], ['lists', 'Lists', '✓']].filter(keep);
+    if (leadOnly()) vis.push(['mgr', 'Lead', '◆']);
+    vis.push(['more', 'More', '☰']);
+    vis.splice(Math.floor(vis.length / 2), 0, ['today', 'Today', '☀︎', 'home']);
+    const desk = [['recipes', 'Recipes', '❦'], ['tests', 'Training', '✎']].filter(keep).map((t) => t.concat(['deskonly']));
+    vis.splice(vis.length - 1 - (leadOnly() ? 1 : 0), 0, ...desk);
+    return vis;
+  }
   const bar = [['schedule', 'Schedule', '▦'], ['chat', 'Chat', '✉︎'], ['lists', 'Lists', '✓'], ['recipes', 'Recipes', '❦'], ['tests', 'Training', '✎']]
     .filter(keep)
     .concat([['more', 'More', '☰']]);
@@ -10910,7 +10950,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${on('dialin') ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') ? it('drawer', 'Drawer count', '$') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
 }
 function setShop(t) {
