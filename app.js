@@ -7853,13 +7853,18 @@ function viewMaster() {
   };
   return `${back()}<h1>Master admin</h1><p class="sub" style="margin:-4px 4px 10px">Turn parts of the app on or off for ${esc(data.name || 'this shop')}. Changes reach everyone within a minute. Sign-in, Today, Team and Settings are always on.</p>
     ${L.some((f) => f.group === 'Financial tab') ? '' : '<div class="hint">Update the server to 5.43 for the Manager tab and Financial tab switches.</div>'}
-    ${groups.map((g) => `<h2>${esc(g)}</h2>${note[g] ? `<p class="sub" style="margin:-4px 4px 8px">${note[g]}</p>` : ''}<div class="card${g === 'Financial tab' && !on('financial') ? ' dim' : ''}">${L.filter((f) => f.group === g).map((f) => `<div class="row"><div class="txt"><b>${esc(f.name)}</b><div class="sub">${esc(f.desc)}</div></div><button class="tgl" data-feat="${esc(f.key)}" aria-pressed="${on(f.key)}" aria-label="${esc(f.name)}"><i></i></button></div>`).join('')}</div>`).join('')}`;
+    ${groups.map((g) => {
+      const ks = L.filter((f) => f.group === g).map((f) => f.key),
+        n = ks.filter((k) => on(k)).length,
+        st = n === ks.length ? 'true' : n ? 'mixed' : 'false';
+      return `<h2 class="mgrp"><span>${esc(g)}</span><span class="mgrpsw"><span class="sub">${n === ks.length ? 'All on' : n ? n + ' of ' + ks.length + ' on' : 'All off'}</span><button class="tgl" data-featgrp="${esc(g)}" aria-pressed="${st}" aria-label="Whole ${esc(g)} section"><i></i></button></span></h2>${note[g] ? `<p class="sub" style="margin:-4px 4px 8px">${note[g]}</p>` : ''}<div class="card${g === 'Financial tab' && !on('financial') ? ' dim' : ''}">${L.filter((f) => f.group === g).map((f) => `<div class="row"><div class="txt"><b>${esc(f.name)}</b><div class="sub">${esc(f.desc)}</div></div><button class="tgl" data-feat="${esc(f.key)}" aria-pressed="${on(f.key)}" aria-label="${esc(f.name)}"><i></i></button></div>`).join('')}</div>`;
+    }).join('')}`;
 }
 document.addEventListener('input', (e) => {
   if (e.target.matches && e.target.matches('[data-bill], [data-coins], [data-expected]')) drawerMath();
 });
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-dialnew], [data-dialsave], [data-drawersave], [data-feat]');
+  const b = e.target.closest && e.target.closest('[data-dialnew], [data-dialsave], [data-drawersave], [data-feat], [data-featgrp]');
   if (!b || !data) return;
   const d = b.dataset;
   if (d.dialnew !== undefined) {
@@ -7916,6 +7921,22 @@ document.addEventListener('click', async (e) => {
     DRAW.busy = false;
     if (r) toast('Count saved');
     render();
+  }
+  if (d.featgrp) {
+    // a whole section: all on → all off; otherwise (some or none on) → all on
+    const g = d.featgrp,
+      ks = (data.featureList || []).filter((f) => f.group === g).map((f) => f.key),
+      now = !ks.every((k) => on(k));
+    if (!ks.length || !confirm((now ? 'Turn on everything in ' : 'Turn off everything in ') + g + ' for everyone at this shop?')) return;
+    const ch = {};
+    ks.forEach((k) => {
+      ch[k] = now;
+      data.features[k] = now;
+    });
+    render();
+    const r = await act('setFeatures', { features: ch });
+    if (r) toast(g + (now ? ': all on' : ': all off'));
+    return;
   }
   if (d.feat) {
     const now = !on(d.feat);

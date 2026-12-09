@@ -4677,3 +4677,9 @@ h2.finsec button:focus-visible { outline: 2px solid var(--fin1); outline-offset:
 .findgran button { flex: 1 1 0; }
 /* Master admin: a group whose parent switch is off */
 .card.dim { opacity: 0.55; }
+/* Master admin: a section heading with its whole-section switch */
+h2.mgrp { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mgrpsw { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.mgrpsw .sub { font-size: 12px; }
+.tgl[aria-pressed="mixed"] { background: var(--ok); opacity: 0.6; }
+.tgl[aria-pressed="mixed"] i { left: 13px; }
