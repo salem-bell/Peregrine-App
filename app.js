@@ -10089,10 +10089,10 @@ function finPosView(span) {
       : none('Hourly Sales');
     const C = P.cls.rows || [],
       net = C.reduce((s, r) => s + (Number(r[3]) || 0), 0),
-      giftLike = C.filter((r) => /non-?sales|gift/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0);
+      giftLike = C.filter((r) => /non-?sales|gift/i.test(r[0])).reduce((s, r) => s + (Number(r[3]) || 0), 0); // Non-Sales Revenue = the Dual Pricing card surcharge
     mix = C.length
       ? `<div class="finmix">${C.map((r) => `<div class="fmrow"><div class="fmname">${esc(r[0])}</div><div class="fmbar"><span style="width:${Math.max(1, Math.min(100, Number(r[4]) || 0))}%"></span></div><div class="fmval"><b>${pm(Number(r[3]) || 0).replace(/\.\d\d$/, '')}</b> <span class="sub">${(Number(r[4]) || 0).toFixed(1)}%</span></div></div>`).join('')}</div>
-        <p class="sub" style="margin:8px 0 0">Net sales ${pm(net).replace(/\.\d\d$/, '')}. ${esc(P.cls.sub || '')}${giftLike ? `. <b>Non-sales revenue (${pm(giftLike)}) is usually gift cards sold</b> – that money is counted again as sales when the cards are spent, so leave it out when judging the period.` : ''}</p>`
+        <p class="sub" style="margin:8px 0 0">Net sales ${pm(net).replace(/\.\d\d$/, '')}. ${esc(P.cls.sub || '')}${giftLike ? `${P.cls.sub ? '. ' : ''}<b>Non-Sales Revenue (${pm(giftLike)}) is the Dual Pricing card surcharge</b> passed on to guests – it covers card fees, so leave it out when judging what the menu sold.` : ''}</p>`
       : none('revenue class');
     const I = (P.items.rows || []).slice(0, 10),
       CG = P.items.cogs || {},
@@ -10104,11 +10104,17 @@ function finPosView(span) {
     items = I.length
       ? `${costLine}<div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Net</th><th style="text-align:right">Cost %</th></tr></thead><tbody>${I.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc(r[2] || r[1] || '')}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0)}</td><td style="text-align:right">${pm(Number(r[6]) || 0)}</td><td style="text-align:right">${r[10] === '' || r[10] == null ? '<span class="sub">—</span>' : (Number(r[10]) || 0).toFixed(0) + '%'}</td></tr>`).join('')}</tbody></table></div><p class="sub" style="margin:6px 12px 10px">Top 10 by net sales. Cost % = the item's cost on the Menu COGS sheet × qty sold, against its net sales (— = not on the COGS sheet). ${esc(P.items.sub || '')}</p>`
       : none('Sales Summary by Item');
-    const Dd = P.disc.rows || [],
+    // "Credit Card Fee Adjustment" isn't a guest discount: it trims the Dual Pricing surcharge from 3% (Shift4's lowest) to 2%
+    const isFee = (n) => /fee adjust/i.test(String(n || '')),
+      Dd = (P.disc.rows || []).filter((r) => !isFee(r[0])),
+      Df = (P.disc.rows || []).filter((r) => isFee(r[0])),
       dt = Dd.reduce((s, r) => s + (Number(r[4]) || 0), 0),
+      fa = Df.reduce((s, r) => s + (Number(r[4]) || 0), 0),
+      sur = (P.items.fee && P.items.fee.surcharge) || 0,
       base = net - giftLike;
-    disc = Dd.length
-      ? `<div class="hint"><b>${pm(dt)} in discounts</b>${base > 0 ? ' – ' + ((dt / base) * 100).toFixed(1) + '% of net sales' : ''}. A discount used on almost every ticket is usually a setting, not a choice – check that one first.</div><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Discount</th><th style="text-align:right">Uses</th><th style="text-align:right">Cost</th></tr></thead><tbody>${Dd.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc([r[1], r[2]].filter(Boolean).join(' · '))}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0).toLocaleString()}</td><td style="text-align:right">${pm(Number(r[4]) || 0)}</td></tr>`).join('')}</tbody></table></div>`
+    const feeLine = sur || fa ? `<div class="hint"><b>Card fees:</b> ${sur ? 'Dual Pricing surcharge ' + pm(sur) : ''}${sur && fa ? ' − ' : ''}${fa ? 'fee adjustment ' + pm(fa) + ' (brings 3%, Shift4’s lowest, down to 2%)' : ''}${sur && fa ? ' = <b>' + pm(sur - fa) + '</b> kept to cover card fees' : ''}. Not counted as sales or discounts here.</div>` : '';
+    disc = Dd.length || feeLine
+      ? `${feeLine}${Dd.length ? `<div class="hint"><b>${pm(dt)} in guest discounts</b>${base > 0 ? ' – ' + ((dt / base) * 100).toFixed(1) + '% of net sales' : ''}.</div>` : ''}${Dd.length ? `<div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Discount</th><th style="text-align:right">Uses</th><th style="text-align:right">Cost</th></tr></thead><tbody>${Dd.map((r) => `<tr><td style="text-align:left">${esc(r[0])}<div class="sub">${esc([r[1], r[2]].filter(Boolean).join(' · '))}</div></td><td style="text-align:right">${Math.round(Number(r[3]) || 0).toLocaleString()}</td><td style="text-align:right">${pm(Number(r[4]) || 0)}</td></tr>`).join('')}</tbody></table></div>` : ''}`
       : none('Discount Summary');
     const X = P.tax.rows || [],
       taxed = X.reduce((s, r) => s + (Number(r[4]) || 0), 0),

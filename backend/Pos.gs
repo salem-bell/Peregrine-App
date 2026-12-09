@@ -313,11 +313,22 @@ function repPosHours_(ss, tz, from, to) {
     days: nd,
   };
 }
+/** Card fees aren't menu items: SkyTab rings the Dual Pricing card surcharge as an item (department "Surcharges",
+    revenue class "Non-Sales Revenue"), and the "Credit Card Fee Adjustment" discount trims it from 3% to 2% (Shift4's
+    lowest surcharge is 3%). Neither has a cost, so they stay out of item sales, COGS and guest discounts. */
+const posFeeItem_ = (name, dep) => /surcharge/i.test(String(dep || '')) || /^dual pricing$/i.test(String(name || '').trim());
+const posFeeDisc_ = (name) => /fee adjust/i.test(String(name || ''));
 function repPosItems_(ss, tz, from, to) {
   const P = posPick_(ss, tz, POS_TAB_.items, from, to),
-    I = {};
+    I = {},
+    fee = { n: 0, q: 0 };
   P.rows.forEach((r) => {
     const k = String(r[2]);
+    if (posFeeItem_(k, r[4])) {
+      fee.n += Number(r[8]) || 0;
+      fee.q += Number(r[5]) || 0;
+      return;
+    }
     const x = (I[k] = I[k] || { cls: r[3], dep: r[4], q: 0, g: 0, d: 0, n: 0 });
     x.q += Number(r[5]) || 0;
     x.g += Number(r[6]) || 0;
@@ -341,6 +352,7 @@ function repPosItems_(ss, tz, from, to) {
     });
   const notes = [C.err ? 'No costs: ' + C.err : 'Costs are from the Menu COGS sheet (cost per item × qty sold), matched by item name – where SkyTab has one item for hot and iced, the hot recipe’s cost is used. SkyTab’s own costs are not used.'];
   if (!C.err && miss) notes.push(miss + ' item' + (miss > 1 ? 's' : '') + ' sold aren’t on the Menu COGS sheet under the same name, so they have no cost.');
+  if (fee.n) notes.push('Dual Pricing (the card surcharge passed on to guests, $' + fee.n.toFixed(2) + ' on ' + Math.round(fee.q) + ' card payments) is left out: it isn’t a menu item and has no cost.');
   const totals = posSum_(rows, ['Total', '', ''], [3, 4, 5, 6], 100);
   if (totals) totals.push('', r2r_(mCost), mNet ? r2r_((mCost / mNet) * 100) : '');
   return {
@@ -351,6 +363,7 @@ function repPosItems_(ss, tz, from, to) {
     totals,
     notes,
     cogs: { cost: r2r_(mCost), net: r2r_(mNet), missing: miss, err: C.err || '' },
+    fee: { surcharge: r2r_(fee.n), uses: Math.round(fee.q) },
     periods: P.periods,
   };
 }
@@ -380,7 +393,10 @@ function repPosDisc_(ss, tz, from, to) {
   const rows = Object.keys(D)
     .sort((a, b) => D[b].a - D[a].a)
     .map((k) => [k, D[k].t, D[k].v, r2r_(D[k].q), r2r_(D[k].a)]);
-  return { sub: posCover_(P.periods), cols: ['Discount', 'Type', 'Value', 'Uses', 'Total'], rows, num: [3, 4], totals: posSum_(rows, ['Total', '', ''], [3, 4]), periods: P.periods };
+  const fk = Object.keys(D).filter(posFeeDisc_),
+    feeAdj = fk.reduce((a, k) => a + D[k].a, 0),
+    notes = fk.length ? [fk.join(', ') + ' ($' + feeAdj.toFixed(2) + ') isn’t a guest discount: it lowers the Dual Pricing card surcharge from 3% (the lowest Shift4 allows) to 2%.'] : [];
+  return { sub: posCover_(P.periods), cols: ['Discount', 'Type', 'Value', 'Uses', 'Total'], rows, num: [3, 4], totals: posSum_(rows, ['Total', '', ''], [3, 4]), notes, feeAdj: r2r_(feeAdj), periods: P.periods };
 }
 function repPosTax_(ss, tz, from, to) {
   const P = posPick_(ss, tz, POS_TAB_.tax, from, to);
