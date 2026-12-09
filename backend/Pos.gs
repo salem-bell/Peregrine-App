@@ -406,6 +406,15 @@ const posKey_ = (name) =>
     .replace(/&/g, 'and')
     .replace(/[^a-z0-9]+/g, '');
 const posBase_ = (name) => posKey_(String(name || '').replace(/\(.*?\)/g, ''));
+/** Looser still: also drops a leading Hot / Iced / Original / Traditional / Classic / House and a trailing "Coffee", so
+    SkyTab's "Chai", "Drip", "Lemonade" find the sheet's "Hot Chai", "Drip Coffee", "Original Lemonade". */
+const posLoose_ = (name) =>
+  posKey_(
+    String(name || '')
+      .replace(/\(.*?\)/g, ' ')
+      .replace(/^\s*((hot|iced|original|traditional|classic|house)\s+)+/i, '')
+      .replace(/\s+coffee\s*$/i, '')
+  );
 function posCogs_(ss) {
   let O;
   try {
@@ -414,7 +423,8 @@ function posCogs_(ss) {
     return { err: String(e.message || e), find: () => null };
   }
   const full = {},
-    base = {};
+    base = {},
+    loose = {};
   O.categories.forEach((c) =>
     c.items.forEach((it) => {
       if (it.cost == null) return;
@@ -423,6 +433,8 @@ function posCogs_(ss) {
         hot = /\bhot\b/i.test(it.name);
       if (!(k in full)) full[k] = it.cost;
       if (!(b in base) || (hot && !base[b].hot)) base[b] = { cost: it.cost, hot };
+      const l = posLoose_(it.name);
+      if (l && (!(l in loose) || (hot && !loose[l].hot))) loose[l] = { cost: it.cost, hot };
     })
   );
   const bases = Object.keys(base);
@@ -432,6 +444,8 @@ function posCogs_(ss) {
     if (!k) return null;
     if (k in full) return full[k];
     if (b in base) return base[b].cost;
+    const l = posLoose_(name);
+    if (l && l in loose) return loose[l].cost;
     const starts = bases.filter((x) => x.indexOf(b) === 0);
     return starts.length === 1 ? base[starts[0]].cost : null;
   };
