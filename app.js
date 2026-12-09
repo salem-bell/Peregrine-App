@@ -6121,8 +6121,8 @@ function toolUnits() {
 }
 
 /* ----- cupping records: saved in the sheet's Cuppings tab, revisited here, downloaded as a branded PDF ----- */
-const cupSaveCan = () => Number(data && data.version) >= 5.24 && can('cup'); // cupping records: Leads and Managers (Lead permission)
-const cupMine = () => can('cup');
+const cupSaveCan = () => Number(data && data.version) >= 5.24 && can('cup') && on('cupping'); // cupping records: Leads and Managers (Lead permission)
+const cupMine = () => can('cup') && on('cupping');
 const cupDay = (r) => (r.date ? shortDay(r.date) : '');
 function cupGroups() {
   const out = [];
@@ -7847,8 +7847,13 @@ function viewMaster() {
   if (!data.master) return viewMoreList();
   const L = data.featureList || [],
     groups = [...new Set(L.map((f) => f.group))];
+  const note = {
+    'Manager tab': 'What shows in the Manager tab. Payroll and Sales vs labor are under Time &amp; pay.',
+    'Financial tab': on('financial') ? 'Which blocks show on Manager › Financial. Turn off what this shop doesn’t use.' : 'Financial is off (Manager tab above), so none of these show until it’s back on.',
+  };
   return `${back()}<h1>Master admin</h1><p class="sub" style="margin:-4px 4px 10px">Turn parts of the app on or off for ${esc(data.name || 'this shop')}. Changes reach everyone within a minute. Sign-in, Today, Team and Settings are always on.</p>
-    ${groups.map((g) => `<h2>${esc(g)}</h2><div class="card">${L.filter((f) => f.group === g).map((f) => `<div class="row"><div class="txt"><b>${esc(f.name)}</b><div class="sub">${esc(f.desc)}</div></div><button class="tgl" data-feat="${esc(f.key)}" aria-pressed="${on(f.key)}" aria-label="${esc(f.name)}"><i></i></button></div>`).join('')}</div>`).join('')}`;
+    ${L.some((f) => f.group === 'Financial tab') ? '' : '<div class="hint">Update the server to 5.43 for the Manager tab and Financial tab switches.</div>'}
+    ${groups.map((g) => `<h2>${esc(g)}</h2>${note[g] ? `<p class="sub" style="margin:-4px 4px 8px">${note[g]}</p>` : ''}<div class="card${g === 'Financial tab' && !on('financial') ? ' dim' : ''}">${L.filter((f) => f.group === g).map((f) => `<div class="row"><div class="txt"><b>${esc(f.name)}</b><div class="sub">${esc(f.desc)}</div></div><button class="tgl" data-feat="${esc(f.key)}" aria-pressed="${on(f.key)}" aria-label="${esc(f.name)}"><i></i></button></div>`).join('')}</div>`).join('')}`;
 }
 document.addEventListener('input', (e) => {
   if (e.target.matches && e.target.matches('[data-bill], [data-coins], [data-expected]')) drawerMath();
@@ -9478,6 +9483,7 @@ const LEAD_KEYS = ['handoffs', 'dialin', 'drawer'];
 const mgrOwns = (k) => mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0));
 const tabName = () => (mgr() ? 'Manager' : 'Lead');
 const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
+const repOn = () => repCan() && on('reports'); // the Reports screen itself (Master admin can turn it off; Financial still runs its reports)
 function viewMgr() {
   const views = {
     sched: () => (on('schedule') && mgrCan('sched') ? back() + viewScheduleBuild('') : viewMgrHub()),
@@ -9487,7 +9493,7 @@ function viewMgr() {
     team: () => (mgrCan('team') ? viewTeam() : viewMgrHub()),
     setup: () => (mgr() ? viewSetup() : viewMgrHub()),
     master: () => (data.master ? viewMaster() : viewMgrHub()),
-    reports: () => (repCan() ? viewReports() : viewMgrHub()),
+    reports: () => (repOn() ? viewReports() : viewMgrHub()),
     cogs: () => (cogsCan() ? viewCogs() : viewMgrHub()),
     fin: () => (finCan() ? viewFin() : viewMgrHub()),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
@@ -9512,9 +9518,9 @@ function viewMgrHub() {
   ].join('');
   const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '');
   const numbers =
-    (finCan() ? item('fin', 'Financial', 'Sales and labor charts, sales tax, Sales vs. labor and all reports') : '') +
-    (!M && repCan() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
-    (repCan() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
+    (finCan() ? item('fin', 'Financial', repOn() ? 'Sales and labor charts, sales tax, Sales vs. labor and all reports' : 'Sales and labor charts, sales tax and Sales vs. labor') : '') +
+    (!M && repOn() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
+    (repOn() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
   const shopRows = (setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
@@ -9750,8 +9756,8 @@ document.addEventListener('click', (e) => {
    come from the "Sales history" tab (e.g. the Texas sales tax return). SkyTab's other reports (hourly, items, mix,
    discounts, tax) come from Pos.gs (server 5.41+). ---------- */
 const FIN = { d: null, busy: false, err: '', at: 0, key: '', hist: null, histAt: 0, tip: null, pos: null, posBusy: false, posErr: '', posAt: 0, posKey: '', sal: false };
-const finCan = () => mgr() && repCan() && Number(data.version) >= 5.29;
-const finPosCan = () => finCan() && Number(data.version) >= 5.41;
+const finCan = () => mgr() && repCan() && on('financial') && Number(data.version) >= 5.29;
+const finPosCan = () => finCan() && Number(data.version) >= 5.41 && FIN_POS.some((id) => finOn(id));
 const finHere = () => tab === 'mgr' && moreView === 'fin';
 /* The range and grouping are kept on this device. */
 const FIN_RANGES = [
@@ -9808,7 +9814,12 @@ let finShut = (() => {
     return {};
   }
 })();
+/* Master admin › Financial tab: each block can be switched off for the shop (server 5.43+; older servers show them all). */
+const FIN_KEYS = { tiles: 'finTiles', sales: 'finSales', sl: 'finLabor', dow: 'finDow', hours: 'finHours', selling: 'finMix', items: 'finItems', disc: 'finDisc', tax: 'finTax' };
+const FIN_POS = ['hours', 'selling', 'items', 'disc'];
+const finOn = (id) => !FIN_KEYS[id] || on(FIN_KEYS[id]);
 const finSec = (id, title, body) => {
+  if (!finOn(id)) return '';
   const shut = !!finShut[id];
   return `<h2 class="finsec"><button type="button" data-finsec="${id}" aria-expanded="${!shut}"><span class="finchev">${shut ? '▸' : '▾'}</span>${title}</button></h2>${shut ? '' : body}`;
 };
@@ -10102,7 +10113,7 @@ function viewFin() {
   const upd = FIN.busy || FIN.posBusy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const custom = finPick.rng === 'custom';
   const top = `${back()}<h1>Financial</h1>
-    <div class="finbar"><button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button><button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>
+    <div class="finbar">${repOn() ? '<button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button>' : ''}<button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>
     <div class="card finrange"><div class="finbox">
       <label class="f">Dates<select data-finrng>${FIN_RANGES.map(([k, n]) => `<option value="${k}" ${finPick.rng === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       ${custom ? `<div class="findates"><label class="f">From<input type="date" data-finfrom value="${esc(finPick.from || from)}" max="${T()}"></label><label class="f">To<input type="date" data-finto value="${esc(finPick.to || to)}" max="${T()}"></label></div>${finDaysIn(finPick.from || from, finPick.to || to) > 400 ? '<div class="hint">Up to 400 days at a time – showing the last 400.</div>' : ''}` : ''}
@@ -10168,8 +10179,10 @@ function viewFin() {
       ? `${lateN ? `<div class="hint"><b>${lateN} late return${lateN > 1 ? 's' : ''} cost ${pm(penT)}</b> in fees and penalties, on top of the timely-filing discount those months lost. Texas returns are due the 20th of the next month.</div>` : ''}<div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th style="text-align:left">Month</th><th style="text-align:right">Sales</th><th style="text-align:right">Paid</th><th style="text-align:left">Filed</th></tr></thead><tbody>${taxRows}</tbody></table></div></div>`
       : `<div class="card"><div class="empty">${hist.length ? 'No sales tax returns on the Sales history tab for these months (' + hist.length + ' on file – pick a longer range to see them).' : 'Add a "Sales history" tab to the sheet (Month, Total sales, Tax due, Late fees &amp; penalties, Timely discount, Amount paid, Filed, Due) to see your sales tax here.'}</div></div>`
   );
+  const none = Object.keys(FIN_KEYS).every((k) => !finOn(k));
+  if (none) return `${top}<div class="card"><div class="empty">Every Financial block is turned off. A Master Admin can turn them back on in Manager › Master admin › Financial tab.</div></div>`;
   return `${top}
-    ${tiles}
+    ${finOn('tiles') ? tiles : ''}
     <div class="finfold"><button type="button" class="linkbtn" data-finall="open">Open all</button> · <button type="button" class="linkbtn" data-finall="shut">Close all</button></div>
     ${finSec('sales', 'Sales over time', `<div class="card"><div class="finbox">${finBars('sales', sItems, { aria: 'Net sales by ' + per, labels: lbl, empty: 'No sales in this range yet.' })}
       <p class="sub" style="margin:6px 0 0">Net sales by ${per}. A lighter bar is a part ${per} (the range cuts it, or SkyTab days are missing).${gran === 'month' ? ' Whole months on the Sales history tab use those totals (sales tax return).' : ''}</p></div></div>`)}
@@ -10243,7 +10256,7 @@ document.addEventListener('click', (e) => {
 /* ---------- Manager › COGS: the Menu COGS and Prep COGS sheets, in the app. The sheets still do the math – the app
    writes only the cells you'd type in (names, ingredients, amounts, prices, pack sizes) and never a formula. ---------- */
 const CG = { sub: 'menu', d: null, busy: '', err: '', open: {}, item: null, ings: null, ing: null, prep: null, recipe: null, price: null, saving: false };
-const cogsCan = () => mgrCan('cogs') && Number(data.version) >= 5.3;
+const cogsCan = () => mgrCan('cogs') && on('cogs') && Number(data.version) >= 5.3;
 const cogsHere = () => tab === 'mgr' && moreView === 'cogs';
 const m4 = (x) => (x == null ? '—' : '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
 /* The COGS sheets work in oz. The app shows prices and amounts in the unit you pick (kept on this phone); f = that unit per oz. */

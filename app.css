@@ -4675,3 +4675,5 @@ h2.finsec button:focus-visible { outline: 2px solid var(--fin1); outline-offset:
 .finrange .f { margin-bottom: 4px; }
 .findates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .findgran button { flex: 1 1 0; }
+/* Master admin: a group whose parent switch is off */
+.card.dim { opacity: 0.55; }

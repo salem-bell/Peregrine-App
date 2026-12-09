@@ -38,6 +38,8 @@ function reports_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
   needCan_(me, 'reports', 'Reports');
+  // Master admin switches: Financial runs reports too, so with Reports off only Financial's runs go through
+  if (!feat_('reports') && (!feat_('financial') || call !== 'run')) needFeature_('reports');
   args = args || {};
   const admin = me.role === 'Manager'; // the Admin reports (audit log, raw tabs) stay with managers
   const tz = ss.getSpreadsheetTimeZone(),

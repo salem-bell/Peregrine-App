@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.42';
+const VERSION = '5.43';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1939,12 +1939,14 @@ function act_(ss, me, p, touched) {
       return drawerCount_(ss, me, p, tab);
     case 'saveCupping':
       need('cup', 'Cupping records');
+      needFeature_('cupping');
       return saveCupping_(ss, me, p, tab, isLead);
     case 'delCupping': {
       const sh = tab('Cuppings'),
         r = findRow_(sh, p.id);
       if (!r) return;
       need('cup', 'Cupping records');
+      needFeature_('cupping');
       sh.deleteRow(r);
       return;
     }
@@ -2205,7 +2207,7 @@ function act_(ss, me, p, touched) {
       // An approved swap that names both shifts (5.39+): the two shifts trade names and are published right away.
       // Checked first, so a swap that can't go through is never marked approved.
       let swap = null;
-      if (st === 'Approved' && qType === 'Swap' && sh.getLastColumn() >= 14) {
+      if (st === 'Approved' && qType === 'Swap' && feat_('swapPublish') && sh.getLastColumn() >= 14) {
         const q = sh.getRange(r, 1, 1, 14).getValues()[0],
           aId = String(q[11] || ''),
           partner = String(q[12] || '').trim(),
@@ -7712,7 +7714,7 @@ salesWhat_(days[d])
     });
     sales.getRange(2, 1, Math.max(1, sales.getLastRow() - 1), 1).setNumberFormat('@');
     dirty_(['Sales']);
-    tipPoolFromPos_(ss, got, tz);
+    if (feat_('tipImport')) tipPoolFromPos_(ss, got, tz);
   }
   return out;
 }
@@ -7800,9 +7802,23 @@ const FEATURES_ = [
   ['schedule', 'Schedule', 'Shifts, publishing, presets and the calendar feed', true, 'Scheduling'],
   ['availability', 'Availability', "When people can't work", true, 'Scheduling'],
   ['requests', 'Requests', 'Time off, swaps, covers and open shifts', true, 'Scheduling'],
+  ['swapPublish', 'Swaps update the schedule', 'An approved swap trades the two shifts and publishes right away', true, 'Scheduling'],
   ['timeclock', 'Time clock', 'Clock in and out, time sheets, labor', true, 'Time & pay'],
-  ['payroll', 'Payroll workbooks', 'Pay period timesheets and reimbursements', true, 'Time & pay'],
+  ['payroll', 'Payroll', 'Manager › Payroll (hours, tips, tip split, pay) and pay period workbooks', true, 'Time & pay'],
   ['sales', 'Sales vs labor', 'Daily POS sales import and labor %', true, 'Time & pay'],
+  ['tipImport', 'SkyTab tips to payroll', "The POS's daily tip total fills payroll's tip pool (days a manager typed are never changed)", true, 'Time & pay'],
+  ['reports', 'Reports', 'Manager › Reports: every report for any dates, as CSV or PDF', true, 'Manager tab'],
+  ['financial', 'Financial', 'Manager › Financial: sales, labor and POS numbers on charts', true, 'Manager tab'],
+  ['cogs', 'COGS', 'Manager › COGS: menu costs, ingredients and prep recipes', true, 'Manager tab'],
+  ['finTiles', 'Summary boxes', 'Sales, per open day, labor % and with salaries', true, 'Financial tab'],
+  ['finSales', 'Sales over time', 'Net sales by day, week or month', true, 'Financial tab'],
+  ['finLabor', 'Sales vs. labor', 'Sales and labor bars, labor % with and without salaries', true, 'Financial tab'],
+  ['finDow', 'Sales by day of the week', 'Average net sales on open days', true, 'Financial tab'],
+  ['finHours', 'Busiest hours', 'Average sales in each hour (POS Hourly Sales)', true, 'Financial tab'],
+  ['finMix', 'Sales mix', 'Sales by revenue class', true, 'Financial tab'],
+  ['finItems', 'Top items', 'Top 10 items with cost %', true, 'Financial tab'],
+  ['finDisc', 'Discounts', 'Discount uses and cost, POS tax check', true, 'Financial tab'],
+  ['finTax', 'Sales tax', 'Monthly returns from the Sales history tab', true, 'Financial tab'],
   ['lists', 'Checklists', 'Opening, mid, closing and side work lists', true, 'Shift'],
   ['prep', 'Prep requests', 'Ask the next shift to prep something', true, 'Shift'],
   ['handoff', 'Shift handoff', 'Required note at clock-out for the next shift', true, 'Shift'],
@@ -7810,6 +7826,7 @@ const FEATURES_ = [
   ['drawer', 'Drawer count', 'Count the drawer in the app; flags differences over $5', false, 'Shift'],
   ['inventory', 'Inventory', 'Counts and reorder', true, 'Shift'],
   ['tools', 'Tools', 'Coffee strength, ratios, dial-in helper, flavor wheel, cupping guide, drawer calculator, unit converter', true, 'Shift'],
+  ['cupping', 'Cupping records', 'Save cupping score sheets and download them as PDFs (Leads and Managers)', true, 'Shift'],
   ['chat', 'Messages', 'Channels, groups and direct messages', true, 'Team'],
   ['news', 'Announcements', 'Posts with must-acknowledge', true, 'Team'],
   ['recipes', 'Recipes', 'The recipe book and bar mode', true, 'Menu'],

@@ -15,6 +15,7 @@ function cogs_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
   needCan_(me, 'cogs', 'COGS');
+  needFeature_('cogs');
   args = args || {};
   const R = {
     overview: () => cogsOverview_(ss),
