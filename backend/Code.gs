@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.41';
+const VERSION = '5.42';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -7571,9 +7571,14 @@ function importSales_(ss) {
       pos = "Couldn't read it: " + String(e.message || e);
     }
     if (pos) {
-      log.getRange(i + 2, 4).setValue(pos);
+      const day = typeof posDaySales_ === 'function' ? posDaySales_(String(r[4]), fallback, tz) : {};
+      Object.keys(day).forEach((d) => {
+        got[d] = Object.assign({}, got[d], day[d], { from, id: String(r[5] || '') });
+      });
+      const also = Object.keys(day).length ? '; daily sales ' + Object.keys(day).map((d) => d + salesWhat_(day[d])).join(', ') : '';
+      log.getRange(i + 2, 4).setValue(pos + also);
       out.found++;
-      out.lines.push(String(r[2] || 'Report') + ': ' + pos + '.');
+      out.lines.push(String(r[2] || 'Report') + ': ' + pos + also + '.');
       return;
     }
     try {
@@ -7634,8 +7639,16 @@ salesWhat_(days[d])
             pos = "Couldn't read it: " + String(e.message || e);
           }
           if (pos) {
-            out.lines.push(f.getName() + ': ' + pos + '.');
-            logRows.push([when, subject, f.getName(), pos, text.slice(0, 45000), id]);
+            const day = typeof posDaySales_ === 'function' ? posDaySales_(text, fallback, tz) : {};
+            Object.keys(day).forEach((d) => {
+              got[d] =
+                !got[d] || !got[d].at || got[d].at <= when.getTime()
+                  ? Object.assign({}, got[d], day[d], { from: subject + ' · ' + f.getName(), id, at: when.getTime() })
+                  : Object.assign({}, day[d], got[d]);
+            });
+            const also = Object.keys(day).length ? '; daily sales ' + Object.keys(day).map((d) => d + salesWhat_(day[d])).join(', ') : '';
+            out.lines.push(f.getName() + ': ' + pos + also + '.');
+            logRows.push([when, subject, f.getName(), pos + also, text.slice(0, 45000), id]);
             return;
           }
           let days = {},

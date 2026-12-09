@@ -231,6 +231,23 @@ function posImport_(ss, text, fallback, tz, label) {
   const P = posParse_(text, fallback, tz);
   return P ? posWrite_(ss, P, label) : '';
 }
+/** The daily "Sales Report" Lighthouse sends is a Sales Summary by Item for one day; its Totals line is that day's net,
+    gross and discounts. So a one-day item report also fills the day's Sales row (as it did before item reports got their
+    own tab). Week or month item reports don't – they'd put a whole period's sales on one day. Returns {} when it isn't one. */
+function posDaySales_(text, fallback, tz) {
+  const rows = posRows_(text),
+    f = posFind_(rows);
+  if (!f || f.kind !== 'items') return {};
+  const [from, to] = posRange_(rows, fallback, tz);
+  if (from !== to) return {};
+  try {
+    const days = parseSalesCsv_(String(text), from, tz),
+      keys = Object.keys(days);
+    return keys.length === 1 && keys[0] === from ? days : {};
+  } catch (e) {
+    return {};
+  }
+}
 
 /* ---------- adding them up for any dates (Reports.gs) ---------- */
 /** The rows of a From/To tab that fall inside from–to, using each day once: the longest reports (a month, a week) go
