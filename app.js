@@ -10422,7 +10422,8 @@ function qbView(span) {
       <p class="sub" style="margin:8px 0 0">Goes to QuickBooks as an Expense. If that card or bank account is connected in QuickBooks, its transaction will show as a <b>Match</b> in Banking – match it instead of adding it, or it counts twice.</p></div></div>
     <h2 class="mgrp"><span>Logged here</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>
     <div class="card">${rows}</div>
-    <p class="sub" style="margin:8px 4px 0">Connected to <b>${esc(S.company || 'QuickBooks')}</b>${S.mode === 'sandbox' ? ' (test company)' : ''}. <button type="button" class="linkbtn" data-qb="disconnect">Disconnect</button> · <button type="button" class="linkbtn" data-qb="setup">Change keys</button></p>`);
+    <p class="sub" style="margin:8px 4px 0">Connected to <b>${esc(S.company || 'QuickBooks')}</b>${S.mode === 'sandbox' ? ' (test company)' : ''}. <button type="button" class="linkbtn" data-qb="disconnect">Disconnect</button> · <button type="button" class="linkbtn" data-qb="setup">Change keys</button></p>
+    <p class="sub" style="margin:4px 4px 0">Problem with QuickBooks in the app? Email <a href="mailto:salem@comorantcoffee.com?subject=Peregrine%20Team%20%E2%80%93%20QuickBooks">salem@comorantcoffee.com</a> and include any “Intuit ref” number from the error.</p>`);
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-qb],[data-qbcopy]');

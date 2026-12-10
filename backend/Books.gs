@@ -117,11 +117,13 @@ function qbToken_(form) {
     j = JSON.parse(res.getContentText());
   } catch (e) {}
   if (res.getResponseCode() !== 200 || !j.access_token) {
+    const tid = qbTid_(res);
+    console.warn('QuickBooks sign-in error ' + res.getResponseCode() + ' intuit_tid=' + tid);
     if (j.error === 'invalid_grant' && form.grant_type === 'refresh_token') {
       PROPS_().deleteProperty('QB_REFRESH');
       throw new Error('QuickBooks signed this app out – tap Connect QuickBooks again');
     }
-    throw new Error('QuickBooks sign-in failed: ' + (j.error_description || j.error || 'HTTP ' + res.getResponseCode()));
+    throw new Error('QuickBooks sign-in failed: ' + (j.error_description || j.error || 'HTTP ' + res.getResponseCode()) + (tid ? ' (Intuit ref ' + tid + ')' : ''));
   }
   return j;
 }
@@ -161,13 +163,26 @@ function qbCall_(method, path, body, retried) {
   try {
     j = JSON.parse(res.getContentText());
   } catch (e) {}
+  const tid = qbTid_(res);
   if (code >= 300 || j.Fault) {
     const f = j.Fault && j.Fault.Error && j.Fault.Error[0];
-    throw new Error('QuickBooks: ' + (f ? f.Detail || f.Message : 'HTTP ' + code));
+    console.warn('QuickBooks error ' + code + ' ' + method + ' ' + path.split('?')[0] + ' intuit_tid=' + tid);
+    throw new Error('QuickBooks: ' + (f ? f.Detail || f.Message : 'HTTP ' + code) + (tid ? ' (Intuit ref ' + tid + ')' : ''));
   }
+  if (tid) PROPS_().setProperty('QB_LAST_TID', tid + ' ' + new Date().toISOString());
   return j;
 }
 const qbGet_ = (path) => qbCall_('get', path);
+/** Intuit's transaction ID for a response (intuit_tid header) – their support asks for it when troubleshooting. */
+function qbTid_(res) {
+  try {
+    const h = res.getAllHeaders(),
+      k = Object.keys(h).find((x) => x.toLowerCase() === 'intuit_tid');
+    return k ? String(h[k]) : '';
+  } catch (e) {
+    return '';
+  }
+}
 function qbDisconnect_(ss, me) {
   try {
     UrlFetchApp.fetch('https://developer.api.intuit.com/v2/oauth2/tokens/revoke', {
