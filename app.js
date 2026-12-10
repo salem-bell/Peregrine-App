@@ -1789,6 +1789,7 @@ function viewToday() {
       : '';
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     <button class="gsbar" data-gsopen aria-label="Search everything"><span aria-hidden="true">⌕</span>Search recipes, checklists, people…</button>
+    ${typeof qbCan === 'function' && qbCan() ? '<button type="button" class="btn qbquick" data-more="books">＋ Log an expense</button>' : ''}
     ${pubHint}${stage() === 'new' ? '' : pushHint}${remindHint}${on('timeclock') ? clockCard() : ''}${handoffCard()}${firstWeekCard()}${forYouCard()}${on('timeclock') ? laborCard() : ''}${on('sales') ? salesCard() : ''}${on('prep') ? prepCard : ''}${dialCard()}
     ${unread.length && mgr() ? `<div class="card">${unread.slice(0, 3).map(annRow).join('')}</div>` : ''}
     ${chatN && mgr() ? `<div class="card">${rowBtn('data-tab="chat"', `<div class="txt"><b>${chatN} unread message${chatN > 1 ? 's' : ''}</b></div><span>›</span>`)}</div>` : ''}
@@ -9494,7 +9495,7 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books'];
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
 const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
@@ -9517,6 +9518,7 @@ function viewMgr() {
     reports: () => (repOn() ? viewReports() : viewMgrHub()),
     cogs: () => (cogsCan() ? viewCogs() : viewMgrHub()),
     fin: () => (finCan() ? viewFin() : viewMgrHub()),
+    books: () => (qbCan() ? viewBooks() : viewMgrHub()),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
     drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
@@ -9540,6 +9542,7 @@ function viewMgrHub() {
   const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '');
   const numbers =
     (finCan() ? item('fin', 'Financial', repOn() ? 'Sales and labor charts, sales tax, Sales vs. labor and all reports' : 'Sales and labor charts, sales tax and Sales vs. labor') : '') +
+    (qbCan() ? item('books', 'QuickBooks', 'Log an expense and send it to QuickBooks · profit and loss') : '') +
     (!M && repOn() && Number(data.version) >= 5.29 ? rowBtn('data-repgo="saleslabor"', '<div class="txt"><b>Sales vs. labor</b><div class="sub">Labor % by day, with and without manager salaries</div></div><span>›</span>') : '') +
     (repOn() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
@@ -9827,7 +9830,7 @@ function finRange() {
 const finDaysIn = (a, b) => Math.round((pd(b) - pd(a)) / 864e5) + 1;
 const finGran = (a, b) => finPick.gran || (finDaysIn(a, b) <= 31 ? 'day' : finDaysIn(a, b) <= 150 ? 'week' : 'month');
 /* Every section folds: tap its heading. Which ones are closed is kept on this device. */
-const FIN_SECS = ['sales', 'sl', 'dow', 'hours', 'selling', 'items', 'disc', 'tax', 'books'];
+const FIN_SECS = ['sales', 'sl', 'dow', 'hours', 'selling', 'items', 'disc', 'tax'];
 let finShut = (() => {
   try {
     return JSON.parse(load('fin-shut') || '{}') || {};
@@ -9836,7 +9839,7 @@ let finShut = (() => {
   }
 })();
 /* Master admin › Financial tab: each block can be switched off for the shop (server 5.43+; older servers show them all). */
-const FIN_KEYS = { tiles: 'finTiles', sales: 'finSales', sl: 'finLabor', dow: 'finDow', hours: 'finHours', selling: 'finMix', items: 'finItems', disc: 'finDisc', tax: 'finTax', books: 'finBooks' };
+const FIN_KEYS = { tiles: 'finTiles', sales: 'finSales', sl: 'finLabor', dow: 'finDow', hours: 'finHours', selling: 'finMix', items: 'finItems', disc: 'finDisc', tax: 'finTax' };
 const FIN_POS = ['hours', 'selling', 'items', 'disc'];
 const finOn = (id) => !FIN_KEYS[id] || on(FIN_KEYS[id]);
 const finSec = (id, title, body) => {
@@ -10217,7 +10220,7 @@ function viewFin() {
     ${finSec('dow', 'Sales by day of the week', `<div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'No SkyTab days in this range yet.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' day' + (open.length === 1 ? '' : 's') : ''}. Use it to staff the busy days.</p></div></div>`)}
     ${finPosView(span)}
     ${tax}
-    ${qbView(span)}`;
+    ${qbCan() ? `<div class="card">${rowBtn('data-more="books"', '<div class="txt"><b>QuickBooks</b><div class="sub">Log expenses and see the profit and loss</div></div><span>›</span>')}</div>` : ''}`;
 }
 function finSetRange() {
   finPickSave();
@@ -10278,11 +10281,6 @@ document.addEventListener('click', (e) => {
     FIN.posErr = '';
     finPosLoad(true);
   }
-  if (d.finreload !== undefined && typeof qbCan === 'function' && qbCan()) {
-    QB.stErr = QB.pnlErr = QB.listErr = '';
-    QB.pnlAt = 0;
-    qbStatus().then(() => (qbPnl(true), QB.st && QB.st.connected && !QB.acc && qbLists()));
-  }
   render();
 });
 
@@ -10290,7 +10288,8 @@ document.addEventListener('click', (e) => {
    Pull: QuickBooks' Profit and Loss for the same dates as the rest of the tab.
    Push: expenses logged here go to the sheet's "QB expenses" tab and on to QuickBooks as Expenses. ---------- */
 const QB = { st: null, stBusy: false, stErr: '', pnl: null, pnlKey: '', pnlAt: 0, pnlBusy: false, pnlErr: '', acc: null, exp: null, listBusy: false, listErr: '', setup: false, busy: '' };
-const qbCan = () => finCan() && mgr() && Number(data.version) >= 5.45 && finOn('books');
+const qbCan = () => !!data && finCan() && mgr() && Number(data.version) >= 5.45 && on('finBooks');
+const qbHere = () => tab === 'mgr' && moreView === 'books';
 const qbPost = (call, args) => post({ fn: 'books', token: TOKEN, call, args: args || {} });
 async function qbStatus() {
   if (QB.stBusy) return;
@@ -10302,7 +10301,7 @@ async function qbStatus() {
     QB.stErr = finFail(e);
   }
   QB.stBusy = false;
-  if (finHere()) render();
+  if (qbHere()) render();
 }
 async function qbPnl(force) {
   if (QB.pnlBusy || !QB.st || !QB.st.connected) return;
@@ -10319,7 +10318,7 @@ async function qbPnl(force) {
     QB.pnlErr = finFail(e);
   }
   QB.pnlBusy = false;
-  if (finHere()) render();
+  if (qbHere()) render();
 }
 async function qbLists(fresh) {
   if (QB.listBusy || !QB.st || !QB.st.connected) return;
@@ -10333,13 +10332,13 @@ async function qbLists(fresh) {
     QB.listErr = finFail(e);
   }
   QB.listBusy = false;
-  if (finHere()) render();
+  if (qbHere()) render();
 }
-function qbView(span) {
-  if (!qbCan()) return '';
+function viewBooks() {
   if (!QB.st && !QB.stBusy && !QB.stErr) setTimeout(qbStatus, 0);
   const S = QB.st,
-    sec = (body) => finSec('books', 'QuickBooks', body);
+    upd = QB.stBusy || QB.pnlBusy || QB.listBusy ? 'Loading…' : '',
+    sec = (body) => `${back()}<h1>QuickBooks</h1><div class="finbar"><button type="button" class="btn sm" data-qb="refresh" title="Refresh">↻ Refresh</button><span class="sub">${upd}</span></div>${body}`;
   if (!S) return sec(QB.stErr ? `<div class="hint">Couldn't check QuickBooks: ${esc(QB.stErr)} <button class="btn sm" data-qb="status">Try again</button></div>` : '<div class="hint">Checking QuickBooks…</div>');
   // 1. app keys
   if (!S.configured || QB.setup)
@@ -10362,9 +10361,11 @@ function qbView(span) {
     return sec(`<div class="card"><div class="finbox">
       <p style="margin:0 0 10px">Keys saved${S.mode === 'sandbox' ? ' (Development – test company)' : ''}. Now sign in to QuickBooks and pick the company. When it says it's connected, come back here and tap ↻ Refresh.</p>
       <div class="row" style="gap:8px;padding:0"><button type="button" class="btn go" data-qb="connect" ${QB.busy ? 'disabled' : ''}>${QB.busy === 'connect' ? 'Opening…' : 'Connect QuickBooks'}</button><button type="button" class="linkbtn" data-qb="setup">Change keys</button></div></div></div>`);
-  // 3. connected
+  // 3. connected: the expense form first (the reason managers come here), then what's logged, then the profit and loss
   const [from, to] = finRange(),
-    key = from + '|' + to;
+    key = from + '|' + to,
+    span = from === to ? shortDay(from) : shortDay(from) + ' – ' + shortDay(to),
+    custom = finPick.rng === 'custom';
   if (!QB.pnlBusy && !QB.pnlErr && (!QB.pnl || QB.pnlKey !== key || Date.now() - QB.pnlAt > 5 * 60e3)) setTimeout(qbPnl, 0);
   if (!QB.acc && !QB.listBusy && !QB.listErr) setTimeout(qbLists, 0);
   const P = QB.pnl && QB.pnlKey === key ? QB.pnl : null,
@@ -10416,14 +10417,19 @@ function qbView(span) {
         )
         .join('')
     : '<div class="empty">No expenses logged here yet.</div>';
-  return sec(`${pnl}
-    <h2 class="mgrp" style="margin-top:14px"><span>Log an expense</span></h2>
+  const dates = `<div class="card finrange"><div class="finbox">
+      <label class="f">Dates<select data-finrng>${FIN_RANGES.map(([k, n]) => `<option value="${k}" ${finPick.rng === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${custom ? `<div class="findates"><label class="f">From<input type="date" data-finfrom value="${esc(finPick.from || from)}" max="${T()}"></label><label class="f">To<input type="date" data-finto value="${esc(finPick.to || to)}" max="${T()}"></label></div>` : ''}
+      <div class="sub" style="margin-top:4px">${esc(span)} · the same dates as the Financial tab</div></div></div>`;
+  return sec(`<h2 class="mgrp"><span>Log an expense</span></h2>
     <div class="card"><div class="finbox">${form}
       <p class="sub" style="margin:8px 0 0">Goes to QuickBooks as an Expense. If that card or bank account is connected in QuickBooks, its transaction will show as a <b>Match</b> in Banking – match it instead of adding it, or it counts twice.</p></div></div>
     <h2 class="mgrp"><span>Logged here</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>
     <div class="card">${rows}</div>
+    <h2 class="mgrp" style="margin-top:14px"><span>Profit and loss</span></h2>
+    ${dates}${pnl}
     <p class="sub" style="margin:8px 4px 0">Connected to <b>${esc(S.company || 'QuickBooks')}</b>${S.mode === 'sandbox' ? ' (test company)' : ''}. <button type="button" class="linkbtn" data-qb="disconnect">Disconnect</button> · <button type="button" class="linkbtn" data-qb="setup">Change keys</button></p>
-    <p class="sub" style="margin:4px 4px 0">Problem with QuickBooks in the app? Email <a href="mailto:salem@comorantcoffee.com?subject=Peregrine%20Team%20%E2%80%93%20QuickBooks">salem@comorantcoffee.com</a> and include any “Intuit ref” number from the error.</p>`);
+    <p class="sub" style="margin:4px 4px 0">Problem with QuickBooks in the app? <a href="legal/privacy.html#contact" target="_blank" rel="noopener">Contact support</a> and include any “Intuit ref” number from the error.</p>`);
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-qb],[data-qbcopy]');
@@ -10431,6 +10437,13 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset;
   if (d.qbcopy) return copyText(d.qbcopy);
   const k = d.qb;
+  if (k === 'refresh') {
+    QB.stErr = QB.pnlErr = QB.listErr = '';
+    QB.pnlAt = 0;
+    await qbStatus();
+    if (QB.st && QB.st.connected) qbPnl(true), qbLists();
+    return;
+  }
   if (k === 'status') return (QB.stErr = ''), qbStatus();
   if (k === 'pnl') return (QB.pnlErr = ''), qbPnl(true);
   if (k === 'lists') return (QB.listErr = ''), qbLists(true);
