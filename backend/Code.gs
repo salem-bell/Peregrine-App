@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.49';
+const VERSION = '5.50';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1248,7 +1248,7 @@ const SECTIONS_ = {
   recipes: ['Recipes'],
   team: ['Users', 'Settings'],
   train: ['Training items', 'Trainees', 'Training log'],
-  dial: ['Dial-in'],
+  dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],
   cup: ['Cuppings'],
 };
@@ -1628,7 +1628,10 @@ function state_(ss, me, slim, have) {
       isMgr && ss.getSheetByName('Recipes') ? ss.getUrl() + '#gid=' + ss.getSheetByName('Recipes').getSheetId() : '';
   }
 
-  if (want('dial')) out.dialin = dialFor_(ss);
+  if (want('dial')) {
+    out.dialin = dialFor_(ss);
+    out.espresso = espressoProfiles_(ss);
+  }
   if (want('cup')) out.cuppings = P.cup ? cuppingsFor_(ss) : []; // cupping records: Leads and Managers only
   if (want('drawer')) {
     out.drawer = drawerFor_(ss, me);
@@ -4821,6 +4824,24 @@ function closerFollowup_(ss, me, p, tab, who, tz, today) {
     tab('Audit').appendRow([new Date(), who, 'Closing follow-up (' + how + ') to ' + picked.map((u) => String(u[0]).trim()).join(', ')]);
   } catch (e) {}
   return { ok: true, sent: picked.map((u) => String(u[0]).trim()), how };
+}
+/** The espressos on the Dial-in helper (Settings › Espresso 1/2 …; Manager › Setup › Espresso dial-in). Built-in until those rows exist. */
+function espressoProfiles_(ss) {
+  const rows = rv_(ss, 'Settings'),
+    has = rows.some((r) => /^Espresso 1 name$/.test(String(r[0]).trim()));
+  const D = {
+    1: { name: 'Timberline', by: 'Weight', dose: '18', out: '38-42', time: '26-30', notes: '' },
+    2: { name: 'Barrel Aged', by: 'Time', dose: '', out: '', time: '20-30', notes: 'It runs inconsistent, so the time range is wide.' },
+  };
+  const K = { name: 'name', by: 'controlled by', dose: 'dose (g)', out: 'weight out (g)', time: 'time (sec)', notes: 'notes' };
+  return [1, 2]
+    .map((n) => {
+      const o = {};
+      Object.keys(K).forEach((k) => (o[k] = has ? setting_(ss, 'Espresso ' + n + ' ' + K[k]) : D[n][k]));
+      o.by = /^t/i.test(o.by) ? 'Time' : 'Weight';
+      return o;
+    })
+    .filter((o) => o.name);
 }
 function presets_(ss, tz) {
   return splitList_(setting_(ss, 'Shift presets'))

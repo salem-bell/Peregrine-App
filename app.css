@@ -555,6 +555,11 @@ details.more summary {
   font-size: 0.9rem;
   margin-bottom: 12px;
 }
+.dhq {
+  font: 600 0.8rem/1.2 var(--body);
+  color: var(--muted, inherit);
+  margin: 4px 4px 6px;
+}
 .toast {
   position: fixed;
   left: 50%;

@@ -14,6 +14,18 @@
 
 /** Settings this file adds (Team › Set up and the first save both create the rows). */
 const SETUP_SETTINGS_ = [
+  ['Espresso 1 name', 'Timberline', 'The first espresso on the Dial-in helper. Blank hides it.'],
+  ['Espresso 1 controlled by', 'Weight', 'Weight: the grinder weighs the dose and baristas aim for the weight out and time. Time: the shot time is set on the machine and never changed.'],
+  ['Espresso 1 dose (g)', '18', 'What the grinder should dose. If the dose is off, the grinder needs calibrating. Blank if not checked.'],
+  ['Espresso 1 weight out (g)', '38-42', 'Target weight in the cup, as a range. Blank if not used.'],
+  ['Espresso 1 time (sec)', '26-30', 'Target shot time, as a range.'],
+  ['Espresso 1 notes', '', 'Anything else baristas should know, shown under the targets.'],
+  ['Espresso 2 name', 'Barrel Aged', 'The second espresso on the Dial-in helper. Blank hides it.'],
+  ['Espresso 2 controlled by', 'Time', 'Weight or Time (see Espresso 1).'],
+  ['Espresso 2 dose (g)', '', 'What the grinder should dose. Blank if not checked.'],
+  ['Espresso 2 weight out (g)', '', 'Target weight in the cup, as a range. Blank if not used.'],
+  ['Espresso 2 time (sec)', '20-30', 'Target shot time, as a range.'],
+  ['Espresso 2 notes', 'It runs inconsistent, so the time range is wide.', 'Anything else baristas should know, shown under the targets.'],
   ['Address', '', 'Street, city, state and ZIP. Shows wherever the Manual says {{address}}.'],
   ['Phone', '', "The shop's phone number. {{phone}} in the Manual."],
   ['Hours', '', 'Opening hours, e.g. Mon–Fri 6am–6pm · Sat 7am–6pm · Sun 7am–3pm. {{hours}} in the Manual.'],
@@ -178,6 +190,18 @@ const SETUP_GROUPS_ = [
       ['Closer follow-up task', 'text'],
       ['Prep options (not recipes)', 'list'],
     ],
+  },
+  {
+    name: 'Espresso dial-in',
+    desc: "The espressos on the Dial-in helper and their targets. Baristas only change the grind; ranges like 26-30.",
+    fields: [1, 2].flatMap((n) => [
+      ['Espresso ' + n + ' name', 'text'],
+      ['Espresso ' + n + ' controlled by', 'select:Weight|Time'],
+      ['Espresso ' + n + ' dose (g)', 'text'],
+      ['Espresso ' + n + ' weight out (g)', 'text'],
+      ['Espresso ' + n + ' time (sec)', 'text'],
+      ['Espresso ' + n + ' notes', 'text'],
+    ]),
   },
   {
     name: 'Reminders',

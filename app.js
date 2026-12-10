@@ -598,7 +598,7 @@ const SECTION_FIELDS = {
   recipes: ['recipes', 'recipeSheet'],
   team: ['users', 'pay', 'period', 'myPay', 'levels', 'trBadge', 'sales'],
   train: ['training', 'myTraining'],
-  dial: ['dialin'],
+  dial: ['dialin', 'espresso'],
   drawer: ['drawer', 'drawerBase'],
   cup: ['cuppings'],
 };
@@ -5415,14 +5415,14 @@ function viewDialIn() {
           .join('')}</select></label>`;
       })()
     : '';
-  const sp = espSpec();
+  const E = espNow(),
+    lastE = (E && L.find((x) => x.coffee === E.name)) || last;
   return `${DIAL.list ? `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="lists">‹ Checklists</button></div>` : shop() ? '<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="bar">‹ Bar Menu</button></div>' : back()}<h1>${DIAL.list ? 'Dial in espresso' : 'Dial-in log'}</h1>
-    ${sp ? `<div class="hint">Recipe (${esc(sp.name)}): <b>${esc(specLine(sp))}</b></div>` : ''}
     ${dialHelpBlock()}
     ${!dialCan() ? `<div class="card"><div class="empty">Dial-ins can't be logged from the shop iPad yet – this location's server (Code.gs ${esc(data.version || '?')}) needs updating to 5.09. Log it on your own phone for now.</div></div>` : `<h2>Log a dial-in</h2><p class="sub" style="margin:-4px 4px 8px">Log every time you adjust – each one keeps its time.</p><div class="card"><form class="stack" data-form="dialin" onsubmit="return false">${whoPick}
-      ${f('coffee', 'Coffee', 'list="dialcoffees" placeholder="House"', last.coffee)}<datalist id="dialcoffees">${coffees.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="trtwo">${f('grind', 'Grind setting', 'inputmode="decimal" placeholder="e.g. 4.2"', last.grind)}${f('dose', 'Dose (g)', 'type="number" step="0.1" inputmode="decimal"', espDose() || last.dose || '17.5')}</div>
-      <div class="trtwo">${f('yield', 'Yield (g)', 'type="number" step="0.1" inputmode="decimal"', last.yield || '')}${f('time', 'Time (sec)', 'type="number" step="1" inputmode="numeric"', '')}</div>
+      ${f('coffee', 'Coffee', 'list="dialcoffees" placeholder="House"', E ? E.name : last.coffee)}<datalist id="dialcoffees">${coffees.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <div class="trtwo">${f('grind', 'Grind setting', 'inputmode="decimal" placeholder="e.g. 4.2"', lastE.grind)}${f('dose', 'Dose (g)', 'type="number" step="0.1" inputmode="decimal"', E ? E.dose || lastE.dose || '' : espDose() || last.dose || '17.5')}</div>
+      <div class="trtwo">${f('yield', 'Yield (g)', 'type="number" step="0.1" inputmode="decimal"', lastE.yield || '')}${f('time', 'Time (sec)', 'type="number" step="1" inputmode="numeric"', '')}</div>
       ${f('note', 'Taste / notes', 'placeholder="e.g. balanced, a touch sour – went finer"', '')}
       <button class="btn go" data-dialsave ${DIAL.busy ? 'disabled' : ''}>${DIAL.busy ? 'Saving…' : 'Save'}</button></form></div>`}
     <h2>History</h2><div class="card">${
@@ -5766,7 +5766,7 @@ document.addEventListener('click', async (e) => {
 });
 
 /* ---------- tools (barista calculators and guides; nothing here saves to the sheet) ---------- */
-const TOOL = { v: '', val: {}, mode: { strength: 'filter', ratio: 'c2w' }, cat: -1, notes: [], st: {}, cups: { uni: [1, 1, 1, 1, 1], clean: [1, 1, 1, 1, 1], sweet: [1, 1, 1, 1, 1] }, cup: { start: 0, held: 0 }, dial: { taste: '', time: '' } };
+const TOOL = { v: '', val: {}, mode: { strength: 'filter', ratio: 'c2w' }, cat: -1, notes: [], st: {}, cups: { uni: [1, 1, 1, 1, 1], clean: [1, 1, 1, 1, 1], sweet: [1, 1, 1, 1, 1] }, cup: { start: 0, held: 0 }, dial: { esp: '', taste: '', time: '', out: '', dose: '' } };
 const TOOLS_LIST = [
   ['strength', '◉', 'Coffee strength', 'Ratio, TDS and extraction on a brewing chart'],
   ['ratio', '⚖', 'Ratio & batch', 'Coffee to water, water to coffee, cold brew'],
@@ -5932,46 +5932,97 @@ function toolRatio() {
 }
 
 /* ----- dial-in helper ----- */
-const DH_TASTE = [['sour', 'Sour / thin'], ['bitter', 'Bitter / harsh'], ['weak', 'Weak / watery'], ['strong', 'Too strong'], ['good', 'Tastes good']];
-const DH_TIME = [['fast', 'Fast'], ['on', 'On time'], ['slow', 'Slow']];
-function dialAdvice(ta, ti) {
-  if (!ta || !ti) return '';
-  const A = {
-    'sour|fast': ['Grind finer.', 'The water ran through too quickly and pulled out mostly acids. Go one step finer and pull again.'],
-    'sour|on': ['Pull a little more liquid.', 'Time is fine but it is under-extracted. Add 2–4 g to the yield. If it is still sour, go a touch finer.'],
-    'sour|slow': ['Check the puck first.', 'Sour and slow usually means channeling or a dose that is too high. Re-distribute, tamp level, check the dose on the scale, then pull again.'],
-    'bitter|fast': ['Fix the puck prep.', 'Bitter and fast is a sign of channeling – water found a crack. Distribute evenly, tamp level, wipe the basket rim, then pull again before touching the grinder.'],
-    'bitter|on': ['Pull a little less liquid.', 'Time is fine but it is over-extracted. Cut 2–4 g from the yield.'],
-    'bitter|slow': ['Grind coarser.', 'The shot ran long and pulled out harsh flavors. Go one step coarser.'],
-    'weak|fast': ['Grind finer.', 'Thin and fast – go finer so the shot builds more body.'],
-    'weak|on': ['Tighten the ratio.', 'Pull less liquid for the same dose (e.g. 2 g less), or add 0.5 g to the dose and keep the yield.'],
-    'weak|slow': ['Check the dose.', 'Weak but slow is unusual – weigh the dose and check for channeling before changing the grind.'],
-    'strong|fast': ['Pull a longer shot, a touch finer.', 'Add 2–4 g to the yield and go slightly finer so the time stays on target.'],
-    'strong|on': ['Loosen the ratio.', 'Pull a little more liquid for the same dose (2–4 g more).'],
-    'strong|slow': ['Grind coarser and pull longer.', 'Go a step coarser and add 2 g to the yield.'],
-  };
-  if (ta === 'good') return ti === 'on' ? `<b>Keep it.</b> Log the dial-in so the next shift starts here.` : `<b>Tastes good – trust it.</b> The time is ${ti === 'fast' ? 'fast' : 'slow'} for the recipe, so log it with a note and tell your Lead if it keeps drifting.`;
-  const a = A[ta + '|' + ti];
-  return `<b>${a[0]}</b> ${a[1]}`;
+/* ----- dial-in helper: baristas only change the grind. Water flow never changes; on a by-weight espresso the grinder
+   weighs the dose (off = calibrate the grinder), on a by-time espresso the shot time is set on the machine and never changed.
+   The espressos and their targets come from Manager › Setup › Espresso dial-in (server 5.50); built-in until then. ----- */
+const ESP_DEFAULT = [
+  { name: 'Timberline', by: 'Weight', dose: '18', out: '38-42', time: '26-30', notes: '' },
+  { name: 'Barrel Aged', by: 'Time', dose: '', out: '', time: '20-30', notes: 'It runs inconsistent, so the time range is wide.' },
+];
+const espProfiles = () => (data && Array.isArray(data.espresso) ? data.espresso : ESP_DEFAULT);
+const espRange = (t) => {
+  const m = String(t || '').match(/(\d+(?:\.\d+)?)\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)/);
+  if (m) return [Number(m[1]), Number(m[2])];
+  const one = String(t || '').match(/(\d+(?:\.\d+)?)/);
+  return one ? [Number(one[1]), Number(one[1])] : null;
+};
+const rangeTxt = (r, unit) => (r ? (r[0] === r[1] ? r[0] : r[0] + '–' + r[1]) + ' ' + unit : '');
+/** The espresso picked on the helper (remembered on this device). */
+function espNow() {
+  const P = espProfiles();
+  if (!P.length) return null;
+  const want = TOOL.dial.esp || load('pt-esp') || '';
+  return P.find((p) => p.name === want) || P[0];
 }
-/** The dial-in helper's taste/time picks and its next step – on the Dial-in log page (opened from the checklist's dial-in task). */
+const DH_TASTE = [['sour', 'Sour / thin'], ['weak', 'Weak / watery'], ['bitter', 'Bitter / harsh'], ['good', 'Tastes good']];
+/** The answer: grind finer, coarser, keep it – or, on a by-weight espresso with the dose off, calibrate the grinder. */
+function dialAdvice(D, E) {
+  if (!E) return '';
+  const tR = espRange(E.time),
+    oR = espRange(E.out),
+    weigh = E.by === 'Weight',
+    T = tR ? rangeTxt(tR, 'sec') : '',
+    O = oR ? rangeTxt(oR, 'g') : '';
+  if (weigh && E.dose && D.dose === 'off')
+    return `<b>Don't touch the grind – the grinder needs calibrating.</b> The dose should be ${esc(E.dose)} g. Tell a lead or manager, and dial in again once it's weighing ${esc(E.dose)} g.`;
+  const need = [tR && !D.time, weigh && oR && !D.out].some(Boolean); // the dose check is only needed when it's off
+  if (need) return '';
+  // what the numbers say: +1 finer, -1 coarser, 0 on target
+  const tv = D.time === 'fast' ? 1 : D.time === 'slow' ? -1 : 0,
+    ov = !weigh || !oR ? 0 : D.out === 'over' ? 1 : D.out === 'under' ? -1 : 0;
+  const finer = (why) => `<b>Grind finer – one step.</b> ${why} Pull another shot and check again.`,
+    coarser = (why) => `<b>Grind coarser – one step.</b> ${why} Pull another shot and check again.`;
+  if (tv && ov && tv !== ov)
+    return `<b>Pull one more shot before changing anything.</b> The time and the weight point different ways (${tv > 0 ? 'fast but light' : 'slow but heavy'}). If it happens again, tell a lead or manager – the grinder may need calibrating.`;
+  const dir = tv || ov;
+  if (dir > 0)
+    return finer(
+      (tv > 0 ? `It ran under ${tR[0]} sec` : `It came out over ${oR[1]} g`) +
+        (tv > 0 && ov > 0 ? ` and over ${oR[1]} g` : '') +
+        ' – the grind is too coarse.'
+    );
+  if (dir < 0)
+    return coarser(
+      (tv < 0 ? `It ran over ${tR[1]} sec` : `It came out under ${oR[0]} g`) +
+        (tv < 0 && ov < 0 ? ` and under ${oR[0]} g` : '') +
+        ' – the grind is too fine.'
+    );
+  // on target: taste decides
+  if (!D.taste) return '<p class="sub" style="margin:0">On target. How does it taste?</p>';
+  if (D.taste === 'good') return `<b>Keep it.</b> On target and tasting good – log the dial-in so the next shift starts here.`;
+  if (D.taste === 'bitter')
+    return `<b>Grind a touch coarser.</b> It's on target but bitter. Go the smallest step coarser – it should still land in ${[T, O].filter(Boolean).join(' and ')}.`;
+  return `<b>Grind a touch finer.</b> It's on target but ${D.taste === 'weak' ? 'thin' : 'sour'}. Go the smallest step finer – it should still land in ${[T, O].filter(Boolean).join(' and ')}.`;
+}
+/** The helper: pick the espresso, see its targets, answer what happened, get the grind change. */
 function dialHelpBlock() {
-  const D = TOOL.dial;
-  const seg = (k, opts) => `<div class="seg tlwrap">${opts.map(([v, n]) => `<button type="button" data-tldial="${k}:${v}" aria-pressed="${D[k] === v}">${n}</button>`).join('')}</div>`;
-  const adv = dialAdvice(D.taste, D.time);
-  return `<h2>Dial-in helper</h2><p class="sub" style="margin:-4px 4px 8px">Pull a shot, then pick how it tasted and ran.</p>${seg('taste', DH_TASTE)}${seg('time', DH_TIME)}
-    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Pick both to get a next step.</p>'}`;
+  const D = TOOL.dial,
+    P = espProfiles(),
+    E = espNow();
+  if (!E) return '';
+  const seg = (k, opts) => `<div class="seg tlwrap">${opts.map(([v, n]) => `<button type="button" data-tldial="${k}:${esc(v)}" aria-pressed="${D[k] === v}">${esc(n)}</button>`).join('')}</div>`;
+  const tR = espRange(E.time),
+    oR = espRange(E.out),
+    weigh = E.by === 'Weight';
+  const targets = [weigh && E.dose ? 'Grinder dose ' + esc(E.dose) + ' g' : '', oR && weigh ? rangeTxt(oR, 'g out') : '', tR ? rangeTxt(tR, 'sec') : ''].filter(Boolean).join(' · ');
+  const how = weigh
+    ? 'The grinder weighs the dose. Only change the grind.'
+    : 'The shot time is set on the machine – never change it. Only change the grind; it moves the weight and the time.';
+  const adv = dialAdvice(D, E);
+  return `<h2>Dial-in helper</h2>
+    ${P.length > 1 ? `<div class="seg tlwrap">${P.map((p) => `<button type="button" data-tldial="esp:${esc(p.name)}" aria-pressed="${p.name === E.name}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <div class="hint"><b>${esc(E.name)}</b>${targets ? ' · ' + targets : ''}<br>${how}${E.notes ? ' ' + esc(E.notes) : ''}</div>
+    ${weigh && E.dose ? `<h3 class="dhq">Dose on the scale</h3>${seg('dose', [['ok', esc(E.dose) + ' g'], ['off', 'Not ' + esc(E.dose) + ' g']])}` : ''}
+    ${tR ? `<h3 class="dhq">Shot time</h3>${seg('time', [['fast', 'Under ' + tR[0] + ' sec'], ['on', rangeTxt(tR, 'sec')], ['slow', 'Over ' + tR[1] + ' sec']])}` : ''}
+    ${weigh && oR ? `<h3 class="dhq">Weight out</h3>${seg('out', [['under', 'Under ' + oR[0] + ' g'], ['on', rangeTxt(oR, 'g')], ['over', 'Over ' + oR[1] + ' g']])}` : ''}
+    <h3 class="dhq">Taste</h3>${seg('taste', DH_TASTE)}
+    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Answer the questions above to get the next step.</p>'}`;
 }
 function toolDialHelp() {
-  const sp = espSpec(), D = TOOL.dial;
-  const seg = (k, opts) => `<div class="seg tlwrap">${opts.map(([v, n]) => `<button data-tldial="${k}:${v}" aria-pressed="${D[k] === v}">${n}</button>`).join('')}</div>`;
-  const adv = dialAdvice(D.taste, D.time);
-  return `${tBack()}<h1>Dial-in helper</h1>${sp ? `<div class="hint">Recipe (${esc(sp.name)}): <b>${esc(specLine(sp))}</b></div>` : ''}
-    <h2>How does it taste?</h2>${seg('taste', DH_TASTE)}<h2>How was the time?</h2>${seg('time', DH_TIME)}
-    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Pick both to get a next step.</p>'}
+  return `${tBack()}<h1>Dial-in helper</h1>${dialHelpBlock()}
     ${on('dialin') ? `<div class="btns" style="margin-bottom:12px"><button class="btn go" data-more="dialin">Log a dial-in</button></div>` : ''}
     <h2>Ground rules</h2><div class="card"><div class="row"><div class="txt sub">
-      Change <b>one thing at a time</b> and taste every shot. · Weigh the dose and the yield, every time. · Purge the grinder after changing the setting (a shot's worth). · Clean, dry basket; even distribution; level tamp. · Taste beats the timer: a great-tasting shot a few seconds off is still a great shot.</div></div></div>`;
+      The grind is the only thing baristas change – <b>one step at a time</b>, then pull again. · Water flow never changes. · Never change the shot time on a by-time espresso. · On a by-weight espresso, a dose that's off means the grinder needs calibrating – tell a lead or manager. · Purge a shot's worth after changing the grind, and taste every shot.</div></div></div>`;
 }
 
 /* ----- flavor wheel ----- */
@@ -6417,6 +6468,11 @@ document.addEventListener('click', (e) => {
   }
   if (d.tldial) {
     const [g, m] = d.tldial.split(':');
+    if (g === 'esp') {
+      if (m !== (espNow() || {}).name) TOOL.dial = { esp: m, taste: '', time: '', out: '', dose: '' };
+      save('pt-esp', m);
+      return render();
+    }
     TOOL.dial[g] = TOOL.dial[g] === m ? '' : m;
     return render();
   }
