@@ -15,7 +15,7 @@
  */
 const QB_MINOR_ = 75;
 const QB_TAB_ = 'QB expenses';
-const QB_HEAD_ = ['ID', 'Date', 'Vendor', 'Amount', 'Category', 'Category ID (do not edit)', 'Paid from', 'Paid from ID (do not edit)', 'Note', 'Added by', 'Added at', 'QuickBooks ID', 'Sent at'];
+const QB_HEAD_ = ['ID', 'Date', 'Vendor', 'Amount', 'Category', 'Category ID (do not edit)', 'Paid from', 'Paid from ID (do not edit)', 'Note', 'Added by', 'Added at', 'QuickBooks ID', 'Sent at', 'Receipt'];
 
 function books_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
@@ -35,6 +35,7 @@ function books_(token, call, args) {
     addExpense: () => qbAddExpense_(ss, me, args),
     sendExpense: () => qbSendExpense_(ss, me, String(args.id || '')),
     delExpense: () => qbDelExpense_(ss, me, String(args.id || '')),
+    readReceipt: () => qbReadReceipt_(ss, me, args),
   }[call];
   if (!R) throw new Error('Unknown QuickBooks request');
   return Object.assign({ ok: true }, R());
@@ -195,7 +196,7 @@ function qbDisconnect_(ss, me) {
   } catch (e) {}
   ['QB_REFRESH', 'QB_REALM', 'QB_COMPANY', 'QB_CONNECTED'].forEach((k) => PROPS_().deleteProperty(k));
   CACHE_().remove('QB_ACCESS');
-  CACHE_().remove('QB_ACCTS');
+  CACHE_().remove('QB_ACCTS2');
   qbAudit_(ss, me, 'QuickBooks: disconnected');
   return qbStatus_(ss);
 }
@@ -242,21 +243,43 @@ function qbPnl_(a) {
 }
 
 /* ---------- accounts for the expense form (kept an hour) ---------- */
+/* Only what comes up in a day's running of the shop: supplies, food and drink costs, small tools, repairs, office,
+   marketing, meals, shipping, fuel. Taxes, licenses, fees, payroll, rent, insurance and the like are left to QuickBooks. */
+const QB_OPS_SUB_ = ['SuppliesMaterials', 'SuppliesMaterialsCogs', 'OfficeGeneralAdministrativeExpenses', 'OfficeExpenses', 'RepairMaintenance', 'AdvertisingPromotional', 'EntertainmentMeals', 'PromotionalMeals', 'TravelMeals', 'Auto', 'ShippingFreightDelivery', 'ShippingFreightDeliveryCos', 'OtherCostsOfServiceCos'];
+const QB_OPS_NAME_ = /suppl|small tools|tools|equipment|repair|mainten|office|advertis|marketing|meal|food|milk|dairy|coffee|\btea\b|bever|syrup|bakery|pastr|ingredient|\bcups?\b|paper|dispos|clean|janitor|shipping|deliver|postage|\bgas\b|fuel|auto|mileage|cost of goods|cogs|merchandise|inventory/i;
+const QB_NOT_OPS_ = /tax|licen|fee|interest|payroll|wage|salar|\brent\b|building|lease|insur|depreci|amortiz|bank|penalt|legal|professional|commission|contribut|charit|uncategor|accountant|loan|owner|draw|utilit|subscri|software|dues/i;
 function qbAccounts_(fresh) {
   const c = CACHE_();
   if (!fresh) {
-    const hit = c.get('QB_ACCTS');
+    const hit = c.get('QB_ACCTS2');
     if (hit) return JSON.parse(hit);
   }
-  const q = (where) => (qbGet_('/query?query=' + encodeURIComponent('select Id, Name, FullyQualifiedName, AccountType from Account where ' + where + ' maxresults 1000')).QueryResponse.Account || []),
-    pick = (x) => ({ id: String(x.Id), name: String(x.FullyQualifiedName || x.Name), type: String(x.AccountType) }),
+  const q = (where) => (qbGet_('/query?query=' + encodeURIComponent('select * from Account where ' + where + ' maxresults 1000')).QueryResponse.Account || []),
     byName = (x, y) => (x.name < y.name ? -1 : 1);
-  const out = {
-    categories: q("AccountType in ('Expense', 'Cost of Goods Sold', 'Other Expense') and Active = true").map(pick).sort(byName),
-    payFrom: q("AccountType in ('Bank', 'Credit Card') and Active = true").map(pick).sort(byName),
-  };
+  const cats = q("AccountType in ('Expense', 'Cost of Goods Sold', 'Other Expense') and Active = true")
+    .filter((x) => {
+      const n = String(x.FullyQualifiedName || x.Name);
+      if (QB_NOT_OPS_.test(n)) return false;
+      return x.AccountType === 'Cost of Goods Sold' || QB_OPS_SUB_.indexOf(String(x.AccountSubType)) >= 0 || QB_OPS_NAME_.test(n);
+    })
+    .map((x) => ({ id: String(x.Id), name: String(x.FullyQualifiedName || x.Name), type: String(x.AccountType) }))
+    .sort(byName);
+  // Paid from: the checking account (debit card), the credit card ending 2267, and cash – nothing else
+  const pay = [];
+  q("AccountType in ('Bank', 'Credit Card') and Active = true").forEach((x) => {
+    const n = String(x.FullyQualifiedName || x.Name),
+      num = String(x.AcctNum || ''),
+      sub = String(x.AccountSubType || '');
+    let kind = '';
+    if (x.AccountType === 'Credit Card' && /2267/.test(n + ' ' + num)) kind = 'card';
+    else if (x.AccountType === 'Bank' && (sub === 'CashOnHand' || /\bcash\b|petty/i.test(n))) kind = 'cash';
+    else if (x.AccountType === 'Bank' && sub === 'Checking' && !/saving/i.test(n)) kind = 'debit';
+    if (kind) pay.push({ id: String(x.Id), name: n + (kind === 'debit' ? ' (debit)' : kind === 'card' && !/2267/.test(n) ? ' ••2267' : ''), type: String(x.AccountType), kind });
+  });
+  pay.sort((a, b) => ['debit', 'card', 'cash'].indexOf(a.kind) - ['debit', 'card', 'cash'].indexOf(b.kind));
+  const out = { categories: cats, payFrom: pay, noCash: !pay.some((p) => p.kind === 'cash') };
   try {
-    c.put('QB_ACCTS', JSON.stringify(out), 3600);
+    c.put('QB_ACCTS2', JSON.stringify(out), 3600);
   } catch (e) {}
   return out;
 }
@@ -268,7 +291,7 @@ function qbSheet_(ss) {
     sh = ss.insertSheet(QB_TAB_);
     sh.getRange(1, 1, 1, QB_HEAD_.length).setValues([QB_HEAD_]).setFontWeight('bold');
     sh.setFrozenRows(1);
-  }
+  } else if (sh.getRange(1, QB_HEAD_.length).getValue() !== QB_HEAD_[QB_HEAD_.length - 1]) sh.getRange(1, 1, 1, QB_HEAD_.length).setValues([QB_HEAD_]).setFontWeight('bold');
   return sh;
 }
 function qbExpenseRows_(ss) {
@@ -279,7 +302,7 @@ function qbExpenseRows_(ss) {
   return sh
     .getRange(2, 1, sh.getLastRow() - 1, QB_HEAD_.length)
     .getValues()
-    .map((r, i) => ({ row: i + 2, id: String(r[0]), date: d(r[1]), vendor: String(r[2]), amount: Number(r[3]) || 0, cat: String(r[4]), catId: String(r[5]), from: String(r[6]), fromId: String(r[7]), note: String(r[8]), by: String(r[9]), qbId: String(r[11]), sent: r[12] instanceof Date ? r[12].toISOString() : String(r[12] || '') }))
+    .map((r, i) => ({ row: i + 2, id: String(r[0]), date: d(r[1]), vendor: String(r[2]), amount: Number(r[3]) || 0, cat: String(r[4]), catId: String(r[5]), from: String(r[6]), fromId: String(r[7]), note: String(r[8]), by: String(r[9]), qbId: String(r[11]), sent: r[12] instanceof Date ? r[12].toISOString() : String(r[12] || ''), receipt: String(r[13] || '') }))
     .filter((x) => x.id);
 }
 function qbAddExpense_(ss, me, a) {
@@ -289,17 +312,23 @@ function qbAddExpense_(ss, me, a) {
   if (!a.catId) throw new Error('Pick a category');
   if (!a.fromId) throw new Error('Pick what it was paid from');
   const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  let receipt = '';
+  if (a.receiptId)
+    try {
+      receipt = DriveApp.getFileById(String(a.receiptId)).getUrl();
+    } catch (e) {}
   const id = newId_(10),
     lock = LOCK_();
   lock.waitLock(20000);
   try {
-    qbSheet_(ss).appendRow([id, String(a.date), clip(a.vendor, 100), amt, clip(a.cat, 200), String(a.catId), clip(a.from, 200), String(a.fromId), clip(a.note, 500), me.name, new Date(), '', '']);
+    qbSheet_(ss).appendRow([id, String(a.date), clip(a.vendor, 100), amt, clip(a.cat, 200), String(a.catId), clip(a.from, 200), String(a.fromId), clip(a.note, 500), me.name, new Date(), '', '', receipt]);
   } finally {
     lock.releaseLock();
   }
   if (a.send) {
     try {
-      qbSendExpense_(ss, me, id);
+      const r = qbSendExpense_(ss, me, id);
+      return { id, attachErr: r.attachErr, rows: r.rows };
     } catch (e) {
       return { id, sendError: String(e.message || e), rows: qbExpenseRows_(ss).slice(-60).reverse() };
     }
@@ -327,6 +356,13 @@ function qbSendExpense_(ss, me, id) {
       Line: [{ DetailType: 'AccountBasedExpenseLineDetail', Amount: x.amount, Description: memo.slice(0, 4000), AccountBasedExpenseLineDetail: { AccountRef: { value: x.catId } } }],
     });
     const qid = String((res.Purchase && res.Purchase.Id) || '');
+    let attachErr = '';
+    if (qid && x.receipt)
+      try {
+        qbAttach_(qid, x.receipt);
+      } catch (e) {
+        attachErr = String(e.message || e);
+      }
     const lock = LOCK_();
     lock.waitLock(20000);
     try {
@@ -336,7 +372,7 @@ function qbSendExpense_(ss, me, id) {
       lock.releaseLock();
     }
     qbAudit_(ss, me, 'QuickBooks: sent expense ' + x.vendor + ' $' + x.amount + ' (QuickBooks #' + qid + ')');
-    return { qbId: qid, rows: qbExpenseRows_(ss).slice(-60).reverse() };
+    return { qbId: qid, attachErr, rows: qbExpenseRows_(ss).slice(-60).reverse() };
   } finally {
     c.remove(mark);
   }
@@ -354,4 +390,136 @@ function qbDelExpense_(ss, me, id) {
     lock.releaseLock();
   }
   return { rows: qbExpenseRows_(ss).slice(-60).reverse() };
+}
+
+/* ---------- receipts: saved to the shop's Drive (Receipts folder), read with Google Drive's text recognition, and the
+   expense form filled in with what it found. The photo goes on the QuickBooks expense as an attachment when it's sent. ---------- */
+function qbReadReceipt_(ss, me, a) {
+  const m = /^data:(image\/(?:jpeg|png|webp|heic));base64,(.+)$/.exec(String(a.photo || ''));
+  if (!m) throw new Error('That photo couldn’t be read – try again');
+  const tz = ss.getSpreadsheetTimeZone(),
+    blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'Receipt ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HHmmss') + ' ' + me.name + (m[1] === 'image/png' ? '.png' : '.jpg'));
+  const file = DriveApp.getFolderById(shopFolder_(ss, 'Receipts folder', 'Receipts')).createFile(blob);
+  let text = '';
+  const tok = APP_().getOAuthToken(),
+    api = 'https://www.googleapis.com/drive/v3/files/';
+  try {
+    const cp = UrlFetchApp.fetch(api + file.getId() + '/copy?ocrLanguage=en&fields=id', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ name: 'OCR tmp', mimeType: 'application/vnd.google-apps.document' }),
+      headers: { Authorization: 'Bearer ' + tok },
+      muteHttpExceptions: true,
+    });
+    const doc = JSON.parse(cp.getContentText() || '{}');
+    if (doc.id) {
+      text = UrlFetchApp.fetch(api + doc.id + '/export?mimeType=text/plain', { headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true }).getContentText();
+      UrlFetchApp.fetch(api + doc.id, { method: 'delete', headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
+    }
+  } catch (e) {
+    console.warn('Receipt OCR: ' + e);
+  }
+  let acc = { categories: [], payFrom: [] };
+  try {
+    acc = qbAccounts_(false);
+  } catch (e) {}
+  const sug = qbParseReceipt_(String(text || ''), acc, qbExpenseRows_(ss), Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'));
+  return { receiptId: file.getId(), receiptUrl: file.getUrl(), read: !!String(text).trim(), suggest: sug };
+}
+function qbParseReceipt_(text, acc, rows, today) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean),
+    out = { found: [] },
+    money = (l) => (l.match(/-?\$?\s?\d{1,3}(?:,\d{3})*\.\d{2}\b|-?\$?\s?\d+\.\d{2}\b/g) || []).map((x) => Number(x.replace(/[$,\s]/g, ''))).filter((v) => v > 0 && v < 20000);
+  // amount: the grand total line (not subtotal/tax/savings), else the next line's number, else the biggest amount
+  let amt = null;
+  const strong = /(grand\s*total|amount\s*due|balance\s*due|total\s*due|^total\b|\btotal\s*(sale|amount|usd|\$)?\s*[:$]?\s*[\d$]|\btotal$)/i,
+    weak = /sub\s*-?\s*total|tax|saving|discount|items?\s*sold|# ?items|tip|change|tendered|points/i;
+  lines.forEach((l, i) => {
+    if (!strong.test(l) || weak.test(l)) return;
+    const v = money(l).concat(money(l).length ? [] : money(lines[i + 1] || ''));
+    if (v.length) amt = v[v.length - 1];
+  });
+  if (amt == null) {
+    const all = lines.flatMap(money);
+    if (all.length) amt = Math.max.apply(null, all);
+  } else out.found.push('amount');
+  if (amt != null) out.amount = amt.toFixed(2);
+  // date
+  const mon = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 },
+    pad = (n) => String(n).padStart(2, '0'),
+    okDate = (y, mo, d) => {
+      if (y < 100) y += 2000;
+      const s = y + '-' + pad(mo) + '-' + pad(d);
+      return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && s <= today && s >= String(Number(today.slice(0, 4)) - 1) + today.slice(4) ? s : '';
+    };
+  for (const l of lines) {
+    let m, s = '';
+    if ((m = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(l))) s = okDate(+m[1], +m[2], +m[3]);
+    else if ((m = /\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/.exec(l))) s = okDate(+m[3], +m[1], +m[2]);
+    else if ((m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(20\d\d)\b/i.exec(l))) s = okDate(+m[3], mon[m[1].toLowerCase()], +m[2]);
+    if (s) {
+      out.date = s;
+      out.found.push('date');
+      break;
+    }
+  }
+  // vendor: one used before, a known chain, or the first line that looks like a name
+  const known = rows.map((r) => r.vendor).filter(Boolean),
+    chains = ['Costco', "Sam's Club", 'Sysco', 'Restaurant Depot', 'WebstaurantStore', 'Walmart', 'Target', 'Kroger', 'H-E-B', 'Tom Thumb', 'Aldi', 'Whole Foods', 'Trader Joe', 'Home Depot', "Lowe's", 'Ace Hardware', 'Harbor Freight', 'Staples', 'Office Depot', 'USPS', 'UPS', 'FedEx', 'Amazon', 'Shell', 'Exxon', 'Chevron', 'QuikTrip', '7-Eleven', 'Walgreens', 'CVS', 'Central Market', 'Sprouts', 'Dollar Tree', 'Michaels', 'Hobby Lobby'],
+    top = lines.slice(0, 10).join(' ').toLowerCase().replace(/[^a-z0-9 ]/g, ''),
+    norm = (v) => v.toLowerCase().replace(/[^a-z0-9 ]/g, '');
+  let vendor = known.concat(chains).find((v) => norm(v).length > 2 && top.indexOf(norm(v)) >= 0) || '';
+  if (!vendor) {
+    const l = lines.slice(0, 6).find((x) => /[a-z]{3}/i.test(x) && !/receipt|welcome|thank|store\s*#|\d{3}[-.)\s]\d{3}|street|\bst\b|\bave\b|\brd\b|\bblvd\b|suite|www\.|http|invoice|order/i.test(x));
+    if (l) vendor = l.length > 40 ? l.slice(0, 40) : l;
+    if (vendor && vendor === vendor.toUpperCase()) vendor = vendor.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  } else out.found.push('vendor');
+  if (vendor) out.vendor = vendor;
+  // category: what this vendor was booked to last time, else a guess from the kind of store
+  const cats = acc.categories || [],
+    findCat = (re) => cats.find((c) => re.test(c.name));
+  const prev = vendor ? rows.find((r) => norm(r.vendor) === norm(vendor) && r.catId) : null;
+  let cat = prev && cats.some((c) => c.id === prev.catId) ? cats.find((c) => c.id === prev.catId) : null;
+  if (!cat) {
+    const v = norm(vendor + ' ' + top);
+    const guess = [
+      [/home depot|lowes|ace hardware|harbor freight|hardware/, /repair|mainten|small tools|tools|equipment/i],
+      [/\busps\b|\bups\b|fedex|postage|shipping/, /shipping|postage|deliver/i],
+      [/shell|exxon|chevron|quiktrip|7eleven|fuel|gasoline/, /fuel|\bgas\b|auto|mileage/i],
+      [/staples|office depot|officemax/, /office/i],
+      [/canva|meta|facebook|instagram|vistaprint|google ads/, /advertis|marketing/i],
+      [/costco|sams club|sysco|restaurant depot|webstaurant|walmart|target|kroger|\bheb\b|tom thumb|aldi|whole foods|central market|sprouts|dollar tree/, /suppl/i],
+      [/\bmilk\b|dairy|creamer/, /dairy|milk|cost of goods|cogs/i],
+    ].find(([vre]) => vre.test(v));
+    cat = (guess && findCat(guess[1])) || null;
+  }
+  if (cat) (out.catId = cat.id), out.found.push('category');
+  // paid with: the card ending 2267, cash, or the debit card
+  const pay = acc.payFrom || [],
+    t = text.toLowerCase(),
+    byKind = (k) => pay.find((p) => p.kind === k);
+  const p = /2267/.test(t) ? byKind('card') : /\bcash\b|change due/.test(t) ? byKind('cash') : /debit/.test(t) ? byKind('debit') : null;
+  if (p) (out.fromId = p.id), out.found.push('paid from');
+  return out;
+}
+/** Put the receipt photo on the QuickBooks expense (Attachable upload). */
+function qbAttach_(purchaseId, url) {
+  const id = (String(url).match(/[-\w]{25,}/) || [])[0];
+  if (!id) return;
+  const f = DriveApp.getFileById(id),
+    blob = f.getBlob(),
+    type = blob.getContentType() || 'image/jpeg',
+    name = f.getName().replace(/[^\w .-]/g, '') || 'receipt.jpg',
+    b = 'shop' + newId_(16),
+    meta = JSON.stringify({ AttachableRef: [{ EntityRef: { type: 'Purchase', value: purchaseId } }], FileName: name, ContentType: type }),
+    head = '--' + b + '\r\nContent-Disposition: form-data; name="file_metadata_01"; filename="attachment.json"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + b + '\r\nContent-Disposition: form-data; name="file_content_01"; filename="' + name + '"\r\nContent-Type: ' + type + '\r\n\r\n',
+    tail = '\r\n--' + b + '--\r\n';
+  const res = UrlFetchApp.fetch(qbBase_() + '/v3/company/' + qbProp_('QB_REALM') + '/upload?minorversion=' + QB_MINOR_, {
+    method: 'post',
+    contentType: 'multipart/form-data; boundary=' + b,
+    payload: Utilities.newBlob(head).getBytes().concat(blob.getBytes()).concat(Utilities.newBlob(tail).getBytes()),
+    headers: { Accept: 'application/json', Authorization: 'Bearer ' + qbAccess_() },
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() >= 300) throw new Error('the receipt didn’t attach in QuickBooks (HTTP ' + res.getResponseCode() + (qbTid_(res) ? ', Intuit ref ' + qbTid_(res) : '') + ')');
 }

@@ -10380,10 +10380,10 @@ function viewBooks() {
     pnl = `<div class="fintiles">${tile('Income', money(P.income), '')}${tile('Cost of goods', money(P.cogs), pct(P.cogs))}${tile('Expenses', money(P.expenses + P.otherExpenses), pct(P.expenses + P.otherExpenses))}${tile('Net income', money(P.net), pct(P.net))}</div>
       <div class="card"><div class="finbox">${
         L.length
-          ? `<div class="sub" style="margin-bottom:6px">Biggest expenses</div><div class="finmix">${L.map((x) => `<div class="fmrow"><div class="fmname">${esc(x.name)}</div><div class="fmbar"><span style="width:${top ? Math.max(1, (x.v / top) * 100) : 1}%"></span></div><div class="fmval"><b>${money(x.v)}</b> <span class="sub">${P.income ? ((x.v / P.income) * 100).toFixed(1) + '%' : ''}</span></div></div>`).join('')}</div>`
+          ? `<div class="qbmix"><div class="qbrow qbhead sub"><span>Biggest expenses</span><span></span><span>Amount</span><span title="Share of income">% inc.</span></div>${L.map((x) => `<div class="qbrow"><span class="qbname">${esc(x.name)}</span><span class="fmbar"><span style="width:${top ? Math.max(1, (x.v / top) * 100) : 1}%"></span></span><b>${money(x.v)}</b><span class="sub">${P.income ? ((x.v / P.income) * 100).toFixed(1) + '%' : ''}</span></div>`).join('')}</div>`
           : '<div class="empty">No expenses in QuickBooks for these dates.</div>'
       }
-      <p class="sub" style="margin:8px 0 0">From QuickBooks${P.company ? ' (' + esc(P.company) + ')' : ''}, ${esc(span)}${P.basis ? ', ' + esc(P.basis.toLowerCase()) + ' basis' : ''}. Only what's categorized in QuickBooks counts – bank transactions still waiting in Banking › For review aren't in here yet.</p></div></div>`;
+      <p class="sub" style="margin:8px 0 0">From QuickBooks${P.company ? ' (' + esc(P.company) + ')' : ''}, ${esc(span)}${P.basis ? ', ' + esc(P.basis.toLowerCase()) + ' basis' : ''}. “% inc.” is each expense as a share of income. Only what's categorized in QuickBooks counts – bank transactions still waiting in Banking › For review aren't in here yet.</p></div></div>`;
   }
   // expenses
   const A = QB.acc,
@@ -10393,15 +10393,23 @@ function viewBooks() {
   try {
     last = JSON.parse(load('qb-last') || '{}') || {};
   } catch (_) {}
+  const D = QB.draft || {};
   const form = !A
     ? QB.listErr
       ? `<div class="hint">Couldn't load QuickBooks accounts: ${esc(QB.listErr)} <button class="btn sm" data-qb="lists">Try again</button></div>`
       : '<div class="hint">Loading QuickBooks accounts…</div>'
-    : `<form class="stack" data-form="qbexp" style="padding:0">
-        <div class="findates"><label class="f">Date<input type="date" name="date" value="${T()}" max="${T()}"></label><label class="f">Amount<input name="amount" inputmode="decimal" placeholder="0.00"></label></div>
-        <label class="f">Vendor<input name="vendor" placeholder="e.g. Costco, Sysco, Home Depot"></label>
-        <label class="f">Category<select name="catId"><option value="">Pick one…</option>${opt(A.categories, last.catId)}</select></label>
-        <label class="f">Paid from<select name="fromId"><option value="">Pick one…</option>${opt(A.payFrom, last.fromId)}</select></label>
+    : `${
+        Number(data.version) >= 5.47
+          ? `<label class="btn qbscan${QB.busy === 'scan' ? ' dim' : ''}">${QB.busy === 'scan' ? 'Reading the receipt…' : D.receiptId ? '📷 Scan a different receipt' : '📷 Scan a receipt'}<input type="file" accept="image/*" data-qbscan hidden ${QB.busy ? 'disabled' : ''}></label>
+        ${D.receiptId ? `<div class="hint" style="margin:8px 0">${D.read ? `<b>Filled in from the receipt</b>${D.missed.length ? ' – couldn’t find the ' + esc(D.missed.join(', ')) + ', so pick ' + (D.missed.length > 1 ? 'those' : 'that') : ''}. Check it before adding.` : '<b>Receipt saved</b>, but the text couldn’t be read – fill it in by hand.'} <a href="${esc(D.receiptUrl)}" target="_blank" rel="noopener">View receipt</a> · <button type="button" class="linkbtn" data-qb="clearscan">Remove</button></div>` : ''}`
+          : ''
+      }<form class="stack" data-form="qbexp" style="padding:0">
+        <input type="hidden" name="receiptId" value="${esc(D.receiptId || '')}">
+        <div class="findates"><label class="f">Date<input type="date" name="date" value="${esc(D.date || T())}" max="${T()}"></label><label class="f">Amount<input name="amount" inputmode="decimal" placeholder="0.00" value="${esc(D.amount || '')}"></label></div>
+        <label class="f">Vendor<input name="vendor" placeholder="e.g. Costco, Sysco, Home Depot" value="${esc(D.vendor || '')}"></label>
+        <label class="f">Category<select name="catId"><option value="">Pick one…</option>${opt(A.categories, D.receiptId ? D.catId : last.catId)}</select></label>
+        <label class="f">Paid from<select name="fromId"><option value="">Pick one…</option>${opt(A.payFrom, D.receiptId ? D.fromId : last.fromId)}</select></label>
+        ${A.noCash ? '<p class="sub" style="margin:-4px 0 0">No cash account in QuickBooks yet – add a Bank account with the detail type “Cash on hand” to log cash buys.</p>' : ''}
         <label class="f">Note (optional)<input name="note" placeholder="What it was for"></label>
         <label class="opt"><input type="checkbox" name="send" checked> Send to QuickBooks now</label>
         <button class="btn go" type="submit">Add expense</button>
@@ -10409,7 +10417,7 @@ function viewBooks() {
   const rows = X.length
     ? X.slice(0, 25)
         .map(
-          (x) => `<div class="row"><div class="txt"><b>${esc(x.vendor || x.cat)}</b> · ${pm(x.amount)}<div class="sub">${esc(shortDay(x.date))} · ${esc(x.cat)} · ${esc(x.from)}${x.note ? ' · ' + esc(x.note) : ''}</div></div>${
+          (x) => `<div class="row"><div class="txt"><b>${esc(x.vendor || x.cat)}</b> · ${pm(x.amount)}<div class="sub">${esc(shortDay(x.date))} · ${esc(x.cat)} · ${esc(x.from)}${x.note ? ' · ' + esc(x.note) : ''}${x.receipt ? ` · <a href="${esc(x.receipt)}" target="_blank" rel="noopener">Receipt</a>` : ''}</div></div>${
             x.qbId
               ? '<span class="pill">In QuickBooks</span>'
               : `<span style="display:flex;gap:6px"><button type="button" class="btn sm" data-qb="send" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''}>${QB.busy === 'send:' + x.id ? 'Sending…' : 'Send'}</button><button type="button" class="btn sm" data-qb="del" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''} aria-label="Delete">✕</button></span>`
@@ -10431,6 +10439,33 @@ function viewBooks() {
     <p class="sub" style="margin:8px 4px 0">Connected to <b>${esc(S.company || 'QuickBooks')}</b>${S.mode === 'sandbox' ? ' (test company)' : ''}. <button type="button" class="linkbtn" data-qb="disconnect">Disconnect</button> · <button type="button" class="linkbtn" data-qb="setup">Change keys</button></p>
     <p class="sub" style="margin:4px 4px 0">Problem with QuickBooks in the app? <a href="legal/privacy.html#contact" target="_blank" rel="noopener">Contact support</a> and include any “Intuit ref” number from the error.</p>`);
 }
+/** Let the expense form redraw from QB.draft instead of keeping what was typed before. */
+function qbFormFresh() {
+  DIRTY_FORMS.forEach((k) => k.indexOf('|qbexp|') >= 0 && DIRTY_FORMS.delete(k));
+  lastOvHtml = lastMainHtml = '';
+}
+/* Scan a receipt: the photo is saved to the shop's Drive, read on the server, and the form filled in with what was found. */
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches('[data-qbscan]') || !t.files || !t.files[0]) return;
+  const file = t.files[0];
+  t.value = '';
+  QB.busy = 'scan';
+  render();
+  try {
+    const photo = await shrinkPhoto(file);
+    const r = await qbPost('readReceipt', { photo });
+    const s = r.suggest || {},
+      want = { amount: 'amount', date: 'date', vendor: 'vendor', category: 'catId', 'paid from': 'fromId' };
+    QB.draft = Object.assign({}, s, { receiptId: r.receiptId, receiptUrl: r.receiptUrl, read: r.read, missed: Object.keys(want).filter((n) => !s[want[n]]) });
+    qbFormFresh();
+    toast(r.read ? 'Receipt read – check the details' : "Receipt saved, but it couldn't be read");
+  } catch (err) {
+    toast(finFail(err));
+  }
+  QB.busy = '';
+  render();
+});
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-qb],[data-qbcopy]');
   if (!b) return;
@@ -10448,6 +10483,7 @@ document.addEventListener('click', async (e) => {
   if (k === 'pnl') return (QB.pnlErr = ''), qbPnl(true);
   if (k === 'lists') return (QB.listErr = ''), qbLists(true);
   if (k === 'setup' || k === 'cancelsetup') return (QB.setup = k === 'setup'), render();
+  if (k === 'clearscan') return (QB.draft = null), qbFormFresh(), render();
   if (k === 'connect') {
     const w = window.open('', '_blank'); // opened on the tap itself so it isn't blocked as a pop-up
     QB.busy = 'connect';
@@ -10484,7 +10520,7 @@ document.addEventListener('click', async (e) => {
     try {
       const r = await qbPost(k === 'send' ? 'sendExpense' : 'delExpense', { id: x.id });
       QB.exp = r.rows || QB.exp;
-      toast(k === 'send' ? 'Sent to QuickBooks' : 'Deleted');
+      toast(k === 'send' ? (r.attachErr ? 'Sent to QuickBooks, but ' + r.attachErr : 'Sent to QuickBooks') : 'Deleted');
       if (k === 'send') QB.pnlAt = 0;
     } catch (err) {
       toast(finFail(err));
@@ -10515,7 +10551,7 @@ document.addEventListener('submit', async (e) => {
         const el = f.elements.namedItem(n);
         return el && el.selectedIndex > 0 ? el.options[el.selectedIndex].text : '';
       };
-      const a = { date: v('date'), amount: v('amount'), vendor: v('vendor'), catId: v('catId'), cat: sel('catId'), fromId: v('fromId'), from: sel('fromId'), note: v('note'), send: v('send') };
+      const a = { date: v('date'), amount: v('amount'), vendor: v('vendor'), catId: v('catId'), cat: sel('catId'), fromId: v('fromId'), from: sel('fromId'), note: v('note'), send: v('send'), receiptId: v('receiptId') };
       if (!(Number(String(a.amount).replace(/[$,\s]/g, '')) > 0)) throw new Error('Type the amount');
       if (!a.catId) throw new Error('Pick a category');
       if (!a.fromId) throw new Error('Pick what it was paid from');
@@ -10523,10 +10559,10 @@ document.addEventListener('submit', async (e) => {
       save('qb-last', JSON.stringify({ catId: a.catId, fromId: a.fromId }));
       QB.exp = r.rows || QB.exp;
       if (a.send && !r.sendError) QB.pnlAt = 0;
-      toast(r.sendError ? 'Saved here, but QuickBooks said: ' + r.sendError : a.send ? 'Added and sent to QuickBooks' : 'Added – send it when you’re ready');
+      toast(r.sendError ? 'Saved here, but QuickBooks said: ' + r.sendError : r.attachErr ? 'Sent to QuickBooks, but ' + r.attachErr : a.send ? 'Added and sent to QuickBooks' + (a.receiptId ? ' with the receipt' : '') : 'Added – send it when you’re ready');
       f.reset();
-      DIRTY_FORMS.delete(formKey(f));
-      lastOvHtml = lastMainHtml = '';
+      QB.draft = null;
+      qbFormFresh();
     }
   } catch (err) {
     toast(finFail(err));
