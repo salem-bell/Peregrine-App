@@ -9827,7 +9827,7 @@ function finRange() {
 const finDaysIn = (a, b) => Math.round((pd(b) - pd(a)) / 864e5) + 1;
 const finGran = (a, b) => finPick.gran || (finDaysIn(a, b) <= 31 ? 'day' : finDaysIn(a, b) <= 150 ? 'week' : 'month');
 /* Every section folds: tap its heading. Which ones are closed is kept on this device. */
-const FIN_SECS = ['sales', 'sl', 'dow', 'hours', 'selling', 'items', 'disc', 'tax'];
+const FIN_SECS = ['sales', 'sl', 'dow', 'hours', 'selling', 'items', 'disc', 'tax', 'books'];
 let finShut = (() => {
   try {
     return JSON.parse(load('fin-shut') || '{}') || {};
@@ -9836,7 +9836,7 @@ let finShut = (() => {
   }
 })();
 /* Master admin › Financial tab: each block can be switched off for the shop (server 5.43+; older servers show them all). */
-const FIN_KEYS = { tiles: 'finTiles', sales: 'finSales', sl: 'finLabor', dow: 'finDow', hours: 'finHours', selling: 'finMix', items: 'finItems', disc: 'finDisc', tax: 'finTax' };
+const FIN_KEYS = { tiles: 'finTiles', sales: 'finSales', sl: 'finLabor', dow: 'finDow', hours: 'finHours', selling: 'finMix', items: 'finItems', disc: 'finDisc', tax: 'finTax', books: 'finBooks' };
 const FIN_POS = ['hours', 'selling', 'items', 'disc'];
 const finOn = (id) => !FIN_KEYS[id] || on(FIN_KEYS[id]);
 const finSec = (id, title, body) => {
@@ -10216,7 +10216,8 @@ function viewFin() {
     ${finSec('sl', 'Sales vs. labor', `<div class="card"><div class="finbox">${sl}</div></div>`)}
     ${finSec('dow', 'Sales by day of the week', `<div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'No SkyTab days in this range yet.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' day' + (open.length === 1 ? '' : 's') : ''}. Use it to staff the busy days.</p></div></div>`)}
     ${finPosView(span)}
-    ${tax}`;
+    ${tax}
+    ${qbView(span)}`;
 }
 function finSetRange() {
   finPickSave();
@@ -10277,6 +10278,246 @@ document.addEventListener('click', (e) => {
     FIN.posErr = '';
     finPosLoad(true);
   }
+  if (d.finreload !== undefined && typeof qbCan === 'function' && qbCan()) {
+    QB.stErr = QB.pnlErr = QB.listErr = '';
+    QB.pnlAt = 0;
+    qbStatus().then(() => (qbPnl(true), QB.st && QB.st.connected && !QB.acc && qbLists()));
+  }
+  render();
+});
+
+/* ---------- Manager › Financial › QuickBooks (server 5.45+, Books.gs). Managers only.
+   Pull: QuickBooks' Profit and Loss for the same dates as the rest of the tab.
+   Push: expenses logged here go to the sheet's "QB expenses" tab and on to QuickBooks as Expenses. ---------- */
+const QB = { st: null, stBusy: false, stErr: '', pnl: null, pnlKey: '', pnlAt: 0, pnlBusy: false, pnlErr: '', acc: null, exp: null, listBusy: false, listErr: '', setup: false, busy: '' };
+const qbCan = () => finCan() && mgr() && Number(data.version) >= 5.45 && finOn('books');
+const qbPost = (call, args) => post({ fn: 'books', token: TOKEN, call, args: args || {} });
+async function qbStatus() {
+  if (QB.stBusy) return;
+  QB.stBusy = true;
+  QB.stErr = '';
+  try {
+    QB.st = await qbPost('status');
+  } catch (e) {
+    QB.stErr = finFail(e);
+  }
+  QB.stBusy = false;
+  if (finHere()) render();
+}
+async function qbPnl(force) {
+  if (QB.pnlBusy || !QB.st || !QB.st.connected) return;
+  const [from, to] = finRange(),
+    key = from + '|' + to;
+  if (!force && QB.pnl && QB.pnlKey === key && Date.now() - QB.pnlAt < 5 * 60e3) return;
+  QB.pnlBusy = true;
+  QB.pnlErr = '';
+  try {
+    QB.pnl = await qbPost('pnl', { from, to });
+    QB.pnlKey = key;
+    QB.pnlAt = Date.now();
+  } catch (e) {
+    QB.pnlErr = finFail(e);
+  }
+  QB.pnlBusy = false;
+  if (finHere()) render();
+}
+async function qbLists(fresh) {
+  if (QB.listBusy || !QB.st || !QB.st.connected) return;
+  QB.listBusy = true;
+  QB.listErr = '';
+  try {
+    const [acc, exp] = await Promise.all([qbPost('accounts', { fresh: !!fresh }), qbPost('expenses')]);
+    QB.acc = acc;
+    QB.exp = exp.rows || [];
+  } catch (e) {
+    QB.listErr = finFail(e);
+  }
+  QB.listBusy = false;
+  if (finHere()) render();
+}
+function qbView(span) {
+  if (!qbCan()) return '';
+  if (!QB.st && !QB.stBusy && !QB.stErr) setTimeout(qbStatus, 0);
+  const S = QB.st,
+    sec = (body) => finSec('books', 'QuickBooks', body);
+  if (!S) return sec(QB.stErr ? `<div class="hint">Couldn't check QuickBooks: ${esc(QB.stErr)} <button class="btn sm" data-qb="status">Try again</button></div>` : '<div class="hint">Checking QuickBooks…</div>');
+  // 1. app keys
+  if (!S.configured || QB.setup)
+    return sec(`<div class="card"><div class="finbox">
+      <p style="margin:0 0 8px"><b>Connect QuickBooks Online</b> to see its profit and loss here and send expenses to it.</p>
+      <ol class="sub" style="margin:0 0 10px;padding-left:18px">
+        <li>Sign in at <b>developer.intuit.com</b> with the QuickBooks login, create an app (QuickBooks Online and Payments) with the <b>Accounting</b> scope.</li>
+        <li>Under Keys &amp; credentials › <b>Redirect URIs</b>, add this exactly:<div class="qbcopy"><code>${esc(S.redirect)}</code> <button type="button" class="btn sm" data-qbcopy="${esc(S.redirect)}">Copy</button></div></li>
+        <li>Copy its Client ID and Client secret into the boxes below. Use the <b>Production</b> keys for the real books (Intuit asks a few questions about the app before it shows them); Development keys only reach a test company.</li>
+      </ol>
+      <form class="stack" data-form="qbkeys" style="padding:0">
+        <label class="f">Client ID<input name="clientId" autocomplete="off" spellcheck="false"></label>
+        <label class="f">Client secret<input name="clientSecret" type="password" autocomplete="off"></label>
+        <label class="f">Keys are for<select name="mode"><option value="production" ${S.mode !== 'sandbox' ? 'selected' : ''}>Production – the real books</option><option value="sandbox" ${S.mode === 'sandbox' ? 'selected' : ''}>Development – a test company</option></select></label>
+        <div class="row" style="gap:8px;padding:0"><button class="btn go" type="submit">Save keys</button>${S.configured ? '<button type="button" class="btn" data-qb="cancelsetup">Cancel</button>' : ''}</div>
+        ${S.configured ? '<p class="sub" style="margin:0">Saving new keys disconnects QuickBooks until you connect again.</p>' : ''}
+      </form></div></div>`);
+  // 2. connect
+  if (!S.connected)
+    return sec(`<div class="card"><div class="finbox">
+      <p style="margin:0 0 10px">Keys saved${S.mode === 'sandbox' ? ' (Development – test company)' : ''}. Now sign in to QuickBooks and pick the company. When it says it's connected, come back here and tap ↻ Refresh.</p>
+      <div class="row" style="gap:8px;padding:0"><button type="button" class="btn go" data-qb="connect" ${QB.busy ? 'disabled' : ''}>${QB.busy === 'connect' ? 'Opening…' : 'Connect QuickBooks'}</button><button type="button" class="linkbtn" data-qb="setup">Change keys</button></div></div></div>`);
+  // 3. connected
+  const [from, to] = finRange(),
+    key = from + '|' + to;
+  if (!QB.pnlBusy && !QB.pnlErr && (!QB.pnl || QB.pnlKey !== key || Date.now() - QB.pnlAt > 5 * 60e3)) setTimeout(qbPnl, 0);
+  if (!QB.acc && !QB.listBusy && !QB.listErr) setTimeout(qbLists, 0);
+  const P = QB.pnl && QB.pnlKey === key ? QB.pnl : null,
+    money = (v) => pm(v).replace(/\.\d\d$/, ''),
+    tile = (n, v, s) => `<div class="fintile"><div class="sub">${n}</div><b>${v}</b>${s ? `<div class="sub">${s}</div>` : ''}</div>`;
+  let pnl;
+  if (!P) pnl = QB.pnlErr ? `<div class="hint">Couldn't load the profit and loss: ${esc(QB.pnlErr)} <button class="btn sm" data-qb="pnl">Try again</button></div>` : '<div class="hint">Loading the profit and loss…</div>';
+  else {
+    const pct = (v) => (P.income ? ((v / P.income) * 100).toFixed(1) + '% of income' : ''),
+      L = P.expenseLines.slice(0, 10),
+      top = L.length ? L[0].v : 0;
+    pnl = `<div class="fintiles">${tile('Income', money(P.income), '')}${tile('Cost of goods', money(P.cogs), pct(P.cogs))}${tile('Expenses', money(P.expenses + P.otherExpenses), pct(P.expenses + P.otherExpenses))}${tile('Net income', money(P.net), pct(P.net))}</div>
+      <div class="card"><div class="finbox">${
+        L.length
+          ? `<div class="sub" style="margin-bottom:6px">Biggest expenses</div><div class="finmix">${L.map((x) => `<div class="fmrow"><div class="fmname">${esc(x.name)}</div><div class="fmbar"><span style="width:${top ? Math.max(1, (x.v / top) * 100) : 1}%"></span></div><div class="fmval"><b>${money(x.v)}</b> <span class="sub">${P.income ? ((x.v / P.income) * 100).toFixed(1) + '%' : ''}</span></div></div>`).join('')}</div>`
+          : '<div class="empty">No expenses in QuickBooks for these dates.</div>'
+      }
+      <p class="sub" style="margin:8px 0 0">From QuickBooks${P.company ? ' (' + esc(P.company) + ')' : ''}, ${esc(span)}${P.basis ? ', ' + esc(P.basis.toLowerCase()) + ' basis' : ''}. Only what's categorized in QuickBooks counts – bank transactions still waiting in Banking › For review aren't in here yet.</p></div></div>`;
+  }
+  // expenses
+  const A = QB.acc,
+    X = QB.exp || [],
+    opt = (L, sel) => L.map((a) => `<option value="${esc(a.id)}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  let last = {};
+  try {
+    last = JSON.parse(load('qb-last') || '{}') || {};
+  } catch (_) {}
+  const form = !A
+    ? QB.listErr
+      ? `<div class="hint">Couldn't load QuickBooks accounts: ${esc(QB.listErr)} <button class="btn sm" data-qb="lists">Try again</button></div>`
+      : '<div class="hint">Loading QuickBooks accounts…</div>'
+    : `<form class="stack" data-form="qbexp" style="padding:0">
+        <div class="findates"><label class="f">Date<input type="date" name="date" value="${T()}" max="${T()}"></label><label class="f">Amount<input name="amount" inputmode="decimal" placeholder="0.00"></label></div>
+        <label class="f">Vendor<input name="vendor" placeholder="e.g. Costco, Sysco, Home Depot"></label>
+        <label class="f">Category<select name="catId"><option value="">Pick one…</option>${opt(A.categories, last.catId)}</select></label>
+        <label class="f">Paid from<select name="fromId"><option value="">Pick one…</option>${opt(A.payFrom, last.fromId)}</select></label>
+        <label class="f">Note (optional)<input name="note" placeholder="What it was for"></label>
+        <label class="opt"><input type="checkbox" name="send" checked> Send to QuickBooks now</label>
+        <button class="btn go" type="submit">Add expense</button>
+      </form>`;
+  const rows = X.length
+    ? X.slice(0, 25)
+        .map(
+          (x) => `<div class="row"><div class="txt"><b>${esc(x.vendor || x.cat)}</b> · ${pm(x.amount)}<div class="sub">${esc(shortDay(x.date))} · ${esc(x.cat)} · ${esc(x.from)}${x.note ? ' · ' + esc(x.note) : ''}</div></div>${
+            x.qbId
+              ? '<span class="pill">In QuickBooks</span>'
+              : `<span style="display:flex;gap:6px"><button type="button" class="btn sm" data-qb="send" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''}>${QB.busy === 'send:' + x.id ? 'Sending…' : 'Send'}</button><button type="button" class="btn sm" data-qb="del" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''} aria-label="Delete">✕</button></span>`
+          }</div>`
+        )
+        .join('')
+    : '<div class="empty">No expenses logged here yet.</div>';
+  return sec(`${pnl}
+    <h2 class="mgrp" style="margin-top:14px"><span>Log an expense</span></h2>
+    <div class="card"><div class="finbox">${form}
+      <p class="sub" style="margin:8px 0 0">Goes to QuickBooks as an Expense. If that card or bank account is connected in QuickBooks, its transaction will show as a <b>Match</b> in Banking – match it instead of adding it, or it counts twice.</p></div></div>
+    <h2 class="mgrp"><span>Logged here</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>
+    <div class="card">${rows}</div>
+    <p class="sub" style="margin:8px 4px 0">Connected to <b>${esc(S.company || 'QuickBooks')}</b>${S.mode === 'sandbox' ? ' (test company)' : ''}. <button type="button" class="linkbtn" data-qb="disconnect">Disconnect</button> · <button type="button" class="linkbtn" data-qb="setup">Change keys</button></p>`);
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-qb],[data-qbcopy]');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.qbcopy) return copyText(d.qbcopy);
+  const k = d.qb;
+  if (k === 'status') return (QB.stErr = ''), qbStatus();
+  if (k === 'pnl') return (QB.pnlErr = ''), qbPnl(true);
+  if (k === 'lists') return (QB.listErr = ''), qbLists(true);
+  if (k === 'setup' || k === 'cancelsetup') return (QB.setup = k === 'setup'), render();
+  if (k === 'connect') {
+    const w = window.open('', '_blank'); // opened on the tap itself so it isn't blocked as a pop-up
+    QB.busy = 'connect';
+    render();
+    try {
+      const r = await qbPost('connectUrl');
+      if (w) w.location = r.url;
+      else location.href = r.url;
+    } catch (err) {
+      if (w) w.close();
+      toast(finFail(err));
+    }
+    QB.busy = '';
+    render();
+    return;
+  }
+  if (k === 'disconnect') {
+    if (!confirm('Disconnect QuickBooks? The Financial tab stops showing its numbers and expenses can’t be sent until you connect again. Nothing in QuickBooks changes.')) return;
+    try {
+      QB.st = await qbPost('disconnect');
+      QB.pnl = QB.acc = QB.exp = null;
+      toast('QuickBooks disconnected');
+    } catch (err) {
+      toast(finFail(err));
+    }
+    return render();
+  }
+  if (k === 'send' || k === 'del') {
+    const x = (QB.exp || []).find((r) => r.id === d.qbid);
+    if (!x) return;
+    if (k === 'del' && !confirm('Delete ' + (x.vendor || x.cat) + ' ' + pm(x.amount) + '? It was never sent to QuickBooks.')) return;
+    QB.busy = k + ':' + x.id;
+    render();
+    try {
+      const r = await qbPost(k === 'send' ? 'sendExpense' : 'delExpense', { id: x.id });
+      QB.exp = r.rows || QB.exp;
+      toast(k === 'send' ? 'Sent to QuickBooks' : 'Deleted');
+      if (k === 'send') QB.pnlAt = 0;
+    } catch (err) {
+      toast(finFail(err));
+    }
+    QB.busy = '';
+    render();
+  }
+});
+document.addEventListener('submit', async (e) => {
+  const f = e.target.closest && e.target.closest('form[data-form="qbkeys"],form[data-form="qbexp"]');
+  if (!f) return;
+  e.preventDefault();
+  const v = (n) => {
+    const el = f.elements.namedItem(n);
+    return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : '';
+  };
+  const btn = f.querySelector('button.go');
+  if (btn) btn.disabled = true;
+  try {
+    if (f.dataset.form === 'qbkeys') {
+      if (!v('clientId') || !v('clientSecret')) throw new Error('Paste both the Client ID and the Client secret');
+      QB.st = await qbPost('saveKeys', { clientId: v('clientId'), clientSecret: v('clientSecret'), mode: v('mode') });
+      QB.setup = false;
+      QB.pnl = QB.acc = QB.exp = null;
+      toast('Keys saved – now connect');
+    } else {
+      const sel = (n) => {
+        const el = f.elements.namedItem(n);
+        return el && el.selectedIndex > 0 ? el.options[el.selectedIndex].text : '';
+      };
+      const a = { date: v('date'), amount: v('amount'), vendor: v('vendor'), catId: v('catId'), cat: sel('catId'), fromId: v('fromId'), from: sel('fromId'), note: v('note'), send: v('send') };
+      if (!(Number(String(a.amount).replace(/[$,\s]/g, '')) > 0)) throw new Error('Type the amount');
+      if (!a.catId) throw new Error('Pick a category');
+      if (!a.fromId) throw new Error('Pick what it was paid from');
+      const r = await qbPost('addExpense', a);
+      save('qb-last', JSON.stringify({ catId: a.catId, fromId: a.fromId }));
+      QB.exp = r.rows || QB.exp;
+      if (a.send && !r.sendError) QB.pnlAt = 0;
+      toast(r.sendError ? 'Saved here, but QuickBooks said: ' + r.sendError : a.send ? 'Added and sent to QuickBooks' : 'Added – send it when you’re ready');
+      f.reset();
+      DIRTY_FORMS.delete(formKey(f));
+      lastOvHtml = lastMainHtml = '';
+    }
+  } catch (err) {
+    toast(finFail(err));
+  }
+  if (btn) btn.disabled = false;
   render();
 });
 

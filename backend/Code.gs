@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.44';
+const VERSION = '5.45';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -895,6 +895,7 @@ function writeStartHere_(ss) {
    ============================================================ */
 function doGet(e) {
   if (e && e.parameter && e.parameter.cal) return calendar_(String(e.parameter.cal));
+  if (e && e.parameter && e.parameter.state && (e.parameter.realmId || e.parameter.error)) return booksCallback_(e); // QuickBooks sign-in coming back (Books.gs)
   return json_({ ok: true, app: 'The Shop', version: VERSION });
 }
 
@@ -934,6 +935,7 @@ function doPost(e) {
     if (body.fn === 'recipeCosts') return json_(recipeCosts_(body.token));
     if (body.fn === 'reports') return json_(reports_(body.token, body.call, body.args || {})); // Manager › Reports (Reports.gs)
     if (body.fn === 'cogs') return json_(cogs_(body.token, body.call, body.args || {})); // Manager › COGS (Cogs.gs)
+    if (body.fn === 'books') return json_(books_(body.token, body.call, body.args || {})); // Manager › Financial › QuickBooks (Books.gs)
     if (body.fn === 'payroll') {
       if (!feat_('payroll')) return json_({ error: 'That part of the app is turned off for this shop' });
       return json_(payroll_(body.token, body.call, body.args || {}));
@@ -7819,6 +7821,7 @@ const FEATURES_ = [
   ['finItems', 'Top items', 'Top 10 items with cost %', true, 'Financial tab'],
   ['finDisc', 'Discounts', 'Discount uses and cost, POS tax check', true, 'Financial tab'],
   ['finTax', 'Sales tax', 'Monthly returns from the Sales history tab', true, 'Financial tab'],
+  ['finBooks', 'QuickBooks', 'Profit and loss from QuickBooks, and expenses logged here sent to it', true, 'Financial tab'],
   ['lists', 'Checklists', 'Opening, mid, closing and side work lists', true, 'Shift'],
   ['prep', 'Prep requests', 'Ask the next shift to prep something', true, 'Shift'],
   ['handoff', 'Shift handoff', 'Required note at clock-out for the next shift', true, 'Shift'],
