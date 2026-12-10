@@ -598,7 +598,7 @@ const SECTION_FIELDS = {
   recipes: ['recipes', 'recipeSheet'],
   team: ['users', 'pay', 'period', 'myPay', 'levels', 'trBadge', 'sales'],
   train: ['training', 'myTraining'],
-  dial: ['dialin', 'espresso'],
+  dial: ['dialin', 'espresso', 'espOverride'],
   drawer: ['drawer', 'drawerBase'],
   cup: ['cuppings'],
 };
@@ -5184,7 +5184,7 @@ let trainSrc = '',
 /* ===== Feature switches, Dial-in log, Drawer count ===== */
 /** Is this part of the app turned on for this shop? (Everything is on with an older server.) */
 const on = (k) => !data || !data.features || data.features[k] !== false;
-const DIAL = { open: false, busy: false, list: '' };
+const DIAL = { open: false, busy: false, list: '', ovr: null, ovrErr: '' };
 /** A checklist task that is really "log the dial-in" (any task with "dial in" in it, while the Dial-in log is on). */
 const isDialTask = (t) => on('dialin') && /dial[\s-]?in/i.test(String(t || ''));
 const dialToday = () => (on('dialin') && (data.dialin || []).find((d) => d.date === T())) || null;
@@ -5422,8 +5422,8 @@ function viewDialIn() {
     ${!dialCan() ? `<div class="card"><div class="empty">Dial-ins can't be logged from the shop iPad yet – this location's server (Code.gs ${esc(data.version || '?')}) needs updating to 5.09. Log it on your own phone for now.</div></div>` : `<h2>Log a dial-in</h2><p class="sub" style="margin:-4px 4px 8px">Log every time you adjust – each one keeps its time.</p><div class="card"><form class="stack" data-form="dialin" onsubmit="return false">${whoPick}
       ${f('coffee', 'Coffee', 'list="dialcoffees" placeholder="House"', E ? E.name : last.coffee)}<datalist id="dialcoffees">${coffees.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="trtwo">${f('grind', 'Grind setting', 'inputmode="decimal" placeholder="e.g. 4.2"', lastE.grind)}${f('dose', 'Dose (g)', 'type="number" step="0.1" inputmode="decimal"', E ? E.dose || lastE.dose || '' : espDose() || last.dose || '17.5')}</div>
-      <div class="trtwo">${f('yield', 'Yield (g)', 'type="number" step="0.1" inputmode="decimal"', lastE.yield || '')}${f('time', 'Time (sec)', 'type="number" step="1" inputmode="numeric"', '')}</div>
-      ${f('note', 'Taste / notes', 'placeholder="e.g. balanced, a touch sour – went finer"', '')}
+      <div class="trtwo">${f('yield', 'Yield (g)', 'type="number" step="0.1" inputmode="decimal"', (DIAL.ovr && DIAL.ovr.out) || lastE.yield || '')}${f('time', 'Time (sec)', 'type="number" step="1" inputmode="numeric"', (DIAL.ovr && DIAL.ovr.time) || '')}</div>
+      ${f('note', 'Taste / notes', 'placeholder="e.g. balanced, a touch sour – went finer"', DIAL.ovr ? 'Lead override (' + first(DIAL.ovr.by) + '): ' + DIAL.ovr.txt + ', tastes good' : '')}
       <button class="btn go" data-dialsave ${DIAL.busy ? 'disabled' : ''}>${DIAL.busy ? 'Saving…' : 'Save'}</button></form></div>`}
     <h2>History</h2><div class="card">${
       L.map((x) => `<div class="row"><div class="txt"><b>${esc(x.coffee)} · grind ${esc(x.grind)}</b><div class="sub">${[x.dose && x.dose + 'g in', x.yield && x.yield + 'g out', x.time && x.time + ' sec'].filter(Boolean).join(' · ')}${x.note ? ' · ' + esc(x.note) : ''}</div></div><span class="sub" style="text-align:right">${esc(shortDay(x.date))} · ${timeOf(x.at)}<br>${esc(first(x.by))}</span></div>`).join('') ||
@@ -5954,6 +5954,26 @@ function espNow() {
   const want = TOOL.dial.esp || load('pt-esp') || '';
   return P.find((p) => p.name === want) || P[0];
 }
+/** Lead override: how far under the time or weight range a good-tasting shot may be kept (Setup › Lead override margin). */
+const espMargin = () => {
+  const t = data && data.espOverride !== undefined ? String(data.espOverride || '') : '2 sec, 2 g',
+    sec = t.match(/(\d+(?:\.\d+)?)\s*s/i),
+    g = t.match(/(\d+(?:\.\d+)?)\s*g/i);
+  return sec || g ? { sec: sec ? Number(sec[1]) : 0, g: g ? Number(g[1]) : 0, txt: [sec && sec[1] + ' sec', g && g[1] + ' g'].filter(Boolean).join(' / ') } : null;
+};
+/** Tastes good and only on the low side (fast and/or light), never slow or heavy, and overrides are on. */
+function ovrCase(D, E) {
+  if (!E || D.taste !== 'good' || !espMargin()) return null;
+  const weigh = E.by === 'Weight',
+    tR = espRange(E.time),
+    oR = weigh ? espRange(E.out) : null,
+    fast = !!tR && D.time === 'fast',
+    light = !!oR && D.out === 'under',
+    M = espMargin();
+  if (!(fast || light) || D.time === 'slow' || (oR && D.out === 'over')) return null;
+  if ((fast && !M.sec) || (light && !M.g)) return null;
+  return { fast, light, tR, oR, M };
+}
 const DH_TASTE = [['sour', 'Sour / thin'], ['weak', 'Weak / watery'], ['bitter', 'Bitter / harsh'], ['good', 'Tastes good']];
 /** The answer: grind finer, coarser, keep it – or, on a by-weight espresso with the dose off, calibrate the grinder. */
 function dialAdvice(D, E) {
@@ -5970,6 +5990,13 @@ function dialAdvice(D, E) {
   // what the numbers say: +1 finer, -1 coarser, 0 on target
   const tv = D.time === 'fast' ? 1 : D.time === 'slow' ? -1 : 0,
     ov = !weigh || !oR ? 0 : D.out === 'over' ? 1 : D.out === 'under' ? -1 : 0;
+  const oc = ovrCase(D, E);
+  if (oc) {
+    if (DIAL.ovr) return `<b>Approved by ${esc(first(DIAL.ovr.by))} – keep this grind.</b> Lead override: ${esc(DIAL.ovr.txt)}, tastes good. Log it so the next shift knows.`;
+    const what = [oc.fast && 'fast', oc.light && 'light'].filter(Boolean).join(' and '),
+      fix = oc.fast && oc.light ? 'pull another shot' : oc.fast ? 'grind one step finer' : 'grind one step coarser';
+    return `<b>Tastes good, but a little ${what}.</b> Normally: ${fix}. If it's only slightly under (no more than ${esc(oc.M.txt)} under), a lead or manager can approve keeping it.`;
+  }
   const finer = (why) => `<b>Grind finer – one step.</b> ${why} Pull another shot and check again.`,
     coarser = (why) => `<b>Grind coarser – one step.</b> ${why} Pull another shot and check again.`;
   if (tv && ov && tv !== ov)
@@ -6016,8 +6043,46 @@ function dialHelpBlock() {
     ${tR ? `<h3 class="dhq">Shot time</h3>${seg('time', [['fast', 'Under ' + tR[0] + ' sec'], ['on', rangeTxt(tR, 'sec')], ['slow', 'Over ' + tR[1] + ' sec']])}` : ''}
     ${weigh && oR ? `<h3 class="dhq">Weight out</h3>${seg('out', [['under', 'Under ' + oR[0] + ' g'], ['on', rangeTxt(oR, 'g')], ['over', 'Over ' + oR[1] + ' g']])}` : ''}
     <h3 class="dhq">Taste</h3>${seg('taste', DH_TASTE)}
-    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Answer the questions above to get the next step.</p>'}`;
+    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Answer the questions above to get the next step.</p>'}
+    ${ovrPanel(D, E)}`;
 }
+/** Lead override: the real numbers, who approves (a lead or manager), and the approve button. */
+function ovrPanel(D, E) {
+  const oc = ovrCase(D, E);
+  if (!oc || DIAL.ovr) return '';
+  const leads = (data.people || []).filter((p) => /^(Lead|Manager)$/.test(p.role)),
+    canMe = !shop() && lead();
+  if (!shop() && !canMe) return `<p class="sub" style="margin:0 4px 12px">Only a lead or manager can approve an override – ask them to approve it on their phone or on the iPad.</p>`;
+  const num = (n, label, ph) => `<label class="f">${label}<input name="${n}" type="number" step="0.1" inputmode="decimal" placeholder="${ph}"></label>`;
+  return `<h3 class="dhq">Lead override</h3><div class="card"><form class="stack" data-form="dialovr" onsubmit="return false">
+    <div class="trtwo">${oc.fast ? num('ot', 'Actual time (sec)', 'e.g. ' + (oc.tR[0] - 1)) : ''}${oc.light ? num('ow', 'Actual weight out (g)', 'e.g. ' + (oc.oR[0] - 1)) : ''}</div>
+    ${shop() ? `<label class="f">Lead or manager approving<select name="by"><option value="">Pick your name…</option>${leads.map((p) => `<option>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+    ${DIAL.ovrErr ? `<p class="kerr" role="alert">${esc(DIAL.ovrErr)}</p>` : ''}
+    <button type="button" class="btn go" data-dialovr>Approve – keep this grind${canMe ? ' (as ' + esc(first(data.me.name)) + ')' : ''}</button>
+    <p class="sub" style="margin:0">Up to ${esc(oc.M.txt)} under the target, and only when it tastes good. It's logged with your name.</p></form></div>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-dialovr]');
+  if (!b || !data) return;
+  const f = b.closest('form'),
+    val = (n) => (f.elements.namedItem(n) ? String(f.elements.namedItem(n).value).trim() : ''),
+    E = espNow(),
+    oc = ovrCase(TOOL.dial, E);
+  if (!oc) return;
+  const by = shop() ? val('by') : data.me.name,
+    t = Number(val('ot')),
+    w = Number(val('ow'));
+  DIAL.ovrErr = '';
+  if (!by) DIAL.ovrErr = 'Pick the lead or manager approving it';
+  else if (oc.fast && !t) DIAL.ovrErr = 'Enter the actual shot time';
+  else if (oc.light && !w) DIAL.ovrErr = 'Enter the actual weight out';
+  else if (oc.fast && t < oc.tR[0] - oc.M.sec) DIAL.ovrErr = t + ' sec is more than ' + oc.M.sec + ' sec under – too far for an override. Grind finer.';
+  else if (oc.light && w < oc.oR[0] - oc.M.g) DIAL.ovrErr = w + ' g is more than ' + oc.M.g + ' g under – too far for an override. Grind coarser.';
+  if (DIAL.ovrErr) return render();
+  DIAL.ovr = { by, time: oc.fast ? t : '', out: oc.light ? w : '', txt: [oc.fast && t + ' sec', oc.light && w + ' g'].filter(Boolean).join(', ') };
+  toast('Override approved by ' + first(by) + (moreView === 'dialin' ? ' · save the dial-in to log it' : ''));
+  render();
+});
 function toolDialHelp() {
   return `${tBack()}<h1>Dial-in helper</h1>${dialHelpBlock()}
     ${on('dialin') ? `<div class="btns" style="margin-bottom:12px"><button class="btn go" data-more="dialin">Log a dial-in</button></div>` : ''}
@@ -6469,11 +6534,17 @@ document.addEventListener('click', (e) => {
   if (d.tldial) {
     const [g, m] = d.tldial.split(':');
     if (g === 'esp') {
-      if (m !== (espNow() || {}).name) TOOL.dial = { esp: m, taste: '', time: '', out: '', dose: '' };
+      if (m !== (espNow() || {}).name) {
+        TOOL.dial = { esp: m, taste: '', time: '', out: '', dose: '' };
+        DIAL.ovr = null;
+        DIAL.ovrErr = '';
+      }
       save('pt-esp', m);
       return render();
     }
     TOOL.dial[g] = TOOL.dial[g] === m ? '' : m;
+    DIAL.ovr = null;
+    DIAL.ovrErr = '';
     return render();
   }
   if (d.fw !== undefined) {
@@ -8011,6 +8082,9 @@ document.addEventListener('click', async (e) => {
         })
       );
       toast('Dial-in saved' + (DIAL.list ? ' · checked off' : ''));
+      DIAL.ovr = null;
+      DIAL.ovrErr = '';
+      TOOL.dial = { esp: TOOL.dial.esp, taste: '', time: '', out: '', dose: '' };
       if (DIAL.list) {
         listTab = DIAL.list;
         tab = 'lists';

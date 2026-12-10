@@ -1631,6 +1631,7 @@ function state_(ss, me, slim, have) {
   if (want('dial')) {
     out.dialin = dialFor_(ss);
     out.espresso = espressoProfiles_(ss);
+    out.espOverride = rv_(ss, 'Settings').some((r) => String(r[0]).trim() === 'Lead override margin') ? setting_(ss, 'Lead override margin') : '2 sec, 2 g';
   }
   if (want('cup')) out.cuppings = P.cup ? cuppingsFor_(ss) : []; // cupping records: Leads and Managers only
   if (want('drawer')) {

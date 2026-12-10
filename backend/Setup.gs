@@ -26,6 +26,7 @@ const SETUP_SETTINGS_ = [
   ['Espresso 2 weight out (g)', '', 'Target weight in the cup, as a range. Blank if not used.'],
   ['Espresso 2 time (sec)', '20-30', 'Target shot time, as a range.'],
   ['Espresso 2 notes', 'It runs inconsistent, so the time range is wide.', 'Anything else baristas should know, shown under the targets.'],
+  ['Lead override margin', '2 sec, 2 g', 'How far under the time or weight range a shot can be and still be kept, if it tastes good and a lead or manager approves it. e.g. 2 sec, 2 g. Blank turns overrides off.'],
   ['Address', '', 'Street, city, state and ZIP. Shows wherever the Manual says {{address}}.'],
   ['Phone', '', "The shop's phone number. {{phone}} in the Manual."],
   ['Hours', '', 'Opening hours, e.g. Mon–Fri 6am–6pm · Sat 7am–6pm · Sun 7am–3pm. {{hours}} in the Manual.'],
@@ -201,7 +202,7 @@ const SETUP_GROUPS_ = [
       ['Espresso ' + n + ' weight out (g)', 'text'],
       ['Espresso ' + n + ' time (sec)', 'text'],
       ['Espresso ' + n + ' notes', 'text'],
-    ]),
+    ]).concat([['Lead override margin', 'text']]),
   },
   {
     name: 'Reminders',
