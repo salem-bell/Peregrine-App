@@ -5415,7 +5415,10 @@ function viewDialIn() {
           .join('')}</select></label>`;
       })()
     : '';
-  return `${shop() ? '<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="bar">‹ Bar Menu</button></div>' : back()}<h1>Dial-in log</h1>
+  const sp = espSpec();
+  return `${DIAL.list ? `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="lists">‹ Checklists</button></div>` : shop() ? '<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="bar">‹ Bar Menu</button></div>' : back()}<h1>${DIAL.list ? 'Dial in espresso' : 'Dial-in log'}</h1>
+    ${sp ? `<div class="hint">Recipe (${esc(sp.name)}): <b>${esc(specLine(sp))}</b></div>` : ''}
+    ${dialHelpBlock()}
     ${!dialCan() ? `<div class="card"><div class="empty">Dial-ins can't be logged from the shop iPad yet – this location's server (Code.gs ${esc(data.version || '?')}) needs updating to 5.09. Log it on your own phone for now.</div></div>` : `<h2>Log a dial-in</h2><p class="sub" style="margin:-4px 4px 8px">Log every time you adjust – each one keeps its time.</p><div class="card"><form class="stack" data-form="dialin" onsubmit="return false">${whoPick}
       ${f('coffee', 'Coffee', 'list="dialcoffees" placeholder="House"', last.coffee)}<datalist id="dialcoffees">${coffees.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <div class="trtwo">${f('grind', 'Grind setting', 'inputmode="decimal" placeholder="e.g. 4.2"', last.grind)}${f('dose', 'Dose (g)', 'type="number" step="0.1" inputmode="decimal"', espDose() || last.dose || '17.5')}</div>
@@ -5950,6 +5953,14 @@ function dialAdvice(ta, ti) {
   if (ta === 'good') return ti === 'on' ? `<b>Keep it.</b> Log the dial-in so the next shift starts here.` : `<b>Tastes good – trust it.</b> The time is ${ti === 'fast' ? 'fast' : 'slow'} for the recipe, so log it with a note and tell your Lead if it keeps drifting.`;
   const a = A[ta + '|' + ti];
   return `<b>${a[0]}</b> ${a[1]}`;
+}
+/** The dial-in helper's taste/time picks and its next step – on the Dial-in log page (opened from the checklist's dial-in task). */
+function dialHelpBlock() {
+  const D = TOOL.dial;
+  const seg = (k, opts) => `<div class="seg tlwrap">${opts.map(([v, n]) => `<button type="button" data-tldial="${k}:${v}" aria-pressed="${D[k] === v}">${n}</button>`).join('')}</div>`;
+  const adv = dialAdvice(D.taste, D.time);
+  return `<h2>Dial-in helper</h2><p class="sub" style="margin:-4px 4px 8px">Pull a shot, then pick how it tasted and ran.</p>${seg('taste', DH_TASTE)}${seg('time', DH_TIME)}
+    ${adv ? `<div class="card"><div class="row"><div class="txt">${adv}</div></div></div>` : '<p class="sub" style="margin:0 4px 12px">Pick both to get a next step.</p>'}`;
 }
 function toolDialHelp() {
   const sp = espSpec(), D = TOOL.dial;
@@ -11114,6 +11125,8 @@ function viewMore() {
   if (!views[moreView] && wide()) moreView = 'settings'; // desktop has no More list – the sidebar lists everything
   return views[moreView] ? views[moreView]() : viewMoreList();
 }
+/** Checklists go in More when the phone bar has no Lists button (managers with Numbers on). */
+const listsInMore = () => on('lists') && mainTabs().some((t) => t[0] === 'lists' && t[3] === 'deskonly');
 function viewMoreList() {
   if (shop())
     return `<h1>More</h1><div class="card">${rowBtn('data-more="news"', '<div class="txt"><b>Announcements</b></div><span>›</span>')}${(data.links || []).some((l) => !l.group) ? rowBtn('data-more="resources"', '<div class="txt"><b>Other resources</b></div><span>›</span>') : ''}${on('tools') ? rowBtn('data-more="tools"', '<div class="txt"><b>Tools</b><div class="sub">Strength, drawer, flavor wheel, cupping</div></div><span>›</span>') : ''}</div>
@@ -11134,6 +11147,7 @@ function viewMoreList() {
       ${dialPage() && !leadOnly() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
       ${hoCan() && !leadOnly() ? item('handoffs', 'Handoffs', mgr() ? 'Every shift handoff, by day or week' : 'Handoffs for your shifts, last 3 days', pill((data.handoffs || []).filter((h) => !h.read).length)) : ''}
       ${on('drawer') && !leadOnly() ? item('drawer', 'Drawer count', 'Count and close the drawer') : ''}
+      ${listsInMore() ? `<span class="mobonly">${rowBtn('data-tab="lists"', '<div class="txt"><b>Checklists</b><div class="sub">Opening, mid, closing and side work</div></div><span>›</span>')}</span>` : ''}
       ${['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on) ? rowBtn('data-tab="tests" class="mobonly"', '<div class="txt"><b>Training</b><div class="sub">Manual, study guides, tests, resources and forms</div></div><span>›</span>') : ''}
       ${Number(data.version) >= 5.04 && on('recipes') ? item('recipes', 'Recipes', 'Drink builds and prep, step by step') : ''}
       ${on('tools') ? item('tools', 'Tools', staffOnly() ? 'Coffee strength, ratios, flavor wheel, drawer' : 'Coffee strength, ratios, flavor wheel, cupping, drawer') : ''}
@@ -11436,9 +11450,22 @@ document.addEventListener('change', (e) => {
   render();
 });
 /* ---------- openers: "anything the closers didn't finish?" → a message group with last night's closers, leads and managers ---------- */
-const isCloserTask = (list, task) => !!(data && data.closerFU && data.closerFU.list === list && data.closerFU.task === task);
+const CLOSER_TASK_RE = /closers? didn.?t finish|flag (the )?last shift/i;
+/** The follow-up info from the server, or – if this device didn't get it – one worked out from the Opening checklist
+    (the task is found by its wording; the server still picks last night's closers when it's sent). */
+const closerFUInfo = () => {
+  if (!data) return null;
+  if (data.closerFU) return data.closerFU;
+  const c = (data.checklists || []).find((x) => /^ope/i.test(x.list) && (x.items || []).some((i) => CLOSER_TASK_RE.test(i.task)));
+  if (!c) return null;
+  return { list: c.list, task: c.items.find((i) => CLOSER_TASK_RE.test(i.task)).task, date: '', closers: [], left: [], due: '', guessed: true };
+};
+const isCloserTask = (list, task) => {
+  const f = closerFUInfo();
+  return !!(f && f.list === list && f.task === task);
+};
 const closerFuDone = () => {
-  const f = data && data.closerFU;
+  const f = closerFUInfo();
   if (!f) return true;
   const k = 'c|' + f.list + '|' + f.task;
   if (busy[k] !== undefined) return busy[k];
@@ -11455,7 +11482,7 @@ function openCloserFu(auto) {
   render();
 }
 function closerFuSheet() {
-  const f = data.closerFU || {},
+  const f = closerFUInfo() || { closers: [], left: [] },
     S = sheet,
     who = f.closers.length ? f.closers.map(first).join(', ') : '';
   const people = shop() ? shopPeople() : null;
@@ -11513,7 +11540,7 @@ document.addEventListener(
       sheet.err = "Say what wasn't finished, or tap Nothing to flag";
       return render();
     }
-    const fu = data.closerFU,
+    const fu = closerFUInfo() || { list: '', task: '', closers: [] },
       who = sheet.who;
     if (shop()) setWho(who);
     sheet.busy = true;
@@ -11630,9 +11657,25 @@ document.addEventListener(
   },
   true
 );
+/* The shop iPad never gets closed, so it never "reopens" to pick up a new version. Check for one every 20 minutes and
+   reload once it's in place and nobody has touched the iPad for a minute. */
+let kioskNewApp = false;
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    kioskNewApp = true;
+  });
+  setInterval(() => {
+    if (shop())
+      navigator.serviceWorker
+        .getRegistration()
+        .then((r) => r && r.update())
+        .catch(() => {});
+  }, 20 * 60000);
+}
 setInterval(() => {
   if (!shop() || !TOKEN) return asleep && setAsleep(false);
   const idle = Date.now() - kioskIdle;
+  if (kioskNewApp && idle > KIOSK_HOME_MS && !sheet && !INFLIGHT.size) return location.reload();
   if (asleep) return idle % 60000 < 5000 && sleepDrift();
   if (recSel && isRecView() && idle < KIOSK_RECIPE_MS) return;
   if (idle > KIOSK_SLEEP_MS) return setAsleep(true);
@@ -12141,6 +12184,7 @@ document.addEventListener('click', (e) => {
 function render() {
   syncBadge();
   syncWake();
+  if (DIAL.list && !(tab === 'more' && moreView === 'dialin')) DIAL.list = ''; // left the dial-in page without logging: no longer from the checklist
   if (rowDrag) {
     rowDrag.later = true;
     return;
