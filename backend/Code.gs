@@ -426,7 +426,7 @@ const SETTINGS = [
   [
     'Sales report search',
     '',
-    "The Gmail search that finds this shop's daily SkyTab sales report (Lighthouse › Reports › email this report: Daily, Last Day, CSV, sent to the Google account that owns this sheet), e.g. has:attachment newer_than:3d (lighthouse OR skytab). Checked every 10 minutes; each email is imported once. Blank = off – keep it blank in a shop whose report isn't in this Gmail.",
+    "The Gmail search that finds this shop's daily SkyTab sales report (Lighthouse › Reports › email this report: Daily, Last Day, CSV, sent to the Google account that owns this sheet), e.g. has:attachment newer_than:3d (lighthouse OR skytab). Checked every hour; each email is imported once. Blank = off – keep it blank in a shop whose report isn't in this Gmail.",
   ],
   [
     'Training records folder',
@@ -7390,7 +7390,7 @@ function moveSecrets_(ss) {
 
 /* ============================================================
    Sales from SkyTab (Shift4) – the daily Lighthouse report email.
-   SkyTab has no self-serve API, so Lighthouse emails a daily CSV to the Google account that owns this sheet; every 10 minutes
+   SkyTab has no self-serve API, so Lighthouse emails a daily CSV to the Google account that owns this sheet; every hour
    this finds new ones (Settings › Sales report search), keeps a copy on the Sales import tab, and writes one row per
    business day on the Sales tab. The app shows managers sales next to labor (labor %). Columns are found by name, so
    a report with extra or reordered columns still imports; anything it can't read is kept on Sales import to fix.
@@ -7541,7 +7541,6 @@ function parseSalesCsv_(text, fallbackDay, tz) {
   }); // a day needs a sales or tips figure (the tips report has no sales)
   return days;
 }
-/** One importSales trigger, every 10 minutes (replaces the older hourly one). */
 /** "(net $1,234.56, tips $210.00)" for the import log. */
 function salesWhat_(x) {
   const p = [];
@@ -7550,12 +7549,14 @@ function salesWhat_(x) {
   if (x.tips != null) p.push('tips $' + x.tips.toFixed(2));
   return ' (' + p.join(', ') + ')';
 }
+/** One importSales trigger, hourly. Lighthouse emails come once a day (4:15am), and every-10-minute runs across
+ *  all the shops' scripts were using up the Google account's Apps Script quota and stalling the app (Dec 10, 2026). */
 function salesTrigger_() {
   const t = APP_().getProjectTriggers().filter((x) => x.getHandlerFunction() === 'importSales');
-  if (t.length === 1 && PROPS_().getProperty('SALES_EVERY') === '10') return;
+  if (t.length === 1 && PROPS_().getProperty('SALES_EVERY') === '60') return;
   t.forEach((x) => APP_().deleteTrigger(x));
-  APP_().newTrigger('importSales').timeBased().everyMinutes(10).create();
-  PROPS_().setProperty('SALES_EVERY', '10');
+  APP_().newTrigger('importSales').timeBased().everyHours(1).create();
+  PROPS_().setProperty('SALES_EVERY', '60');
 }
 function importSales() {
   if (!feat_('sales')) return;
@@ -7577,7 +7578,7 @@ function importSalesNow() {
     'Sales',
     r.found
       ? 'Found ' + r.found + ' new report' + (r.found > 1 ? 's' : '') + '. ' + r.lines.join(' ')
-      : 'No new SkyTab reports yet. The inbox relay drops them on the Sales import tab within 10 minutes of the email arriving' +
+      : 'No new SkyTab reports yet. The inbox relay drops them on the Sales import tab within an hour of the email arriving' +
           (setting_(ss, 'Sales report search') ? '; this sheet also checks its own Gmail for: ' + r.query : '') +
           '.',
     ui.ButtonSet.OK

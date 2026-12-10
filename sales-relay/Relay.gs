@@ -2,7 +2,7 @@
  * Peregrine sales relay – a second file (Relay.gs) in the Richardson Team App sheet's Apps Script. Its trigger must be
  * owned by salem@peregrineroasters.com (an editor of the sheet), because GmailApp reads the inbox of the trigger's owner.
  *
- * SkyTab's Lighthouse emails the daily sales report (CSV) to the Peregrine inbox. Every 10 minutes this takes each new one
+ * SkyTab's Lighthouse emails the daily sales report (CSV) to the Peregrine inbox. Every hour this takes each new one
  * (sales and tips arrive as separate emails), drops it onto the sheet's "Sales import" tab and imports it into the Sales tab straight away, and the app
  * shows managers yesterday's sales next to labor.
  *
@@ -19,9 +19,9 @@ function setupRelay() {
   ScriptApp.getProjectTriggers()
     .filter((t) => t.getHandlerFunction() === 'relaySales')
     .forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('relaySales').timeBased().everyMinutes(10).create();
+  ScriptApp.newTrigger('relaySales').timeBased().everyHours(1).create(); // hourly: the report comes once a day
   const n = relaySales();
-  console.log('Set up. Checking every 10 minutes. Sent ' + n + ' report(s) just now.');
+  console.log('Set up. Checking every hour. Sent ' + n + ' report(s) just now.');
 }
 
 function relaySales() {
