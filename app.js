@@ -1789,7 +1789,7 @@ function viewToday() {
       : '';
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     <button class="gsbar" data-gsopen aria-label="Search everything"><span aria-hidden="true">⌕</span>Search recipes, checklists, people…</button>
-    ${typeof qbCan === 'function' && qbCan() ? '<button type="button" class="btn qbquick" data-more="books">＋ Log an expense</button>' : ''}
+    ${qbUse() ? '<button type="button" class="btn qbquick" data-more="books">＋ Log an expense</button>' : ''}
     ${pubHint}${stage() === 'new' ? '' : pushHint}${remindHint}${on('timeclock') ? clockCard() : ''}${handoffCard()}${firstWeekCard()}${forYouCard()}${on('timeclock') ? laborCard() : ''}${on('sales') ? salesCard() : ''}${on('prep') ? prepCard : ''}${dialCard()}
     ${unread.length && mgr() ? `<div class="card">${unread.slice(0, 3).map(annRow).join('')}</div>` : ''}
     ${chatN && mgr() ? `<div class="card">${rowBtn('data-tab="chat"', `<div class="txt"><b>${chatN} unread message${chatN > 1 ? 's' : ''}</b></div><span>›</span>`)}</div>` : ''}
@@ -9495,13 +9495,13 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers'];
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
 const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
 const mgrTab = () => !!data && !shop() && (mgr() || leadOnly());
 // Leads' own tools open in the Lead tab too
-const LEAD_KEYS = ['handoffs', 'dialin', 'drawer'];
+const LEAD_KEYS = ['handoffs', 'dialin', 'drawer', 'books'];
 const mgrOwns = (k) => mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0));
 const tabName = () => (mgr() ? 'Manager' : 'Lead');
 const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
@@ -9518,12 +9518,28 @@ function viewMgr() {
     reports: () => (repOn() ? viewReports() : viewMgrHub()),
     cogs: () => (cogsCan() ? viewCogs() : viewMgrHub()),
     fin: () => (finCan() ? viewFin() : viewMgrHub()),
-    books: () => (qbCan() ? viewBooks() : viewMgrHub()),
+    books: () => (qbUse() ? viewBooks() : viewMgrHub()),
+    numbers: () => (mgr() ? viewNumbers() : viewMgrHub()),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
     drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
   };
   return views[moreView] ? views[moreView]() : viewMgrHub();
+}
+/** Manager › Numbers (its own tab on a manager's phone): Financial, QuickBooks, Reports and COGS in one place. */
+function viewNumbers() {
+  const item = (k, label, sub) => rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div><span>›</span>`);
+  const S = data.sales && data.sales.days ? data.sales.days.filter((d) => d.net != null) : [],
+    y = S.length ? S[S.length - 1] : null;
+  const rows =
+    (qbCan() ? rowBtn('data-more="books"', '<div class="txt"><b>＋ Log an expense</b><div class="sub">Scan a receipt or type it in – it goes to QuickBooks</div></div><span>›</span>') : '') +
+    (finCan() ? item('fin', 'Financial', 'Sales and labor charts, sales mix, busiest hours, sales tax') : '') +
+    (qbCan() ? item('books', 'QuickBooks', 'Profit and loss, expenses logged here') : '') +
+    (repOn() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : '') +
+    (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes') : '');
+  return `<h1>Numbers</h1>
+    ${y ? `<div class="card"><div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div></div>` : ''}
+    <div class="card">${rows || '<div class="empty">Nothing here is turned on for this shop.</div>'}</div>`;
 }
 function viewMgrHub() {
   const pendN = (data.requests || []).filter(canDecide).length;
@@ -10290,6 +10306,9 @@ document.addEventListener('click', (e) => {
 const QB = { st: null, stBusy: false, stErr: '', pnl: null, pnlKey: '', pnlAt: 0, pnlBusy: false, pnlErr: '', acc: null, exp: null, listBusy: false, listErr: '', setup: false, busy: '' };
 const qbCan = () => !!data && finCan() && mgr() && Number(data.version) >= 5.45 && on('finBooks');
 const qbHere = () => tab === 'mgr' && moreView === 'books';
+// Leads log expenses too (server 5.48+); a manager reviews and sends them to QuickBooks
+const qbLead = () => !!data && leadOnly() && on('financial') && on('finBooks') && Number(data.version) >= 5.48;
+const qbUse = () => qbCan() || qbLead();
 const qbPost = (call, args) => post({ fn: 'books', token: TOKEN, call, args: args || {} });
 async function qbStatus() {
   if (QB.stBusy) return;
@@ -10338,8 +10357,10 @@ function viewBooks() {
   if (!QB.st && !QB.stBusy && !QB.stErr) setTimeout(qbStatus, 0);
   const S = QB.st,
     upd = QB.stBusy || QB.pnlBusy || QB.listBusy ? 'Loading…' : '',
-    sec = (body) => `${back()}<h1>QuickBooks</h1><div class="finbar"><button type="button" class="btn sm" data-qb="refresh" title="Refresh">↻ Refresh</button><span class="sub">${upd}</span></div>${body}`;
+    M = mgr(),
+    sec = (body) => `${back()}<h1>${M ? 'QuickBooks' : 'Expenses'}</h1><div class="finbar"><button type="button" class="btn sm" data-qb="refresh" title="Refresh">↻ Refresh</button><span class="sub">${upd}</span></div>${body}`;
   if (!S) return sec(QB.stErr ? `<div class="hint">Couldn't check QuickBooks: ${esc(QB.stErr)} <button class="btn sm" data-qb="status">Try again</button></div>` : '<div class="hint">Checking QuickBooks…</div>');
+  if (!M && !S.connected) return sec('<div class="card"><div class="empty">A manager needs to connect QuickBooks before expenses can be logged here.</div></div>');
   // 1. app keys
   if (!S.configured || QB.setup)
     return sec(`<div class="card"><div class="finbox">
@@ -10366,7 +10387,7 @@ function viewBooks() {
     key = from + '|' + to,
     span = from === to ? shortDay(from) : shortDay(from) + ' – ' + shortDay(to),
     custom = finPick.rng === 'custom';
-  if (!QB.pnlBusy && !QB.pnlErr && (!QB.pnl || QB.pnlKey !== key || Date.now() - QB.pnlAt > 5 * 60e3)) setTimeout(qbPnl, 0);
+  if (M && !QB.pnlBusy && !QB.pnlErr && (!QB.pnl || QB.pnlKey !== key || Date.now() - QB.pnlAt > 5 * 60e3)) setTimeout(qbPnl, 0);
   if (!QB.acc && !QB.listBusy && !QB.listErr) setTimeout(qbLists, 0);
   const P = QB.pnl && QB.pnlKey === key ? QB.pnl : null,
     money = (v) => pm(v).replace(/\.\d\d$/, ''),
@@ -10411,16 +10432,16 @@ function viewBooks() {
         <label class="f">Paid from<select name="fromId"><option value="">Pick one…</option>${opt(A.payFrom, D.receiptId ? D.fromId : last.fromId)}</select></label>
         ${A.noCash ? '<p class="sub" style="margin:-4px 0 0">No cash account in QuickBooks yet – add a Bank account with the detail type “Cash on hand” to log cash buys.</p>' : ''}
         <label class="f">Note (optional)<input name="note" placeholder="What it was for"></label>
-        <label class="opt"><input type="checkbox" name="send" checked> Send to QuickBooks now</label>
+        ${M ? '<label class="opt"><input type="checkbox" name="send" checked> Send to QuickBooks now</label>' : ''}
         <button class="btn go" type="submit">Add expense</button>
       </form>`;
   const rows = X.length
     ? X.slice(0, 25)
         .map(
-          (x) => `<div class="row"><div class="txt"><b>${esc(x.vendor || x.cat)}</b> · ${pm(x.amount)}<div class="sub">${esc(shortDay(x.date))} · ${esc(x.cat)} · ${esc(x.from)}${x.note ? ' · ' + esc(x.note) : ''}${x.receipt ? ` · <a href="${esc(x.receipt)}" target="_blank" rel="noopener">Receipt</a>` : ''}</div></div>${
+          (x) => `<div class="row"><div class="txt"><b>${esc(x.vendor || x.cat)}</b> · ${pm(x.amount)}<div class="sub">${esc(shortDay(x.date))} · ${esc(x.cat)} · ${esc(x.from)}${x.note ? ' · ' + esc(x.note) : ''}${x.receipt ? ` · <a href="${esc(x.receipt)}" target="_blank" rel="noopener">Receipt</a>` : ''}${M && x.by && x.by !== data.me.name ? ' · by ' + esc(x.by) : ''}</div></div>${
             x.qbId
               ? '<span class="pill">In QuickBooks</span>'
-              : `<span style="display:flex;gap:6px"><button type="button" class="btn sm" data-qb="send" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''}>${QB.busy === 'send:' + x.id ? 'Sending…' : 'Send'}</button><button type="button" class="btn sm" data-qb="del" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''} aria-label="Delete">✕</button></span>`
+              : `<span style="display:flex;gap:6px">${M ? `<button type="button" class="btn sm" data-qb="send" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''}>${QB.busy === 'send:' + x.id ? 'Sending…' : 'Send'}</button>` : '<span class="pill mute">Waiting for a manager</span>'}<button type="button" class="btn sm" data-qb="del" data-qbid="${esc(x.id)}" ${QB.busy ? 'disabled' : ''} aria-label="Delete">✕</button></span>`
           }</div>`
         )
         .join('')
@@ -10429,6 +10450,12 @@ function viewBooks() {
       <label class="f">Dates<select data-finrng>${FIN_RANGES.map(([k, n]) => `<option value="${k}" ${finPick.rng === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       ${custom ? `<div class="findates"><label class="f">From<input type="date" data-finfrom value="${esc(finPick.from || from)}" max="${T()}"></label><label class="f">To<input type="date" data-finto value="${esc(finPick.to || to)}" max="${T()}"></label></div>` : ''}
       <div class="sub" style="margin-top:4px">${esc(span)} · the same dates as the Financial tab</div></div></div>`;
+  if (!M)
+    return sec(`<h2 class="mgrp"><span>Log an expense</span></h2>
+    <div class="card"><div class="finbox">${form}
+      <p class="sub" style="margin:8px 0 0">A manager checks it and sends it to QuickBooks. Scan the receipt so it's kept with the expense.</p></div></div>
+    <h2 class="mgrp"><span>Yours</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>
+    <div class="card">${rows}</div>`);
   return sec(`<h2 class="mgrp"><span>Log an expense</span></h2>
     <div class="card"><div class="finbox">${form}
       <p class="sub" style="margin:8px 0 0">Goes to QuickBooks as an Expense. If that card or bank account is connected in QuickBooks, its transaction will show as a <b>Match</b> in Banking – match it instead of adding it, or it counts twice.</p></div></div>
@@ -10559,7 +10586,7 @@ document.addEventListener('submit', async (e) => {
       save('qb-last', JSON.stringify({ catId: a.catId, fromId: a.fromId }));
       QB.exp = r.rows || QB.exp;
       if (a.send && !r.sendError) QB.pnlAt = 0;
-      toast(r.sendError ? 'Saved here, but QuickBooks said: ' + r.sendError : r.attachErr ? 'Sent to QuickBooks, but ' + r.attachErr : a.send ? 'Added and sent to QuickBooks' + (a.receiptId ? ' with the receipt' : '') : 'Added – send it when you’re ready');
+      toast(r.sendError ? 'Saved here, but QuickBooks said: ' + r.sendError : r.attachErr ? 'Sent to QuickBooks, but ' + r.attachErr : a.send ? 'Added and sent to QuickBooks' + (a.receiptId ? ' with the receipt' : '') : mgr() ? 'Added – send it when you’re ready' : 'Logged – a manager will check it and send it');
       f.reset();
       QB.draft = null;
       qbFormFresh();
@@ -11759,6 +11786,7 @@ const mainTabs = () => {
     // Staff and Leads: Schedule · Chat · Today · Lists (· Lead) · More. Recipes and Training live in More on the phone
     // and stay in the desktop sidebar.
     const vis = [['schedule', 'Schedule', '▦'], ['chat', 'Chat', '✉︎'], ['lists', 'Lists', '✓']].filter(keep);
+    if (leadOnly() && qbLead()) vis.push(EXP_TAB);
     if (leadOnly()) vis.push(['mgr', 'Lead', '◆']);
     vis.push(['more', 'More', '☰']);
     vis.splice(Math.floor(vis.length / 2), 0, ['today', 'Today', '☀︎', 'home']);
@@ -11771,6 +11799,14 @@ const mainTabs = () => {
     .concat([['more', 'More', '☰']]);
   bar.splice(Math.floor(bar.length / 2), 0, ['today', 'Today', '☀︎', 'home']);
   if (st === 'lead' && keep(INV_TAB)) bar.splice(bar.length - 1, 0, INV_TAB.concat(['deskonly'])); // leads keep Inventory on wide screens
+  if (mgrTab() && finCan()) {
+    // managers with the numbers on: Schedule · Chat · Numbers | Today | Expense · Manager · More on the phone.
+    // Lists, Recipes and Training move off the phone bar (they stay in More and in the desktop sidebar).
+    const desk = [['lists', 'Lists', '✓'], ['recipes', 'Recipes', '❦'], ['tests', 'Training', '✎']].filter(keep).map((t) => t.concat(['deskonly']));
+    const phone = [['schedule', 'Schedule', '▦'], ['chat', 'Chat', '✉︎']].filter(keep).concat([NUM_TAB, ['today', 'Today', '☀︎', 'home']]);
+    if (qbCan()) phone.push(EXP_TAB);
+    return phone.concat(desk, [['mgr', 'Manager', '◆'], ['more', 'More', '☰']]);
+  }
   if (mgrTab()) {
     // managers: Manager takes Training's place on the phone bar (Training stays in More, and in the desktop sidebar)
     const ti = bar.findIndex((t) => t[0] === 'tests');
@@ -11778,6 +11814,16 @@ const mainTabs = () => {
     bar.splice(bar.length - 1, 0, ['mgr', 'Manager', '◆']);
   }
   return bar;
+};
+/* Tabs that open a Manager page: [key, label, icon, class, the Manager page] */
+const NUM_TAB = ['numbers', 'Numbers', '$', '', 'numbers'],
+  EXP_TAB = ['expense', 'Expense', '＋', '', 'books'],
+  NUM_VIEWS = ['numbers', 'fin', 'reports', 'cogs'];
+/** Which bottom-bar button is lit: Numbers and Expense take over from Manager/Lead while one of their pages is open. */
+const tabLit = (k, sub) => {
+  if (sub) return tab === 'mgr' && (moreView === sub || (k === 'numbers' && NUM_VIEWS.indexOf(moreView) >= 0));
+  if (k === 'mgr' && tab === 'mgr') return !mainTabs().some((t) => t[4] && tabLit(t[0], t[4]));
+  return tab === k;
 };
 const TABS = [
   ['schedule', 'Schedule', '▦'],
@@ -12107,8 +12153,8 @@ function render() {
   $('#tabs').innerHTML =
     (shop() ? shopTabs() : mainTabs())
       .map(
-        ([k, n, ic, cls]) =>
-          `<button data-tab="${k}" class="${cls || ''}${k === 'more' ? ' mobonly' : ''}${k === 'more' && tab === 'tests' ? ' cur-m' : ''}${shop() && k === 'chat' && chatN ? ' ping' : ''}" ${(shop() ? shopUnder(tab) : tab) === k && !(k === 'more' && wide()) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`
+        ([k, n, ic, cls, sub]) =>
+          `<button ${sub ? `data-more="${sub}"` : `data-tab="${k}"`} class="${cls || ''}${k === 'more' ? ' mobonly' : ''}${k === 'more' && tab === 'tests' ? ' cur-m' : ''}${shop() && k === 'chat' && chatN ? ' ping' : ''}" ${(shop() ? shopUnder(tab) === k : tabLit(k, sub)) && !(k === 'more' && wide()) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`
       )
       .join('') +
     deskMore() +

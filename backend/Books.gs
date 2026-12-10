@@ -20,7 +20,10 @@ const QB_HEAD_ = ['ID', 'Date', 'Vendor', 'Amount', 'Category', 'Category ID (do
 function books_(token, call, args) {
   const ss = SpreadsheetApp.getActive(),
     me = who_(ss, token);
-  if (me.role !== 'Manager') throw new Error('Only managers can use QuickBooks');
+  // Leads can log expenses (and scan receipts) for a manager to review and send; everything else is managers only
+  const LEAD_CALLS = ['status', 'accounts', 'expenses', 'addExpense', 'readReceipt', 'delExpense'];
+  if (me.role !== 'Manager' && !(me.role === 'Lead' && LEAD_CALLS.indexOf(call) >= 0)) throw new Error('Only managers can use QuickBooks');
+  const lead = me.role !== 'Manager';
   needFeature_('financial');
   needFeature_('finBooks');
   args = args || {};
@@ -31,15 +34,29 @@ function books_(token, call, args) {
     disconnect: () => qbDisconnect_(ss, me),
     pnl: () => qbPnl_(args),
     accounts: () => qbAccounts_(!!args.fresh),
-    expenses: () => ({ rows: qbExpenseRows_(ss).slice(-60).reverse() }),
-    addExpense: () => qbAddExpense_(ss, me, args),
+    expenses: () => ({ rows: qbMine_(qbExpenseRows_(ss).slice(-60).reverse(), me, lead) }),
+    addExpense: () => {
+      const r = qbAddExpense_(ss, me, Object.assign({}, args, lead ? { send: false } : {}));
+      r.rows = qbMine_(r.rows, me, lead);
+      return r;
+    },
     sendExpense: () => qbSendExpense_(ss, me, String(args.id || '')),
-    delExpense: () => qbDelExpense_(ss, me, String(args.id || '')),
+    delExpense: () => {
+      const x = qbExpenseRows_(ss).find((r) => r.id === String(args.id || ''));
+      if (lead && x && x.by !== me.name) throw new Error('You can only delete expenses you logged');
+      const r = qbDelExpense_(ss, me, String(args.id || ''));
+      r.rows = qbMine_(r.rows, me, lead);
+      return r;
+    },
     readReceipt: () => qbReadReceipt_(ss, me, args),
   }[call];
   if (!R) throw new Error('Unknown QuickBooks request');
-  return Object.assign({ ok: true }, R());
+  const out = Object.assign({ ok: true }, R());
+  if (lead && call === 'status') ['redirect', 'connectedAt', 'mode'].forEach((k) => delete out[k]);
+  return out;
 }
+/** A Lead sees only the expenses they logged. */
+const qbMine_ = (rows, me, lead) => (lead ? (rows || []).filter((r) => r.by === me.name) : rows);
 
 /* ---------- keys, sign-in, tokens ---------- */
 const qbProp_ = (k) => PROPS_().getProperty(k) || '';
