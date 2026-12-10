@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.48';
+const VERSION = '5.49';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1507,6 +1507,11 @@ function state_(ss, me, slim, have) {
       users.find((r) => String(r[6]) === me.id)
     ); // what I pick from when I clock in
     out.clockSets = clockTypeSets_(ss); // the lists per role (for managers' Team screen)
+    if (me.role === 'Manager' || me.role === 'Lead')
+      // what each person may be scheduled as – the schedule flags a shift type that isn't theirs
+      out.typesByName = users
+        .filter((r) => truthy_(r[3]) && r[0] && !isShop_(r))
+        .reduce((o, r) => ((o[String(r[0])] = clockTypesFor_(ss, r)), o), {});
     if (isShop) {
       out.clockTypesBy = {};
       users
@@ -2489,6 +2494,8 @@ function act_(ss, me, p, touched) {
       const name = String(p.name || '');
       if (!vals_(ss.getSheetByName('Users')).some((r) => String(r[0]) === name && truthy_(r[3])))
         throw new Error('Pick someone on the team');
+      const posErr = posNotFor_(ss, vals_(ss.getSheetByName('Users')).find((r) => String(r[0]) === name && truthy_(r[3])), p.position);
+      if (posErr) throw new Error(posErr);
       const sh = tab('Shifts'),
         row = [p.date, p.start, p.end, name, clean_(p.position, 40), clean_(p.notes, 200)];
       const after = { date: p.date, start: p.start, end: p.end, name, position: row[4], notes: row[5] };
@@ -6468,6 +6475,18 @@ function clockTypesFor_(ss, u) {
     if (!out.some((y) => y.toLowerCase() === x.toLowerCase())) out.push(x);
   });
   return out;
+}
+/** Can this person be scheduled as this shift type? A type that belongs to a role's clock-in list (Barista, Lead,
+   Manager…) is only for people who can clock in as it; a position no role owns (Register, Bar…) is open to everyone.
+   Returns the reason it can't, or ''. */
+function posNotFor_(ss, u, pos) {
+  const k = String(pos || '').trim().toLowerCase();
+  if (!k || !u) return '';
+  if (clockTypesFor_(ss, u).some((t) => t.toLowerCase() === k)) return '';
+  const sets = clockTypeSets_(ss),
+    owner = ['Manager', 'Lead', 'Staff'].find((r) => sets[r].some((t) => t.toLowerCase() === k));
+  if (!owner) return '';
+  return String(u[0]) + ' is ' + (role_(u[1]) === 'Staff' ? 'staff' : 'a ' + role_(u[1])) + ', so they can’t be scheduled as ' + String(pos).trim() + '. To allow it, add it to their clock-in types in Team › Edit.';
 }
 /** The payroll shift type a clock-in type counts as (blank = the usual payroll type). */
 function clockPayType_(ss, label) {

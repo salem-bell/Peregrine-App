@@ -590,7 +590,7 @@ const SECTION_FIELDS = {
   lists: ['checklists', 'history', 'closerFU'],
   news: ['announcements'],
   sched: ['shifts', 'unpublished', 'positions', 'presets', 'availability'],
-  clock: ['lateAfter', 'overAfter', 'shiftTypes', 'geo', 'punches', 'open', 'floor', 'handoffs', 'handoffRequired', 'clockTypes', 'clockSets', 'onClock'],
+  clock: ['lateAfter', 'overAfter', 'shiftTypes', 'geo', 'punches', 'open', 'floor', 'handoffs', 'handoffRequired', 'clockTypes', 'clockSets', 'typesByName', 'onClock'],
   prep: ['prep'],
   chat: ['chat', 'channels'],
   reqs: ['requests'],
@@ -2372,7 +2372,7 @@ function viewScheduleBuild(seg) {
         list
           .map((s) => {
             const cf = can('schedView') ? conflicts(s) : [];
-            const inner = `<div class="txt ${s.status === 'removed' ? 'gone' : ''}"><b>${esc(s.name)}</b>${levelPill(s.name)} ${statusPill(s)}<div class="sub">${t12(s.start)}–${t12(s.end)} · ${hrs(mins(s.end) - mins(s.start))}${s.position ? ' · ' + esc(s.position) : ''}${s.notes ? ' · ' + esc(s.notes) : ''}</div>${cf.length ? `<div style="margin-top:4px">${cf.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join(' ')}</div>` : ''}</div>${mgr() ? '<span class="sub">Edit</span>' : ''}`;
+            const inner = `<div class="txt ${s.status === 'removed' ? 'gone' : ''}"><b>${esc(s.name)}</b>${levelPill(s.name)} ${statusPill(s)}<div class="sub">${t12(s.start)}–${t12(s.end)} · ${hrs(mins(s.end) - mins(s.start))}${s.position ? ' · ' + esc(s.position) : ''}${s.notes ? ' · ' + esc(s.notes) : ''}</div>${cf.length || posFlag(s) ? `<div style="margin-top:4px">${cf.map(([c, t]) => `<span class="pill ${c}">${esc(t)}</span>`).join(' ')}${posFlag(s) ? ` <span class="pill warn">⚠ ${esc(posFlag(s))}</span>` : ''}</div>` : ''}</div>${mgr() ? '<span class="sub">Edit</span>' : ''}`;
             return can('schedEdit')
               ? rowBtn(`data-editshift="${esc(s.id)}" class="${s.name === data.me.name ? 'mine' : ''}"`, inner)
               : `<div class="row ${s.name === data.me.name ? 'mine' : ''}">${inner}</div>`;
@@ -2475,8 +2475,9 @@ function viewScheduleGrid(seg) {
               : []
           )
           .join(' · ');
-        return `<button class="chip ${cf.some((c) => c[0] === 'warn') ? 'bad' : ''} ${s.name === data.me.name ? 'me' : ''} st-${s.status || 'published'}" ${E ? `data-editshift="${esc(s.id)}" ${s.status === 'removed' ? '' : `draggable="true" data-drag="${esc(s.id)}"`}` : 'tabindex="-1"'} title="${esc(tip)}">
-        ${STATUS[s.status] ? `<i class="tag">${STATUS[s.status][1]}</i>` : ''}<b>${t12s(s.start)}–${t12s(s.end)}</b>${s.position ? `<span>${esc(s.position)}</span>` : ''}${s.notes ? `<span class="n2">${esc(s.notes)}</span>` : ''}</button>`;
+        const pf = posFlag(s);
+        return `<button class="chip ${cf.some((c) => c[0] === 'warn') || pf ? 'bad' : ''} ${s.name === data.me.name ? 'me' : ''} st-${s.status || 'published'}" ${E ? `data-editshift="${esc(s.id)}" ${s.status === 'removed' ? '' : `draggable="true" data-drag="${esc(s.id)}"`}` : 'tabindex="-1"'} title="${esc(pf ? '⚠ ' + pf + (tip ? ' · ' + tip : '') : tip)}">
+        ${STATUS[s.status] ? `<i class="tag">${STATUS[s.status][1]}</i>` : ''}<b>${t12s(s.start)}–${t12s(s.end)}</b>${s.position ? `<span>${pf ? '⚠ ' : ''}${esc(s.position)}</span>` : ''}${s.notes ? `<span class="n2">${esc(s.notes)}</span>` : ''}</button>`;
       })
       .join('');
     return `<td class="${d === T() ? 'today' : ''} ${off ? 'off' : un && !un.from ? 'un' : ''}" ${E ? `data-cell="${esc(p.name)}|${d}"` : ''}>${note}${chips}${E ? `<button class="addc" data-addshift="${d}" data-who="${esc(p.name)}" aria-label="Add a shift for ${esc(p.name)} on ${shortDay(d)}">+</button>` : ''}</td>`;
@@ -2550,13 +2551,62 @@ function shiftSheet() {
       <label class="f">Who<select name="name" required>${s.name ? '' : '<option value="">Pick someone…</option>'}${team.map((n) => `<option value="${esc(n)}" ${n === s.name ? 'selected' : ''}>${esc(n)}${esc(status(n))}</option>`).join('')}${hiddenTeam.length ? `<optgroup label="Hidden from the schedule">${hiddenTeam.map((n) => `<option value="${esc(n)}" ${n === s.name ? 'selected' : ''}>${esc(n)}${esc(status(n))}</option>`).join('')}</optgroup>` : ''}</select></label>
       ${(data.presets || []).length ? `<div class="btns">${data.presets.map((p) => `<button type="button" class="btn sm" data-preset="${p.start}|${p.end}">${esc(p.name)} ${t12(p.start)}–${t12(p.end)}</button>`).join('')}</div>` : ''}
       <div class="two"><label class="f">Start<input name="start" type="time" value="${esc(s.start || '07:00')}"></label><label class="f">End<input name="end" type="time" value="${esc(s.end || '13:00')}"></label></div>
-      <label class="f">Position<select name="position"><option value=""></option>${(data.positions || []).map((p) => `<option ${p === s.position ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
+      <label class="f">${data.typesByName ? 'Shift type' : 'Position'}<select name="position">${posOptions(s.name || '', s.position || '')}</select></label>
+      <div class="hint poswarn" ${posWhy(s.name, s.position) ? '' : 'hidden'}>${posWhy(s.name, s.position) ? '⚠ ' + esc(posWhy(s.name, s.position)) + '. Pick another type, or add it to their clock-in types in Team › Edit.' : ''}</div>
       <label class="f">Notes<input name="notes" maxlength="200" value="${esc(s.notes || '')}"></label>
       <label class="f">Date<input name="date" type="date" value="${esc(d)}"></label>
       <div class="est" id="est" aria-live="polite"></div>
       <p class="sub" style="margin:0">${!s.id || s.status === 'draft' ? 'Draft – the team sees it after you publish the week.' : s.status === 'changed' && s.was ? 'Not published – the team still sees ' + esc(s.was.name) + ' ' + t12(s.was.start) + '–' + t12(s.was.end) + ' on ' + shortDay(s.was.date) + '.' : s.status === 'removed' ? 'This shift will be removed when you publish. The team still sees it until then.' : 'Published. Changes stay hidden from the team until you publish again.'}</p>
       <div class="btns">${s.status === 'removed' ? `<button type="button" class="btn go" data-restore="${esc(s.id)}">Keep this shift</button>` : `<button class="btn go">${s.id ? 'Save' : 'Add shift'}</button>${s.id ? `<button type="button" class="btn" data-delshift="${esc(s.id)}">Delete</button>` : '<button class="btn" name="again" value="1">＋ Add &amp; add another</button>'}`}</div></form></div></div>`;
 }
+
+/* ----- shift types by role (server 5.49+): a type on a role's clock-in list (Barista, Lead, Manager…) is only for people
+   who can clock in as it – their role's list plus any extras in Team › Edit. Positions no role owns (Register…) are open
+   to everyone. The server refuses a wrong one; the schedule flags any already there. ----- */
+const roleTypes = () => [].concat(...Object.values((data && data.clockSets) || {}));
+/** Why this person can't be scheduled as this type, or ''. */
+function posWhy(name, pos) {
+  const T2 = data && data.typesByName;
+  if (!T2 || !pos || !name || !T2[name]) return '';
+  const k = String(pos).trim().toLowerCase();
+  if (T2[name].some((t) => t.toLowerCase() === k)) return '';
+  if (!roleTypes().some((t) => t.toLowerCase() === k)) return '';
+  const u = (data.users || data.people || []).find((x) => x.name === name),
+    r = u && u.role ? u.role : '';
+  return `${first(name)}${r ? ' is ' + (r === 'Staff' ? 'staff' : 'a ' + r) : ''} – can't be ${pos}`;
+}
+const posFlag = (s) => (s && notGone(s) ? posWhy(s.name, s.position) : '');
+/** The shift editor's Position list for this person: every type, with the ones that aren't theirs greyed out. */
+function posOptions(name, sel) {
+  const all = [];
+  (data.positions || []).concat(data.typesByName ? roleTypes() : []).forEach((p) => {
+    if (p && !all.some((x) => x.toLowerCase() === p.toLowerCase())) all.push(p);
+  });
+  if (sel && !all.some((x) => x === sel)) all.push(sel);
+  return `<option value=""></option>${all.map((p) => {
+    const why = posWhy(name, p);
+    return `<option value="${esc(p)}" ${p === sel ? 'selected' : ''} ${why && p !== sel ? 'disabled' : ''}>${esc(p)}${why ? ' – not for ' + esc(first(name)) : ''}</option>`;
+  }).join('')}`;
+}
+/* Picking someone else in the shift editor re-checks the Position list. */
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches('form[data-form="shift"] select[name="name"], form[data-form="shift"] select[name="position"]')) return;
+  const f = t.form,
+    ps = f.elements.namedItem('position'),
+    n = f.elements.namedItem('name').value;
+  if (t.name === 'name') {
+    const keep = posWhy(n, ps.value) ? '' : ps.value;
+    ps.innerHTML = posOptions(n, keep);
+    ps.value = keep;
+  }
+  const w = f.querySelector('.poswarn');
+  if (w) {
+    const why = posWhy(n, ps.value);
+    w.hidden = !why;
+    w.textContent = why ? '⚠ ' + why + '. Pick another type, or add it to their clock-in types in Team › Edit.' : '';
+  }
+});
 
 /* ----- availability ----- */
 function viewAvail() {
