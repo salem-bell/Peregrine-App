@@ -1819,25 +1819,26 @@ function viewToday() {
       tile('chat', 'data-tab="chat"', chatN, 'Unread messages', '', false),
       tile('news', 'data-more="news"', unread.length, 'New announcements', '', false),
     ].filter(Boolean);
-    // every section has an id so it can be dragged; the default columns are you · the shop · what's waiting
+    // Every section is its own slot in one free grid: drag it anywhere, and widen it to ⅓, ⅔ or the full width.
+    // The default order interleaves "you · the shop · what's waiting" so it starts out like three columns.
     const S = {
-      clock: [0, clock], handoff: [0, handoffCard()], first: [0, firstWeekCard()], foryou: [0, forYouCard()], prep: [0, prep], dial: [0, dialCard()],
-      labor: [1, labor], sales: [1, sales], work: [1, workCard], lists: [1, listsCard],
-      wait: [2, waitCard], ann: [2, annCard ? '<h2>Announcements</h2>' + annCard : ''], chat: [2, chatCard ? '<h2>Messages</h2>' + chatCard : ''], mine: [2, mineCard],
+      clock: clock, labor: labor, wait: waitCard, handoff: handoffCard(), sales: sales,
+      ann: annCard ? '<h2>Announcements</h2>' + annCard : '', first: firstWeekCard(), foryou: forYouCard(), work: workCard,
+      chat: chatCard ? '<h2>Messages</h2>' + chatCard : '', prep: prep, dial: dialCard(), lists: listsCard, mine: mineCard,
     };
     const L = dashLayout(),
       tOrder = (L.tiles || []).filter((id) => tiles.some((t) => t[0] === id)).concat(tiles.map((t) => t[0]).filter((id) => (L.tiles || []).indexOf(id) < 0)),
-      cols = [[], [], []];
-    Object.keys(S).forEach((id) => {
-      const c = L.cols ? L.cols.findIndex((col) => col.indexOf(id) >= 0) : -1;
-      cols[c >= 0 ? c : S[id][0]].push(id);
-    });
-    if (L.cols) cols.forEach((col, i) => col.sort((x, y) => { const a = L.cols[i].indexOf(x), b = L.cols[i].indexOf(y); return (a < 0 ? 999 : a) - (b < 0 ? 999 : b); }));
-    const sec = (id) => (S[id][1].replace(/\s/g, '') ? `<div class="dsec" data-dk="c:${id}">${S[id][1]}</div>` : `<div class="dsec dempty" data-dk="c:${id}"></div>`);
+      ids = Object.keys(S),
+      order = (L.order || []).filter((id) => ids.indexOf(id) >= 0).concat(ids.filter((id) => (L.order || []).indexOf(id) < 0)),
+      W = L.w || {};
+    const sec = (id) => {
+      const w = W[id] || 1;
+      return `<div class="dsec w${w}" data-dk="c:${id}"><button type="button" class="dwide" data-dwide="${id}" title="Make this ${w === 3 ? 'one third' : w === 2 ? 'full' : 'two thirds'} wide" aria-label="Change width">${w === 3 ? '⇥⇤' : '⇤⇥'}</button>${S[id]}</div>`;
+    };
     return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${search}${expense}</div></div>
     ${hints}<div class="dstats" data-dbox="tiles">${tOrder.map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
-    <div class="dgrid n3">${cols.map((c, i) => `<div class="dcol" data-dbox="${i}">${c.map(sec).join('')}</div>`).join('')}</div>
-    <p class="sub dfoot">Drag the tiles and sections to arrange this page${load('pt-dash') ? ' · <button class="linkbtn" data-dashreset>Reset the layout</button>' : ''}</p>`;
+    <div class="dgrid">${order.filter((id) => S[id].replace(/\s/g, '')).map(sec).join('')}</div>
+    <p class="sub dfoot">Drag any tile or section to move it · ⇤⇥ changes a section's width${load('pt-dash') ? ' · <button class="linkbtn" data-dashreset>Reset the layout</button>' : ''}</p>`;
   }
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
@@ -12857,6 +12858,10 @@ function render() {
   try {
     tagNames();
   } catch (_) {}
+  if (document.body.classList.contains('dash'))
+    try {
+      dashWatch();
+    } catch (_) {}
   restoreForms(formSnap);
   document.querySelectorAll('form[data-form=availedit]').forEach((f) => {
     syncAvailPick(f);
@@ -15198,7 +15203,7 @@ let dashDrag = null,
 document.addEventListener('pointerdown', (e) => {
   if (!document.body.classList.contains('dash') || e.button !== 0) return;
   const el = e.target.closest && e.target.closest('[data-dk]');
-  if (!el || e.target.closest('input, textarea, select, a[href]')) return;
+  if (!el || e.target.closest('input, textarea, select, a[href], [data-dwide]')) return;
   dashPress = { el, x: e.clientX, y: e.clientY, id: e.pointerId };
 });
 document.addEventListener('pointermove', (e) => {
@@ -15226,26 +15231,47 @@ document.addEventListener('pointermove', (e) => {
     } else if (box.lastElementChild !== el) box.appendChild(el);
     return;
   }
-  const cols = [...document.querySelectorAll('.dgrid > .dcol')],
-    col =
-      cols.find((c) => {
-        const b = c.getBoundingClientRect();
-        return x >= b.left && x <= b.right && y >= b.top - 40 && y <= b.bottom + 400;
-      }) ||
-      cols.reduce((best, c) => {
-        const b = c.getBoundingClientRect(),
-          dx = Math.abs(x - (b.left + b.right) / 2);
-        return !best || dx < best.dx ? { c, dx } : best;
-      }, null).c;
-  const sibs = [...col.querySelectorAll(':scope > .dsec:not(.dempty)')].filter((t) => t !== el);
-  const next = sibs.find((t) => {
-    const b = t.getBoundingClientRect();
-    return y < b.top + b.height / 2;
-  });
-  if (next) {
-    if (el.nextElementSibling !== next) col.insertBefore(el, next);
-  } else if (col.lastElementChild !== el) col.appendChild(el);
+  // a section: drop it before or after whichever section the pointer is over
+  const grid = el.parentElement,
+    over = [...grid.querySelectorAll(':scope > .dsec')].find((t) => {
+      if (t === el) return false;
+      const r = t.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+  if (over) {
+    const r = over.getBoundingClientRect(),
+      after = over.classList.contains('w3') ? y > r.top + r.height / 2 : x > r.left + r.width / 2;
+    const ref = after ? over.nextElementSibling : over;
+    if (ref !== el && el.nextElementSibling !== ref) grid.insertBefore(el, ref);
+    dashPack();
+  } else {
+    const last = grid.lastElementChild,
+      lr = last && last.getBoundingClientRect();
+    if (lr && y > lr.bottom && last !== el) {
+      grid.appendChild(el);
+      dashPack();
+    }
+  }
 });
+/** Masonry: each section spans as many 8px grid rows as its height needs, so short ones don't leave holes. */
+function dashPack() {
+  const g = document.querySelector('.dgrid');
+  if (!g) return;
+  g.querySelectorAll(':scope > .dsec').forEach((el) => {
+    el.style.gridRowEnd = 'auto';
+    const h = el.scrollHeight;
+    el.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((h + 20) / 10));
+  });
+}
+let dashRO = null;
+function dashWatch() {
+  const g = document.querySelector('.dgrid');
+  if (!g || !window.ResizeObserver) return dashPack();
+  if (!dashRO) dashRO = new ResizeObserver(() => requestAnimationFrame(dashPack));
+  dashRO.disconnect();
+  g.querySelectorAll(':scope > .dsec').forEach((el) => dashRO.observe(el));
+  dashPack();
+}
 function endDashDrag() {
   dashPress = null;
   if (!dashDrag) return;
@@ -15254,8 +15280,10 @@ function endDashDrag() {
   document.body.classList.remove('dragging');
   dashDrag = null;
   const tiles = [...document.querySelectorAll('[data-dbox="tiles"] > [data-dk]')].map((t) => t.dataset.dk.slice(2)),
-    cols = [...document.querySelectorAll('.dgrid > .dcol')].map((c) => [...c.querySelectorAll(':scope > [data-dk]')].map((t) => t.dataset.dk.slice(2)));
-  save('pt-dash', JSON.stringify({ tiles, cols }));
+    order = [...document.querySelectorAll('.dgrid > .dsec')].map((t) => t.dataset.dk.slice(2)),
+    L = dashLayout(),
+    keep = (L.order || []).filter((id) => order.indexOf(id) < 0); // sections that are empty today keep their place for later
+  save('pt-dash', JSON.stringify({ tiles, order: order.concat(keep), w: L.w || {} }));
   // the click that ends a drag shouldn't also open the tile or button under it
   const stop = (ev) => {
     ev.stopPropagation();
@@ -15268,6 +15296,19 @@ function endDashDrag() {
   return later;
 }
 document.addEventListener('pointerup', endDashDrag);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-dwide]');
+  if (!b) return;
+  e.stopPropagation();
+  const L = dashLayout(),
+    id = b.dataset.dwide,
+    w = (L.w && L.w[id]) || 1;
+  L.w = Object.assign({}, L.w, { [id]: w === 3 ? 1 : w + 1 });
+  if (!L.order) L.order = [...document.querySelectorAll('.dgrid > .dsec')].map((t) => t.dataset.dk.slice(2));
+  save('pt-dash', JSON.stringify(L));
+  lastMainHtml = '';
+  render();
+});
 document.addEventListener('pointercancel', endDashDrag);
 document.addEventListener('click', (e) => {
   if (!(e.target.closest && e.target.closest('[data-dashreset]'))) return;
