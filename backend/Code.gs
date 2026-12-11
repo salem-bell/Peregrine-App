@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.51';
+const VERSION = '5.52';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1946,6 +1946,28 @@ function act_(ss, me, p, touched) {
       return setFeatures_(ss, me, p);
     case 'dialIn':
       return dialIn_(ss, me, p, tab, asWho());
+    case 'dialAsk': {
+      // 5.52: a manager or lead asks everyone on the clock right now to dial in. Returns who that is, so the app can
+      // send it as a direct message in Messages; push = 1 sends it here as a notification instead (no live Messages).
+      needLead();
+      const text = clean_(p.text, 500);
+      if (!text) throw new Error('Write the message first');
+      const users = vals_(ss.getSheetByName('Users')),
+        names = {};
+      rv_(ss, 'Time clock', 400)
+        .filter((r) => r[1] && openPunch_(r))
+        .forEach((r) => (names[String(r[1]).trim().toLowerCase()] = 1));
+      const to = users
+        .filter((r) => truthy_(r[3]) && r[6] && !isShop_(r) && String(r[6]) !== me.id && names[String(r[0]).trim().toLowerCase()])
+        .map((r) => ({ id: String(r[6]), name: String(r[0]).trim() }));
+      if (!to.length) throw new Error("Nobody else is on the clock right now");
+      if (p.push === '1')
+        try {
+          push_(ss, to.map((u) => ({ uid: u.id, kind: 'msg', direct: true, title: '◎ ' + me.name.split(' ')[0] + ': time to dial in', body: text.slice(0, 200), url: '?go=more:dialin', tag: 'dialask' })));
+        } catch (e) {}
+      audit('Asked ' + to.map((u) => u.name.split(' ')[0]).join(', ') + ' to dial in');
+      return { to };
+    }
     case 'drawerCount':
       return drawerCount_(ss, me, p, tab);
     case 'saveCupping':
@@ -7917,7 +7939,7 @@ const ACTION_FEATURE_ = {
   newChannel: 'chat', editChannel: 'chat', deleteMessage: 'chat', pinChat: 'chat',
   saveRecipe: 'recipes', showRecipe: 'recipes', delRecipe: 'recipes',
   trainStart: 'training', trainCheck: 'training', trainEdit: 'training', trainFile: 'training', trainDelete: 'training',
-  dialIn: 'dialin', drawerCount: 'drawer', saveCupping: 'tools', delCupping: 'tools',
+  dialIn: 'dialin', dialAsk: 'dialin', drawerCount: 'drawer', saveCupping: 'tools', delCupping: 'tools',
 };
 function needFeature_(k) {
   if (k && !feat_(k)) throw new Error('That part of the app is turned off for this shop');

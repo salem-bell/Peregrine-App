@@ -5315,15 +5315,20 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.shopoutcode !== undefined) $('[data-shopout]') && $('[data-shopout]').click();
 });
 function dialPopSheet() {
-  const x = dialToday(),
-    last = (data.dialin || [])[0];
+  // one row per espresso on the dial-in helper (Timberline, Barrel Aged…): today's latest for each, or its last one
+  const P = espProfiles(),
+    L = data.dialin || [],
+    same = (x, n) => String(x.coffee || '').trim().toLowerCase() === String(n).trim().toLowerCase(),
+    rows = (P.length ? P.map((p) => p.name) : [(L[0] && L[0].coffee) || 'Espresso']).map((n) => {
+      const x = L.find((d) => d.date === T() && same(d, n)),
+        last = !x && L.find((d) => same(d, n));
+      return x
+        ? `<div class="row"><div class="txt"><b>${dialLine(x)}</b>${x.note ? `<div class="sub">${esc(x.note)}</div>` : ''}<div class="sub">Logged by ${esc(first(x.by))} · ${timeOf(x.at)}</div></div><span class="pill ok">Today</span></div>`
+        : `<div class="row"><div class="txt"><b>${esc(n)}</b><div class="sub">Not dialed in yet today.${last ? ' Last: grind ' + esc(last.grind) + (last.time ? ' · ' + esc(last.time) + ' sec' : '') + ' (' + esc(shortDay(last.date)) + ').' : ''}</div></div><button class="btn sm" data-dialok data-dialnew data-dialesp="${esc(n)}">Log it</button></div>`;
+    });
   return `<div class="sheet" role="dialog" aria-label="Today's dial-in"><div class="sheet-in"><h1 style="margin:0 0 4px">◎ Today's dial-in</h1>
-    ${
-      x
-        ? `<div class="card"><div class="row"><div class="txt"><b>${dialLine(x)}</b>${x.note ? `<div class="sub">${esc(x.note)}</div>` : ''}<div class="sub">Logged by ${esc(first(x.by))} · ${timeOf(x.at)}</div></div></div></div>`
-        : `<p class="sub" style="margin:0 0 10px">Nobody has dialed in yet today.${last ? ' Last: ' + dialLine(last) + ' (' + esc(shortDay(last.date)) + ').' : ''}</p>`
-    }
-    <div class="btns" style="margin-top:12px"><button class="btn go" data-dialok>Got it</button>${x ? '' : '<button class="btn" data-dialok data-dialnew>Log it now</button>'}</div></div></div>`;
+    <div class="card">${rows.join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn go" data-dialok>Got it</button></div></div></div>`;
 }
 /* ----- clock-out check: the person's shift checklist has to be done (or each open task skipped with a reason) ----- */
 document.addEventListener('click', (e) => {
@@ -5435,6 +5440,11 @@ document.addEventListener(
     }
     if (d.dialok !== undefined) {
       sheet = null;
+      if (d.dialesp) {
+        // "Log it" on one espresso: open the dial-in form on that espresso
+        if (d.dialesp !== (espNow() || {}).name) TOOL.dial = { esp: d.dialesp, taste: '', time: '', out: '', dose: '' };
+        save('pt-esp', d.dialesp);
+      }
       if (d.dialnew === undefined) render();
       return; // "Log it now" carries on to the dial-in form
     }
@@ -5496,11 +5506,55 @@ function viewDialIn() {
       <div class="trtwo">${f('yield', 'Yield (g)', 'type="number" step="0.1" inputmode="decimal"', (DIAL.ovr && DIAL.ovr.out) || lastE.yield || '')}${f('time', 'Time (sec)', 'type="number" step="1" inputmode="numeric"', (DIAL.ovr && DIAL.ovr.time) || '')}</div>
       ${f('note', 'Taste / notes', 'placeholder="e.g. balanced, a touch sour – went finer"', DIAL.ovr ? 'Lead override (' + first(DIAL.ovr.by) + '): ' + DIAL.ovr.txt + ', tastes good' : '')}
       <button class="btn go" data-dialsave ${DIAL.busy ? 'disabled' : ''}>${DIAL.busy ? 'Saving…' : 'Save'}</button></form></div>`}
+    ${dialAskCard()}
     <h2>History</h2><div class="card">${
       L.map((x) => `<div class="row"><div class="txt"><b>${esc(x.coffee)} · grind ${esc(x.grind)}</b><div class="sub">${[x.dose && x.dose + 'g in', x.yield && x.yield + 'g out', x.time && x.time + ' sec'].filter(Boolean).join(' · ')}${x.note ? ' · ' + esc(x.note) : ''}</div></div><span class="sub" style="text-align:right">${esc(shortDay(x.date))} · ${timeOf(x.at)}<br>${esc(first(x.by))}</span></div>`).join('') ||
       '<div class="empty">No dial-ins yet. The opener logs the first one each morning.</div>'
     }</div>`;
 }
+/* Managers and leads (server 5.52+): ask everyone on the clock right now to dial in, with a preset message they can edit.
+   Sent as a direct message from them in Messages (live Messages on), otherwise as a notification. */
+const dialAskText = () =>
+  load('pt-dialask') ||
+  `Hey team – please dial in the espresso (${espProfiles().map((p) => p.name).join(' and ') || 'espresso'}) and log it in the app. Taste every shot and adjust the grind until it's in range. Thanks!`;
+function dialAskCard() {
+  if (shop() || !data.me || !/^(Manager|Lead)$/.test(data.me.role) || !(Number(data.version) >= 5.52)) return '';
+  return `<h2>Ask the team to dial in</h2><div class="card"><form class="stack" data-form="dialask" onsubmit="return false">
+    <label class="f">Message<textarea name="text" rows="4" maxlength="500">${esc(dialAskText())}</textarea></label>
+    <p class="sub" style="margin:0">Goes to everyone on the clock right now${LIVE ? ' as a direct message from you' : ' as a notification'}. Your edits are kept as the preset on this phone.</p>
+    <button class="btn go" data-dialask ${DIAL.asking ? 'disabled' : ''}>${DIAL.asking ? 'Sending…' : 'Send to the team on shift'}</button></form></div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-dialask]');
+  if (!b || !data || DIAL.asking) return;
+  const f = b.closest('form'),
+    text = f.elements.namedItem('text').value.trim();
+  if (!text) return toast('Write the message first');
+  if (!confirm('Send this to everyone on the clock right now?\n\n' + text)) return;
+  save('pt-dialask', text);
+  const live = !!LIVE && !!data.meId;
+  DIAL.asking = true;
+  render();
+  try {
+    const r = await act('dialAsk', { text, push: live ? '' : '1' }); // a refusal (nobody on the clock) shows as a toast
+    const to = (r && r.result && r.result.to) || [];
+    if (!to.length) throw new Error('');
+    let failed = [];
+    if (live)
+      for (const u of to)
+        try {
+          await LIVE.ask({ t: 'send', ch: 'dm-' + [data.meId, u.id].sort().join('-'), text, photo: '', reply: '', tmp: 'tmp' });
+        } catch (err) {
+          failed.push(first(u.name));
+        }
+    const ok = to.filter((u) => failed.indexOf(first(u.name)) < 0).map((u) => first(u.name));
+    toast((ok.length ? 'Sent to ' + ok.join(', ') : 'Not sent') + (failed.length ? " · didn't reach " + failed.join(', ') : ''));
+  } catch (err) {
+    if (err.message) toast(err.message);
+  }
+  DIAL.asking = false;
+  render();
+});
 function viewDrawer() {
   const base = data.drawerBase || 200,
     L = data.drawer || [];
