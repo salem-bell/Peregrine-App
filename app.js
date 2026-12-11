@@ -1835,7 +1835,8 @@ function viewToday() {
     // other screens added as tiles (edit mode › ＋ Add a tile): a big shortcut that opens that screen
     (L.extra || []).forEach((x) => {
       const attr = x.k.indexOf('tab:') === 0 ? `data-tab="${esc(x.k.slice(4))}"` : `data-more="${esc(x.k.slice(5))}"`;
-      S['x-' + x.k] = `<h2>${esc(x.n)}</h2><button class="dgo" ${attr}><span class="dgoic" aria-hidden="true">${esc(x.ic || '›')}</span><span>Open ${esc(x.n)}</span></button>`;
+      const pv = DASH.edit ? '' : pvBox(x.k); // a live, read-only preview of the screen; click it to open the screen
+      S['x-' + x.k] = `<h2>${esc(x.n)}</h2>${pv ? `<div class="dpv">${pv}<button type="button" class="dpvhit" ${attr} title="Open ${esc(x.n)}" aria-label="Open ${esc(x.n)}"></button></div>` : `<button class="dgo" ${attr}><span class="dgoic" aria-hidden="true">${esc(x.ic || '›')}</span><span>Open ${esc(x.n)}</span></button>`}`;
       NAMES['x-' + x.k] = x.n;
     });
     const hid = L.hidden || []; // default tiles and sections removed in edit mode
@@ -5351,7 +5352,7 @@ function tagNames() {
     firsts[f] = firsts[f] === undefined ? p.name : null; // null: two people share it
   });
   document.querySelectorAll('#main b, #main strong, #main .from, #overlay b, #overlay .from').forEach((el) => {
-    if (el.dataset.person || el.closest('button, a, label, select, form, .tabs, header, [data-person], .sheet-in > .pmhead')) return;
+    if (el.dataset.person || el.closest('button, a, label, select, form, .tabs, header, [data-person], .sheet-in > .pmhead, .pv')) return;
     const t = el.textContent.trim().toLowerCase();
     const name = full[t] || (el.classList.contains('from') && firsts[t]) || '';
     if (!name || el.children.length > 1) return;
@@ -15338,6 +15339,77 @@ function dashScreens() {
   });
   return out;
 }
+/* ----- Previews: any screen drawn small and read-only – inside its dashboard tile, and when hovering the side menu.
+   The real screen function draws it (same data, same permissions), with ids, forms and clicks taken out. ----- */
+function previewHtml(k) {
+  const was = [tab, moreView, sheet];
+  let h = '';
+  try {
+    if (k === 'tab:numbers') [tab, moreView] = ['mgr', 'numbers'];
+    else if (k === 'tab:expense') [tab, moreView] = ['mgr', 'books'];
+    else if (k.indexOf('tab:') === 0) [tab, moreView] = [k.slice(4), ''];
+    else [tab, moreView] = ['more', k.slice(5)];
+    h =
+      tab === 'lists' ? viewLists()
+      : tab === 'schedule' ? viewSchedule()
+      : tab === 'chat' ? viewChat()
+      : tab === 'recipes' ? viewRecipes()
+      : tab === 'tests' ? viewTests()
+      : tab === 'inventory' ? viewInventory()
+      : tab === 'mgr' ? (mgrTab() ? viewMgr() : '')
+      : tab === 'more' ? viewMore()
+      : '';
+  } catch (e) {
+    h = '';
+  }
+  [tab, moreView, sheet] = was;
+  return String(h || '')
+    .replace(/\s(id|name|autofocus|for)="[^"]*"/g, '')
+    .replace(/\sautofocus\b/g, '')
+    .replace(/<form\b/g, '<div')
+    .replace(/<\/form>/g, '</div>')
+    .replace(/<(iframe|video|audio)\b[\s\S]*?<\/\1>/g, '');
+}
+const pvBox = (k) => {
+  const h = previewHtml(k);
+  return h ? `<div class="pv" aria-hidden="true" inert><div class="pvin">${h}</div></div>` : '';
+};
+/* side menu: hover an item for a moment to peek at that screen */
+let peekT = 0;
+document.addEventListener('mouseover', (e) => {
+  if (!wide() || !data || shop()) return;
+  const b = e.target.closest && e.target.closest('#tabs [data-tab], #tabs [data-more]');
+  const box = $('#navpeek');
+  if (!b) {
+    if (box && !(e.target.closest && e.target.closest('#navpeek'))) {
+      clearTimeout(peekT);
+      box.remove();
+    }
+    return;
+  }
+  const k = b.dataset.tab ? 'tab:' + b.dataset.tab : 'more:' + b.dataset.more;
+  if ((box && box.dataset.k === k) || /^tab:(today|more)$/.test(k) || /^more:(settings)$/.test(k) || b.getAttribute('aria-current') === 'page') return;
+  clearTimeout(peekT);
+  peekT = setTimeout(() => {
+    const h = pvBox(k);
+    if (!h) return;
+    let p = $('#navpeek');
+    if (!p) {
+      p = document.createElement('div');
+      p.id = 'navpeek';
+      document.body.appendChild(p);
+    }
+    p.dataset.k = k;
+    const r = b.getBoundingClientRect();
+    p.style.left = r.right + 10 + 'px';
+    p.style.top = Math.max(70, Math.min(r.top - 20, window.innerHeight - 440)) + 'px';
+    p.innerHTML = `<div class="pkhead">${esc(b.title || [...b.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim())}<span class="sub">click to open</span></div>${h}`;
+  }, 350);
+});
+document.addEventListener('click', () => {
+  const p = $('#navpeek');
+  if (p) p.remove();
+});
 function dashAddPicker(L, removed) {
   const have = (L.extra || []).map((x) => x.k),
     list = dashScreens().filter((x) => have.indexOf(x.k) < 0);
