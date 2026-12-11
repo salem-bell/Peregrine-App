@@ -1821,24 +1821,35 @@ function viewToday() {
     ].filter(Boolean);
     // Every section is its own slot in one free grid: drag it anywhere, and widen it to ⅓, ⅔ or the full width.
     // The default order interleaves "you · the shop · what's waiting" so it starts out like three columns.
+    const NAMES = { clock: 'Time clock', labor: 'Labor', wait: 'Waiting on you', handoff: 'Handoff', sales: 'Sales', ann: 'Announcements', first: 'First week', foryou: 'For you', work: 'Working today', chat: 'Messages', prep: 'Prep', dial: 'Dial-in', lists: 'Lists', mine: 'Your requests' };
     const S = {
       clock: clock, labor: labor, wait: waitCard, handoff: handoffCard(), sales: sales,
       ann: annCard ? '<h2>Announcements</h2>' + annCard : '', first: firstWeekCard(), foryou: forYouCard(), work: workCard,
       chat: chatCard ? '<h2>Messages</h2>' + chatCard : '', prep: prep, dial: dialCard(), lists: listsCard, mine: mineCard,
     };
-    const L = dashLayout(),
-      tOrder = (L.tiles || []).filter((id) => tiles.some((t) => t[0] === id)).concat(tiles.map((t) => t[0]).filter((id) => (L.tiles || []).indexOf(id) < 0)),
+    const L = dashLayout();
+    // other screens added as tiles (edit mode › ＋ Add a tile): a big shortcut that opens that screen
+    (L.extra || []).forEach((x) => {
+      const attr = x.k.indexOf('tab:') === 0 ? `data-tab="${esc(x.k.slice(4))}"` : `data-more="${esc(x.k.slice(5))}"`;
+      S['x-' + x.k] = `<h2>${esc(x.n)}</h2><button class="dgo" ${attr}><span class="dgoic" aria-hidden="true">${esc(x.ic || '›')}</span><span>Open ${esc(x.n)}</span></button>`;
+      NAMES['x-' + x.k] = x.n;
+    });
+    const tOrder = (L.tiles || []).filter((id) => tiles.some((t) => t[0] === id)).concat(tiles.map((t) => t[0]).filter((id) => (L.tiles || []).indexOf(id) < 0)),
       ids = Object.keys(S),
       order = (L.order || []).filter((id) => ids.indexOf(id) >= 0).concat(ids.filter((id) => (L.order || []).indexOf(id) < 0)),
       W = L.w || {};
     const sec = (id) => {
-      const w = W[id] || 1;
-      return `<div class="dsec w${w}" data-dk="c:${id}"><button type="button" class="dwide" data-dwide="${id}" title="Make this ${w === 3 ? 'one third' : w === 2 ? 'full' : 'two thirds'} wide" aria-label="Change width">${w === 3 ? '⇥⇤' : '⇤⇥'}</button>${S[id]}</div>`;
+      const z = dashSize(L, id),
+        m = /^\s*<h2[^>]*>([\s\S]*?)<\/h2>/.exec(S[id]),
+        title = m ? m[1] : esc(NAMES[id] || id),
+        body = m ? S[id].slice(m[0].length) : S[id],
+        sizes = DASH_SIZES.map(([k, n, ic]) => `<button type="button" class="dsz ${z === k ? 'on' : ''}" data-dsize="${k}" data-dfor="${id}" title="${n}" aria-pressed="${z === k}">${ic}<span>${n}</span></button>`).join('');
+      return `<section class="dsec z-${z}" data-dk="c:${id}"><div class="dsh"><h2>${title}</h2><button type="button" class="dfold" data-dfold="${id}" aria-expanded="${z !== 'h'}" title="${z === 'h' ? 'Open' : 'Collapse to the heading'}">${z === 'h' ? '▸' : '▾'}</button></div>${DASH.edit ? `<div class="dszs">${sizes}${id.indexOf('x-') === 0 ? `<button type="button" class="dsz" data-dxdel="${esc(id.slice(2))}" title="Remove this tile">✕<span>Remove</span></button>` : ''}</div>` : ''}<div class="dbody">${body}</div></section>`;
     };
-    return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${search}${expense}</div></div>
-    ${hints}<div class="dstats" data-dbox="tiles">${tOrder.map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
-    <div class="dgrid">${order.filter((id) => S[id].replace(/\s/g, '')).map(sec).join('')}</div>
-    <p class="sub dfoot">Drag any tile or section to move it · ⇤⇥ changes a section's width${load('pt-dash') ? ' · <button class="linkbtn" data-dashreset>Reset the layout</button>' : ''}</p>`;
+    return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${DASH.edit ? '' : search + expense}<button type="button" class="btn ${DASH.edit ? 'go' : ''} dedit" data-dashedit>${DASH.edit ? 'Done' : 'Edit layout'}</button></div></div>
+    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading. Add other screens as tiles at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : hints}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
+    <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '')).map(sec).join('')}</div>
+    ${DASH.edit ? dashAddPicker(L) : ''}`;
   }
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
@@ -12404,19 +12415,38 @@ function syncBadge() {
   } catch (_) {} // the notification handler counts up from here
 }
 /** Desktop sidebar: the More pages listed out, with Settings at the bottom (the phone keeps them under More). */
+/* Desktop: the side menu folds down to a narrow strip of icons (pt-navmini, per computer); hovering an icon names it. */
+const navMini = () => load('pt-navmini') === '1';
+function navFoldBtn() {
+  return `<button type="button" class="deskonly navfold" data-navfold title="${navMini() ? 'Open the menu' : 'Collapse the menu'}" aria-expanded="${!navMini()}"><span class="ic" aria-hidden="true">${navMini() ? '»' : '«'}</span>Collapse</button>`;
+}
+document.addEventListener('click', (e) => {
+  if (!(e.target.closest && e.target.closest('[data-navfold]'))) return;
+  e.stopPropagation();
+  save('pt-navmini', navMini() ? null : '1');
+  lastMainHtml = '';
+  render();
+});
+function navMiniSync() {
+  document.body.classList.toggle('navmini', wide() && navMini());
+  if (!document.body.classList.contains('navmini')) return;
+  document.querySelectorAll('#tabs button').forEach((b) => {
+    if (!b.title) b.title = [...b.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim();
+  });
+}
 function deskMore() {
   if (!wide() || !data) return '';
   if (shop()) {
     const it = (k, n, ic) =>
       `<button data-more="${k}" class="deskonly" ${tab === 'more' && moreView === k ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}</button>`;
-    return `<div class="tabsep deskonly" aria-hidden="true"></div>${it('news', 'Announcements', '⚑')}${(data.links || []).some((l) => !l.group) ? it('resources', 'Other resources', '❏') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}<div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
+    return `<div class="tabsep deskonly" aria-hidden="true"></div>${it('news', 'Announcements', '⚑')}${(data.links || []).some((l) => !l.group) ? it('resources', 'Other resources', '❏') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}<div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}${navFoldBtn()}`;
   }
   const pendN = (data.requests || []).filter(canDecide).length,
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
   return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
-    <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}`;
+    <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}${navFoldBtn()}`;
 }
 function setShop(t) {
   const el = $('#shop');
@@ -12858,10 +12888,10 @@ function render() {
   try {
     tagNames();
   } catch (_) {}
-  if (document.body.classList.contains('dash'))
-    try {
-      dashWatch();
-    } catch (_) {}
+  try {
+    navMiniSync();
+  } catch (_) {}
+
   restoreForms(formSnap);
   document.querySelectorAll('form[data-form=availedit]').forEach((f) => {
     syncAvailPick(f);
@@ -15201,9 +15231,9 @@ function dashLayout() {
 let dashDrag = null,
   dashPress = null;
 document.addEventListener('pointerdown', (e) => {
-  if (!document.body.classList.contains('dash') || e.button !== 0) return;
+  if (!document.body.classList.contains('dash') || !DASH.edit || e.button !== 0) return;
   const el = e.target.closest && e.target.closest('[data-dk]');
-  if (!el || e.target.closest('input, textarea, select, a[href], [data-dwide]')) return;
+  if (!el || e.target.closest('input, textarea, select, a[href], [data-dsize], [data-dfold], [data-dashedit], [data-dxadd], [data-dxdel]')) return;
   dashPress = { el, x: e.clientX, y: e.clientY, id: e.pointerId };
 });
 document.addEventListener('pointermove', (e) => {
@@ -15240,7 +15270,7 @@ document.addEventListener('pointermove', (e) => {
     });
   if (over) {
     const r = over.getBoundingClientRect(),
-      after = over.classList.contains('w3') ? y > r.top + r.height / 2 : x > r.left + r.width / 2;
+      after = over.classList.contains('z-f') ? y > r.top + r.height / 2 : x > r.left + r.width / 2;
     const ref = after ? over.nextElementSibling : over;
     if (ref !== el && el.nextElementSibling !== ref) grid.insertBefore(el, ref);
     dashPack();
@@ -15253,25 +15283,7 @@ document.addEventListener('pointermove', (e) => {
     }
   }
 });
-/** Masonry: each section spans as many 8px grid rows as its height needs, so short ones don't leave holes. */
-function dashPack() {
-  const g = document.querySelector('.dgrid');
-  if (!g) return;
-  g.querySelectorAll(':scope > .dsec').forEach((el) => {
-    el.style.gridRowEnd = 'auto';
-    const h = el.scrollHeight;
-    el.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((h + 20) / 10));
-  });
-}
-let dashRO = null;
-function dashWatch() {
-  const g = document.querySelector('.dgrid');
-  if (!g || !window.ResizeObserver) return dashPack();
-  if (!dashRO) dashRO = new ResizeObserver(() => requestAnimationFrame(dashPack));
-  dashRO.disconnect();
-  g.querySelectorAll(':scope > .dsec').forEach((el) => dashRO.observe(el));
-  dashPack();
-}
+function dashPack() {} // sections now come in standard sizes, so nothing to measure
 function endDashDrag() {
   dashPress = null;
   if (!dashDrag) return;
@@ -15283,7 +15295,7 @@ function endDashDrag() {
     order = [...document.querySelectorAll('.dgrid > .dsec')].map((t) => t.dataset.dk.slice(2)),
     L = dashLayout(),
     keep = (L.order || []).filter((id) => order.indexOf(id) < 0); // sections that are empty today keep their place for later
-  save('pt-dash', JSON.stringify({ tiles, order: order.concat(keep), w: L.w || {} }));
+  save('pt-dash', JSON.stringify(Object.assign({}, L, { tiles, order: order.concat(keep) })));
   // the click that ends a drag shouldn't also open the tile or button under it
   const stop = (ev) => {
     ev.stopPropagation();
@@ -15296,18 +15308,83 @@ function endDashDrag() {
   return later;
 }
 document.addEventListener('pointerup', endDashDrag);
+/* Standard section sizes on the desktop dashboard (a 4-wide grid of square cells):
+   square 1×1, wide 2×1, full 4×1, tall 1×2, heading = collapsed to just its title. */
+const DASH_SIZES = [
+  ['s', 'Square', '◻'],
+  ['w', 'Wide', '▭'],
+  ['f', 'Full width', '▬'],
+  ['t', 'Tall', '▯'],
+  ['h', 'Heading only', '–'],
+];
+const DASH = { edit: false };
+/** Edit mode: every screen in the menu that isn't on the dashboard yet, to add as a tile. Read from the menu itself,
+    so it always matches what this person can open. */
+function dashScreens() {
+  const seen = {},
+    out = [];
+  document.querySelectorAll('#tabs [data-tab], #tabs [data-more]').forEach((b) => {
+    const k = b.dataset.tab ? 'tab:' + b.dataset.tab : 'more:' + b.dataset.more;
+    if (seen[k] || /^tab:(today|more)$/.test(k)) return;
+    seen[k] = 1;
+    const ic = (b.querySelector('.ic') || {}).textContent || '',
+      n = [...b.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim() || b.getAttribute('aria-label') || '';
+    if (n) out.push({ k, n, ic: ic.trim() });
+  });
+  return out;
+}
+function dashAddPicker(L) {
+  const have = (L.extra || []).map((x) => x.k),
+    list = dashScreens().filter((x) => have.indexOf(x.k) < 0);
+  if (!list.length) return '';
+  return `<h2 style="margin-top:22px">＋ Add a tile</h2><div class="dadd">${list.map((x) => `<button type="button" class="dsz" data-dxadd="${esc(x.k)}" data-dxn="${esc(x.n)}" data-dxic="${esc(x.ic)}">${esc(x.ic)} <span>${esc(x.n)}</span></button>`).join('')}</div>`;
+}
 document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('[data-dwide]');
-  if (!b) return;
+  const b = e.target.closest && e.target.closest('[data-dxadd], [data-dxdel]');
+  if (!b || !DASH.edit) return;
   e.stopPropagation();
-  const L = dashLayout(),
-    id = b.dataset.dwide,
-    w = (L.w && L.w[id]) || 1;
-  L.w = Object.assign({}, L.w, { [id]: w === 3 ? 1 : w + 1 });
+  dashSave((L) => {
+    L.extra = (L.extra || []).filter((x) => x.k !== (b.dataset.dxadd || b.dataset.dxdel));
+    if (b.dataset.dxadd) {
+      L.extra.push({ k: b.dataset.dxadd, n: b.dataset.dxn, ic: b.dataset.dxic });
+      L.order = (L.order || []).filter((id) => id !== 'x-' + b.dataset.dxadd).concat('x-' + b.dataset.dxadd);
+    }
+  });
+});
+function dashSize(L, id) {
+  const z = (L.z || {})[id];
+  if (z) return z;
+  const w = (L.w || {})[id]; // layouts saved before sizes: 1/3, 2/3, full
+  return w === 3 ? 'f' : w === 2 ? 'w' : id === 'work' || id === 'foryou' ? 't' : 's';
+}
+function dashSave(fn) {
+  const L = dashLayout();
   if (!L.order) L.order = [...document.querySelectorAll('.dgrid > .dsec')].map((t) => t.dataset.dk.slice(2));
+  fn(L);
   save('pt-dash', JSON.stringify(L));
   lastMainHtml = '';
   render();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest && e.target.closest('[data-dsize], [data-dfold], [data-dashedit]');
+  if (!t || !document.body.classList.contains('dash')) return;
+  e.stopPropagation();
+  if (t.dataset.dashedit !== undefined) {
+    DASH.edit = !DASH.edit;
+    lastMainHtml = '';
+    return render();
+  }
+  const id = t.dataset.dfor || t.dataset.dfold;
+  dashSave((L) => {
+    L.z = Object.assign({}, L.z);
+    L.open = Object.assign({}, L.open);
+    const cur = dashSize(L, id);
+    if (t.dataset.dsize) {
+      if (t.dataset.dsize === 'h' && cur !== 'h') L.open[id] = cur;
+      L.z[id] = t.dataset.dsize;
+    } else L.z[id] = cur === 'h' ? L.open[id] || 's' : 'h'; // the ▾ / ▸ on a heading: collapse, or open back to the size it had
+    if (cur !== 'h' && L.z[id] === 'h') L.open[id] = cur;
+  });
 });
 document.addEventListener('pointercancel', endDashDrag);
 document.addEventListener('click', (e) => {
