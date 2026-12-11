@@ -5087,8 +5087,11 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
   user-select: none;
 }
 .pvin {
-  zoom: 0.62;
-  padding: 10px 16px;
+  zoom: 0.9;
+  padding: 0;
+}
+.pvin > h2 {
+  margin: 10px 16px 4px;
 }
 .pvin h1 {
   margin-top: 0;
@@ -5149,5 +5152,5 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
   flex: 1;
 }
 #navpeek .pvin {
-  zoom: 0.55;
+  zoom: 0.85;
 }

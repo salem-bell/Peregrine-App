@@ -15341,37 +15341,82 @@ function dashScreens() {
 }
 /* ----- Previews: any screen drawn small and read-only – inside its dashboard tile, and when hovering the side menu.
    The real screen function draws it (same data, same permissions), with ids, forms and clicks taken out. ----- */
-function previewHtml(k) {
-  const was = [tab, moreView, sheet];
-  let h = '';
+/* What each screen's tile and peek show: the information on that screen that matters right now, not its menus or settings. */
+function infoPreview(k) {
+  const d = data,
+    today = T(),
+    card = (rows, empty) => `<div class="card">${rows.join('') || `<div class="empty">${empty}</div>`}</div>`,
+    line = (b, sub, right) => `<div class="row"><div class="txt"><b>${b}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${right || ''}</div>`,
+    key = k.replace(/^(tab|more):/, '');
   try {
-    if (k === 'tab:numbers') [tab, moreView] = ['mgr', 'numbers'];
-    else if (k === 'tab:expense') [tab, moreView] = ['mgr', 'books'];
-    else if (k.indexOf('tab:') === 0) [tab, moreView] = [k.slice(4), ''];
-    else [tab, moreView] = ['more', k.slice(5)];
-    h =
-      tab === 'lists' ? viewLists()
-      : tab === 'schedule' ? viewSchedule()
-      : tab === 'chat' ? viewChat()
-      : tab === 'recipes' ? viewRecipes()
-      : tab === 'tests' ? viewTests()
-      : tab === 'inventory' ? viewInventory()
-      : tab === 'mgr' ? (mgrTab() ? viewMgr() : '')
-      : tab === 'more' ? viewMore()
-      : '';
+    switch (key) {
+      case 'chat': {
+        const C = (d.channels || []).filter((c) => c.last).sort((a, b) => String((b.last || {}).at).localeCompare(String((a.last || {}).at))).slice(0, 5);
+        return card(C.map((c) => line(esc(c.name), (c.last.from === d.me.name ? 'You: ' : c.kind === 'dm' ? '' : esc(first(c.last.from)) + ': ') + esc(c.last.text), `<span class="sub">${shortWhen(c.last.at)}</span>${c.unread ? ` <span class="pill warn">${c.unread}</span>` : ''}`)), 'No messages yet.');
+      }
+      case 'numbers':
+      case 'fin': {
+        const S = d.sales && d.sales.days ? d.sales.days.filter((x) => x.net != null) : [],
+          wk = S.filter((x) => x.date >= monday(today)).reduce((a, x) => a + Number(x.net || 0), 0),
+          lw = S.filter((x) => x.date >= monday(plus(today, -7)) && x.date < monday(today)).reduce((a, x) => a + Number(x.net || 0), 0);
+        return (on('sales') ? salesCard() : '') + (S.length ? card([line(money(wk), 'Net sales this week so far' + (lw ? ' · last week ' + money(lw) : ''))], '') : '') + (on('timeclock') ? laborCard() : '');
+      }
+      case 'schedule': {
+        const sh = (d.shifts || []).filter((x) => (x.date === today || x.date === plus(today, 1)) && (typeof notGone !== 'function' || notGone(x))).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+        const day = (dt) => sh.filter((x) => x.date === dt).map((x) => line(esc(x.name), t12(x.start) + '–' + t12(x.end) + (x.position ? ' · ' + esc(x.position) : '')));
+        return `<h2>Today</h2>${card(day(today), 'Nobody scheduled.')}<h2>Tomorrow</h2>${card(day(plus(today, 1)), 'Nobody scheduled.')}`;
+      }
+      case 'lists':
+        return card((d.checklists || []).map((c) => line(esc(c.list), `<div class="progress"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div>`, `<span class="pill ${c.done === c.total && c.total ? 'ok' : 'mute'}">${c.done}/${c.total}</span>`)), 'No lists today.');
+      case 'news':
+        return card((d.announcements || []).slice(0, 4).map((a) => line(esc(a.title), esc(String(a.message || '').slice(0, 90)), a.read ? '' : '<span class="pill warn">New</span>')), 'No announcements.');
+      case 'requests': {
+        const R = (d.requests || []).filter((q) => q.status === 'Pending').slice(0, 5);
+        return card(R.map((q) => line(esc(q.from) + ' · ' + esc(q.type), esc(shortDay(q.date)) + (q.until ? ' – ' + esc(shortDay(q.until)) : '') + (q.details ? ' · ' + esc(q.details) : ''))), 'Nothing waiting.');
+      }
+      case 'avail': {
+        const A = (d.availability || []).filter((a) => !/^\d{4}-/.test(a.day) || a.day >= today).slice(0, 8);
+        return card(A.map((a) => line(esc(a.name), esc(/^\d{4}-/.test(a.day) ? shortDay(a.day) : a.day) + (a.from ? ' ' + t12(a.from) + '–' + t12(a.to) : ' · all day'))), "No times anyone can't work.");
+      }
+      case 'dialin':
+        return dialCard() || card([], 'No dial-ins yet.');
+      case 'handoffs':
+        return card((d.handoffs || []).slice(0, 3).map((h) => line(esc(first(h.name)) + ' · ' + shortWhen(h.at), esc([h.low && 'Low: ' + h.low, h.issues && 'Issues: ' + h.issues, h.note].filter(Boolean).join(' · ').slice(0, 140)), h.read ? '' : '<span class="pill warn">New</span>')), 'No handoffs in the last day.');
+      case 'time': {
+        const who = mgrCan('time') ? '' : d.me.name,
+          wk = rangeReport(monday(today), plus(monday(today), 6), who || undefined);
+        return card(wk.slice(0, 6).map((r) => line(esc(r.name || d.me.name), hrs(r.worked) + ' worked · ' + hrs(r.sched) + ' scheduled this week', r.running ? '<span class="pill ok">In</span>' : '')), 'No hours this week.');
+      }
+      case 'tests': {
+        if (TRN.dash && TRN.dash.team) {
+          const T2 = TRN.dash.team,
+            n = (c) => T2.filter((x) => x.level.code === c).length;
+          return card([line(n('L2P') + ' waiting on a Level II acknowledgment', ''), line(n('T') + ' trainee' + (n('T') === 1 ? '' : 's') + ' · ' + n('L1') + ' Level I · ' + n('L2') + ' Level II', ''), line(T2.filter((x) => !x.manual).length + ' manual not signed · ' + T2.filter((x) => x.food && x.food.overdue).length + ' food handler overdue', '')], '');
+        }
+        const L = d.levels || {},
+          me = L[d.me.name];
+        return card([me ? line('You: ' + esc(me.label), '') : '', line(Object.keys(L).length + ' people in training records', '')].filter(Boolean), 'Open Training to see progress.');
+      }
+      case 'mgr': {
+        const att = weekReport(monday(today)).reduce((a, r) => ({ late: a.late + (r.lates || 0), no: a.no + (r.noShow || 0) }), { late: 0, no: 0 });
+        return card([line((d.requests || []).filter(canDecide).length + ' requests to approve', ''), line(personList().length + ' on the team', ''), d.period ? line('Pay period ' + shortDay(periodOf(today)[0]) + ' – ' + shortDay(periodOf(today)[1]), '') : '', att.late || att.no ? line('This week: ' + [att.late ? att.late + ' late' : '', att.no ? att.no + ' no-show' : ''].filter(Boolean).join(' · '), '') : ''].filter(Boolean), '');
+      }
+      case 'recipes': {
+        const R = d.recipes || [],
+          drinks = R.filter((r) => r.type !== 'Prep');
+        return card([line(drinks.length + ' drinks · ' + (R.length - drinks.length) + ' prep recipes', '')].concat(drinks.slice(0, 5).map((r) => line(esc(r.name), esc([r.cat, r.size].filter(Boolean).join(' · '))))), 'No recipes yet.');
+      }
+      case 'tools':
+        return card(['Coffee strength calculator', 'Flavor wheel', 'Cupping protocol & scores', 'Drawer calculator'].map((t) => line(t, '')), '');
+      default:
+        return '';
+    }
   } catch (e) {
-    h = '';
+    return '';
   }
-  [tab, moreView, sheet] = was;
-  return String(h || '')
-    .replace(/\s(id|name|autofocus|for)="[^"]*"/g, '')
-    .replace(/\sautofocus\b/g, '')
-    .replace(/<form\b/g, '<div')
-    .replace(/<\/form>/g, '</div>')
-    .replace(/<(iframe|video|audio)\b[\s\S]*?<\/\1>/g, '');
 }
 const pvBox = (k) => {
-  const h = previewHtml(k);
+  const h = infoPreview(k);
   return h ? `<div class="pv" aria-hidden="true" inert><div class="pvin">${h}</div></div>` : '';
 };
 /* side menu: hover an item for a moment to peek at that screen */
