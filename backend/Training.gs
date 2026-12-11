@@ -268,10 +268,74 @@ function trAckProf_(ss, me, a) {
   if (!t) throw new Error('Pick someone on the team');
   const lv = trLevels_(ss)[t.name];
   if (!lv || lv.code !== 'L2P') throw new Error(t.name + ' needs to pass both the Level II and Coffee Knowledge tests first');
+  /* 5.51+: the same step can set the Level II raise, message the person and announce it to the team.
+     Everything is checked before anything is written, so a refused raise never leaves a half-done acknowledgment. */
+  const users = ss.getSheetByName('Users'),
+    rows = vals_(users),
+    ui = rows.findIndex((r) => String(r[6]) === t.id),
+    wantRaise = a.wage !== undefined && String(a.wage).trim() !== '',
+    wantNews = a.announce === '1' || a.announce === true;
+  let newWage = '';
+  if (wantRaise) {
+    if (!can_(me, 'team')) throw new Error('Only a manager can set the raise');
+    if (ui < 0) throw new Error(t.name + ' was removed');
+    if (t.id === me.id) throw new Error('Ask another manager to set your own raise');
+    if (me.role !== 'Manager' && role_(rows[ui][1]) === 'Manager') throw new Error("Only a manager can change a manager's wage");
+    newWage = wage_(a.wage);
+    if (newWage === '' || !(Number(newWage) > 0)) throw new Error('Put the new hourly wage, like 16.50');
+  }
+  const title = clean_(a.title, 150),
+    body = clean_(a.message, 3000);
+  if (wantNews) {
+    if (!can_(me, 'news')) throw new Error('Only managers and leads who can post announcements can announce it');
+    if (!title) throw new Error('Give the announcement a title');
+  }
   trTab_(ss, 'Proficiency').appendRow([t.name, me.name, new Date(), clean_(a.note, 500)]);
   dirty_('Proficiency');
   trLog_(ss, 'Level II proficiency acknowledged', t.name, me.name, 'Done', '');
-  return { ok: true };
+  const audit = (what) => (ss.getSheetByName('Audit') || (buildTab_(ss, 'Audit'), ss.getSheetByName('Audit'))).appendRow([new Date(), me.name, what]);
+  const out = { ok: true, raised: false, announced: false, pushed: false };
+  if (wantRaise) {
+    const was = Number(rows[ui][10]) || 0;
+    users.getRange(ui + 2, 11).setValue(newWage);
+    dirty_('Users');
+    audit('Level II raise for ' + t.name); // like Set wage: the amount stays in Users, not the log
+    trLog_(ss, 'Level II raise', t.name, me.name, 'Done', '');
+    Object.assign(out, { raised: true, wage: Number(newWage), was });
+  } else if (!can_(me, 'team')) {
+    // a Lead acknowledged: tell the managers the raise is theirs to set
+    try {
+      push_(
+        ss,
+        rows
+          .filter((r) => truthy_(r[3]) && r[6] && role_(r[1]) === 'Manager' && String(r[6]) !== me.id)
+          .map((r) => ({ uid: String(r[6]), kind: 'news', title: 'Level II raise to set', body: me.name.split(' ')[0] + " acknowledged " + t.name + "'s Level II. Set their new wage in Team.", url: '?go=tests', tag: 'l2raise-' + t.id }))
+      );
+    } catch (e) {}
+  }
+  if (wantNews) {
+    const sh = ss.getSheetByName('Announcements') || (buildTab_(ss, 'Announcements'), ss.getSheetByName('Announcements'));
+    put_(sh, [nextId_(sh, 'a'), new Date(), me.name, title, body, false, true, false]);
+    SpreadsheetApp.flush();
+    dirty_('Announcements');
+    audit('Announced Level II for ' + t.name);
+    out.announced = true;
+    try {
+      push_(
+        ss,
+        vals_(users)
+          .filter((r) => truthy_(r[3]) && r[6] && String(r[6]) !== me.id)
+          .map((r) => ({ uid: String(r[6]), kind: 'news', title: '📣 ' + title, body: clean_(body, 160) || 'New announcement from ' + me.name.split(' ')[0], url: '?go=more:news', tag: 'news' }))
+      );
+    } catch (e) {}
+  }
+  // The app sends the personal note as a direct message when live Messages is on; otherwise it asks for a push here.
+  if ((a.push === '1' || a.push === true) && clean_(a.note2, 500))
+    try {
+      push_(ss, [{ uid: t.id, kind: 'news', title: '🎉 ' + me.name.split(' ')[0], body: clean_(a.note2, 200), url: '?go=tests', tag: 'l2-' + t.id }]);
+      out.pushed = true;
+    } catch (e) {}
+  return out;
 }
 
 /* ---------------- HR records: PDFs in Settings › HR folder › <name> ---------------- */

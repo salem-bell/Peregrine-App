@@ -5042,6 +5042,77 @@ function trainNoteSheet() {
   return `<div class="sheet" role="dialog" aria-label="Note"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(sheet.skill)}</h1><button class="btn sm" data-closesheet>Close</button></div>
     <form class="stack" data-form="trainnote" style="padding:0"><label class="f">Note<textarea name="note" rows="4" maxlength="300" placeholder="What still needs work, or anything the next trainer should know">${esc(x.note)}</textarea></label><button class="btn go">Save note</button></form></div></div>`;
 }
+/* Level II acknowledgment (server 5.51+): one sheet that records the acknowledgment, sets the raise,
+   messages the person and/or announces it to the team. The approver sees and can edit every word before it goes. */
+const L2_RAISE = 0.5; // Policy 10: Level II is +$0.50/hr
+function ackPerson(name) {
+  const u = (data.users || []).find((x) => x.name === name && !x.locked),
+    p = (data.people || []).find((x) => x.name === name);
+  return { name, first: first(name), id: (u && u.id) || (p && p.id) || '', wage: u ? Number(u.wage) || 0 : null };
+}
+function ackRaiseOk(P) {
+  return can('team') && P.wage !== null && !!P.id && P.id !== data.meId;
+}
+function ackDmText(P, wage) {
+  return `Congrats, ${P.first}! 🎉 You passed Level II and Coffee Knowledge, and your proficiency on shift is signed off.` + (wage ? ` Your raise to ${money(Number(wage), true)}/hr is in, starting this pay period.` : '') + ' Proud of you!';
+}
+function ackNewsBody(P) {
+  return `${P.first} passed the Level II and Coffee Knowledge tests and is now a Level II barista. Give them a high five next time you see them!`;
+}
+function ackProfSheet() {
+  const P = ackPerson(sheet.who),
+    raise = ackRaiseOk(P),
+    next = raise && P.wage ? (Math.round((P.wage + L2_RAISE) * 100) / 100).toFixed(2) : '',
+    dmOk = !!P.id && !!data.meId,
+    newsOk = can('news') && on('news');
+  return `<div class="sheet" role="dialog" aria-label="Level II for ${esc(P.name)}"><div class="sheet-in"><div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0">Level II · ${esc(P.first)}</h1><button class="btn sm" data-closesheet>Cancel</button></div>
+    <p class="sub" style="margin:4px 0 0">${esc(P.name)} passed Level II and Coffee Knowledge. Acknowledge their proficiency on shift.</p>
+    <form class="stack" data-form="ackprof" style="padding:0">
+      <label class="f">What did you observe? (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
+      <h2 style="margin:6px 0 0">Raise</h2>
+      ${
+        raise
+          ? `<label class="opt"><input type="checkbox" name="raise" ${P.wage ? 'checked' : ''}> Give the Level II raise</label>
+      <div data-ackraise ${P.wage ? '' : 'hidden'}><label class="f">New hourly wage<input name="wage" inputmode="decimal" value="${next}" placeholder="16.50" autocomplete="off"></label>
+      <div class="sub">${P.wage ? `Now ${money(P.wage, true)}/hr · Policy 10 raise is ${money(L2_RAISE, true)}/hr.` : 'No wage on file yet – type the new one.'} Payroll uses it for the whole pay period that's still open.</div></div>`
+          : `<div class="sub">${P.id === data.meId ? 'Another manager sets your own raise.' : "A manager sets the raise – they'll get a notification to do it."}</div>`
+      }
+      <h2 style="margin:6px 0 0">Let people know</h2>
+      ${dmOk ? `<label class="opt"><input type="checkbox" name="tell" checked> Message ${esc(P.first)}</label>
+      <label class="f" data-acktell>${LIVE ? 'Direct message from you' : 'Notification to them'}<textarea name="dm" rows="4" maxlength="500">${esc(ackDmText(P, raise && P.wage ? next : ''))}</textarea></label>` : ''}
+      ${newsOk ? `<label class="opt"><input type="checkbox" name="announce"> Announce it to the whole team</label>
+      <div data-acknews hidden><label class="f">Title<input name="title" maxlength="150" value="${esc('🎉 ' + P.first + ' made Level II!')}"></label>
+      <label class="f">Message<textarea name="message" rows="4" maxlength="3000">${esc(ackNewsBody(P))}</textarea></label>
+      <div class="sub">Goes to everyone as an announcement with a notification – keep pay out of this one.</div></div>` : ''}
+      <button class="btn go" ${sheet.busy ? 'disabled' : ''}>${sheet.busy ? 'Saving…' : 'Acknowledge'}</button></form></div></div>`;
+}
+document.addEventListener('change', (e) => {
+  const f = e.target.closest && e.target.closest('form[data-form=ackprof]');
+  if (!f) return;
+  const show = (sel, on) => {
+    const x = f.querySelector(sel);
+    if (x) x.hidden = !on;
+  };
+  if (e.target.name === 'raise') show('[data-ackraise]', e.target.checked);
+  if (e.target.name === 'tell') show('[data-acktell]', e.target.checked);
+  if (e.target.name === 'announce') show('[data-acknews]', e.target.checked);
+  if (e.isTrusted && (e.target.name === 'raise' || e.target.name === 'wage')) ackSyncDm(f); // not when a redraw restores the form
+});
+document.addEventListener('input', (e) => {
+  const f = e.target.closest && e.target.closest('form[data-form=ackprof]');
+  if (!f) return;
+  if (e.target.name === 'dm') f.dataset.dmEdited = '1';
+  if (e.target.name === 'wage') ackSyncDm(f);
+});
+/** Keep the raise amount in the message in step with the wage box, until the approver edits the message themselves. */
+function ackSyncDm(f) {
+  const dm = f.elements.namedItem('dm');
+  if (!dm || f.dataset.dmEdited === '1' || !sheet || sheet.kind !== 'ackprof') return;
+  const r = f.elements.namedItem('raise'),
+    w = f.elements.namedItem('wage'),
+    on2 = r && r.checked && w && Number(String(w.value).replace(/[$,\s]/g, '')) > 0;
+  dm.value = ackDmText(ackPerson(sheet.who), on2 ? String(w.value).replace(/[$,\s]/g, '') : '');
+}
 document.addEventListener('change', (e) => {
   const f = e.target.closest && e.target.closest('form[data-form=trainnew]');
   if (!f || e.target.name !== 'who') return;
@@ -9246,6 +9317,10 @@ document.addEventListener('click', async (e) => {
       ['trwe', 'trwd', 'trwp', 'trww', 'trwr', 'trwx', 'trwc', 'trwb'].forEach((i) => ($('#' + i).value = ''));
       b.disabled = false;
       return;
+    } else if (a === 'ackprof' && Number(data.version) >= 5.51) {
+      sheet = { kind: 'ackprof', who: d.who, busy: false };
+      render();
+      return;
     } else if (a === 'ackprof') {
       const note = prompt('Acknowledge ' + d.who + "'s Level II proficiency? This makes them eligible for the raise.\n\nWhat did you observe? (optional)", '');
       if (note === null) return;
@@ -12516,6 +12591,8 @@ function render() {
                                         ? closerFuSheet()
                                         : sheet.kind === 'who'
                                           ? whoSheet()
+                                          : sheet.kind === 'ackprof'
+                                          ? ackProfSheet()
                                           : pickSheet(sheet.kind)
         : '';
   if (ovHtml !== lastOvHtml) {
@@ -14392,6 +14469,44 @@ document.addEventListener('submit', async (e) => {
         render();
       }
     });
+    return;
+  }
+  if (kind === 'ackprof') {
+    if (!sheet || sheet.kind !== 'ackprof' || sheet.busy) return;
+    const P = ackPerson(sheet.who),
+      raise = v('raise') === '1' && ackRaiseOk(P),
+      wage = raise ? v('wage').replace(/[$,\s]/g, '') : '',
+      tell = v('tell') === '1' && !!v('dm'),
+      announce = v('announce') === '1';
+    if (raise && !(Number(wage) > 0)) return toast('Put the new hourly wage, like 16.50');
+    if (raise && P.wage && Number(wage) < P.wage) return toast("That's lower than their wage now");
+    if (announce && !v('title')) return toast('Give the announcement a title');
+    const parts = [raise ? 'set ' + P.first + "'s wage to " + money(Number(wage), true) + '/hr' : '', tell ? 'message ' + P.first : '', announce ? 'announce it to the team' : ''].filter(Boolean);
+    if (parts.length && !confirm('Acknowledge ' + P.name + "'s Level II and " + parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + '?')) return;
+    const dmLive = tell && !!LIVE && !!P.id && !!data.meId;
+    sheet.busy = true;
+    render();
+    try {
+      const r = await trCall('ackProf', { who: P.name, note: v('note'), wage: raise ? wage : undefined, announce: announce ? '1' : '', title: v('title'), message: v('message'), push: tell && !dmLive ? '1' : '', note2: tell && !dmLive ? v('dm') : '' });
+      let dmFail = '';
+      if (dmLive)
+        try {
+          await LIVE.ask({ t: 'send', ch: 'dm-' + [data.meId, P.id].sort().join('-'), text: v('dm'), photo: '', reply: '', tmp: 'tmp' });
+        } catch (err) {
+          dmFail = err.message || 'the message didn\'t send';
+        }
+      if (r && r.raised) {
+        const u = (data.users || []).find((x) => x.id === P.id);
+        if (u) u.wage = r.wage;
+      }
+      sheet = null;
+      TRN.dash = null;
+      toast(dmFail ? 'Acknowledged – but the message to ' + P.first + " didn't send (" + dmFail + ')' : 'Acknowledged' + (r && r.raised ? ' · raise set' : '') + (tell ? ' · ' + P.first + ' told' : '') + (r && r.announced ? ' · announced' : ''));
+    } catch (err) {
+      sheet.busy = false;
+      toast(err.message);
+    }
+    render();
     return;
   }
   if (kind === 'trainnote') {
