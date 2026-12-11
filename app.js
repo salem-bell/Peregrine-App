@@ -1810,7 +1810,11 @@ function viewToday() {
     // Desktop: a dashboard – numbers across the top, then three columns (you · the shop · what's waiting) instead of one long scroll
     const inNow = mgr() ? today.filter((s) => { const p = (d.punches || []).find((x) => x.shift === s.id || (x.name === s.name && x.date === s.date && !x.shift)); return p && !p.out; }).length : 0,
       listsT = (d.checklists || []).reduce((a, c) => [a[0] + c.done, a[1] + c.total], [0, 0]);
-    const tile = (id, attr, n, label, sub, warn) => [id, `<button class="dstat ${warn ? 'warn' : ''}" data-dk="t:${id}" ${attr}><span class="dn">${n}</span><span class="dl">${label}</span>${sub ? `<span class="ds">${sub}</span>` : ''}</button>`];
+    const tile = (id, attr, n, label, sub, warn) => {
+      const inner = `<span class="dn">${n}</span><span class="dl">${label}</span>${sub ? `<span class="ds">${sub}</span>` : ''}`;
+      // in edit mode a tile isn't a link, so it can carry its own ✕
+      return [id, DASH.edit ? `<div class="dstat ${warn ? 'warn' : ''}" data-dk="t:${id}" data-dlabel="${esc(label)}">${inner}<button type="button" class="dx" data-dhide="t:${id}" title="Remove this tile" aria-label="Remove ${esc(label)}">✕</button></div>` : `<button class="dstat ${warn ? 'warn' : ''}" data-dk="t:${id}" ${attr}>${inner}</button>`, label];
+    };
     const tiles = [
       tile('work', 'data-tab="schedule"', today.length, 'Working today', mgr() && today.length ? inNow + ' on the clock' : ''),
       mgr() || !next ? null : tile('next', 'data-tab="schedule"', next.date === T() ? 'Today' : esc(shortDay(next.date)), 'Your next shift', t12(next.start) + '–' + t12(next.end)),
@@ -1834,6 +1838,7 @@ function viewToday() {
       S['x-' + x.k] = `<h2>${esc(x.n)}</h2><button class="dgo" ${attr}><span class="dgoic" aria-hidden="true">${esc(x.ic || '›')}</span><span>Open ${esc(x.n)}</span></button>`;
       NAMES['x-' + x.k] = x.n;
     });
+    const hid = L.hidden || []; // default tiles and sections removed in edit mode
     const tOrder = (L.tiles || []).filter((id) => tiles.some((t) => t[0] === id)).concat(tiles.map((t) => t[0]).filter((id) => (L.tiles || []).indexOf(id) < 0)),
       ids = Object.keys(S),
       order = (L.order || []).filter((id) => ids.indexOf(id) >= 0).concat(ids.filter((id) => (L.order || []).indexOf(id) < 0)),
@@ -1844,12 +1849,12 @@ function viewToday() {
         title = m ? m[1] : esc(NAMES[id] || id),
         body = m ? S[id].slice(m[0].length) : S[id],
         sizes = DASH_SIZES.map(([k, n, ic]) => `<button type="button" class="dsz ${z === k ? 'on' : ''}" data-dsize="${k}" data-dfor="${id}" title="${n}" aria-pressed="${z === k}">${ic}<span>${n}</span></button>`).join('');
-      return `<section class="dsec z-${z}" data-dk="c:${id}"><div class="dsh"><h2>${title}</h2><button type="button" class="dfold" data-dfold="${id}" aria-expanded="${z !== 'h'}" title="${z === 'h' ? 'Open' : 'Collapse to the heading'}">${z === 'h' ? '▸' : '▾'}</button></div>${DASH.edit ? `<div class="dszs">${sizes}${id.indexOf('x-') === 0 ? `<button type="button" class="dsz" data-dxdel="${esc(id.slice(2))}" title="Remove this tile">✕<span>Remove</span></button>` : ''}</div>` : ''}<div class="dbody">${body}</div></section>`;
+      return `<section class="dsec z-${z}" data-dk="c:${id}"><div class="dsh"><h2>${title}</h2><button type="button" class="dfold" data-dfold="${id}" aria-expanded="${z !== 'h'}" title="${z === 'h' ? 'Open' : 'Collapse to the heading'}">${z === 'h' ? '▸' : '▾'}</button></div>${DASH.edit ? `<div class="dszs">${sizes}${id.indexOf('x-') === 0 ? `<button type="button" class="dsz" data-dxdel="${esc(id.slice(2))}" title="Remove this tile">✕<span>Remove</span></button>` : `<button type="button" class="dsz" data-dhide="c:${id}" title="Remove this section (bring it back from ＋ Add a tile)">✕<span>Remove</span></button>`}</div>` : ''}<div class="dbody">${body}</div></section>`;
     };
     return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${DASH.edit ? '' : search + expense}<button type="button" class="btn ${DASH.edit ? 'go' : ''} dedit" data-dashedit>${DASH.edit ? 'Done' : 'Edit layout'}</button></div></div>
-    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading. Add other screens as tiles at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : hints}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
-    <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '')).map(sec).join('')}</div>
-    ${DASH.edit ? dashAddPicker(L) : ''}`;
+    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : hints}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
+    <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '') && hid.indexOf('c:' + id) < 0).map(sec).join('')}</div>
+    ${DASH.edit ? dashAddPicker(L, hid.map((h) => ({ h, n: h[0] === 't' ? ((tiles.find((t) => 't:' + t[0] === h) || [])[2] || '') + ' (number)' : NAMES[h.slice(2)] || '' })).filter((x) => x.n && x.n !== ' (number)')) : ''}`;
   }
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
@@ -15233,7 +15238,7 @@ let dashDrag = null,
 document.addEventListener('pointerdown', (e) => {
   if (!document.body.classList.contains('dash') || !DASH.edit || e.button !== 0) return;
   const el = e.target.closest && e.target.closest('[data-dk]');
-  if (!el || e.target.closest('input, textarea, select, a[href], [data-dsize], [data-dfold], [data-dashedit], [data-dxadd], [data-dxdel]')) return;
+  if (!el || e.target.closest('input, textarea, select, a[href], [data-dsize], [data-dfold], [data-dashedit], [data-dxadd], [data-dxdel], [data-dhide], [data-dunhide]')) return;
   dashPress = { el, x: e.clientX, y: e.clientY, id: e.pointerId };
 });
 document.addEventListener('pointermove', (e) => {
@@ -15333,12 +15338,23 @@ function dashScreens() {
   });
   return out;
 }
-function dashAddPicker(L) {
+function dashAddPicker(L, removed) {
   const have = (L.extra || []).map((x) => x.k),
     list = dashScreens().filter((x) => have.indexOf(x.k) < 0);
-  if (!list.length) return '';
-  return `<h2 style="margin-top:22px">＋ Add a tile</h2><div class="dadd">${list.map((x) => `<button type="button" class="dsz" data-dxadd="${esc(x.k)}" data-dxn="${esc(x.n)}" data-dxic="${esc(x.ic)}">${esc(x.ic)} <span>${esc(x.n)}</span></button>`).join('')}</div>`;
+  if (!list.length && !removed.length) return '';
+  return `<h2 style="margin-top:22px">＋ Add a tile</h2>${
+    removed.length ? `<p class="sub" style="margin:0 4px 6px">Removed from Home</p><div class="dadd" style="margin-bottom:12px">${removed.map((x) => `<button type="button" class="dsz" data-dunhide="${esc(x.h)}">↺ <span>${esc(x.n)}</span></button>`).join('')}</div><p class="sub" style="margin:0 4px 6px">Other screens</p>` : ''
+  }<div class="dadd">${list.map((x) => `<button type="button" class="dsz" data-dxadd="${esc(x.k)}" data-dxn="${esc(x.n)}" data-dxic="${esc(x.ic)}">${esc(x.ic)} <span>${esc(x.n)}</span></button>`).join('')}</div>`;
 }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-dhide], [data-dunhide]');
+  if (!b || !DASH.edit) return;
+  e.stopPropagation();
+  dashSave((L) => {
+    const k = b.dataset.dhide || b.dataset.dunhide;
+    L.hidden = (L.hidden || []).filter((h) => h !== k).concat(b.dataset.dhide ? [k] : []);
+  });
+});
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-dxadd], [data-dxdel]');
   if (!b || !DASH.edit) return;
