@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.52';
+const VERSION = '5.53';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -895,6 +895,7 @@ function writeStartHere_(ss) {
    ============================================================ */
 function doGet(e) {
   if (e && e.parameter && e.parameter.cal) return calendar_(String(e.parameter.cal));
+  if (e && e.parameter && e.parameter.w) return widget_(String(e.parameter.w)); // the manager's iPhone widget (5.53)
   if (e && e.parameter && e.parameter.state && (e.parameter.realmId || e.parameter.error)) return booksCallback_(e); // QuickBooks sign-in coming back (Books.gs)
   return json_({ ok: true, app: 'The Shop', version: VERSION });
 }
@@ -1323,6 +1324,7 @@ function state_(ss, me, slim, have) {
       ),
       pins: pushPrefs_(users.find((r) => String(r[6]) === me.id)).pins,
       cal: calKey_(users.find((r) => String(r[6]) === me.id)),
+      widget: isMgr ? widgetKey_(users.find((r) => String(r[6]) === me.id)) : undefined, // 5.53: the iPhone widget's private address
     },
     reminders: {
       on: !/^off$/i.test(setting_(ss, 'Shift reminder emails')),
@@ -5557,6 +5559,50 @@ function calKey_(r) {
     .join('')
     .slice(0, 24);
   return r[6] + '.' + sig;
+}
+/* ----- the manager's iPhone Home Screen widget (Scriptable): who's on the clock, labor today, what's waiting.
+   A private key per manager, like the calendar feed's: a new sign-in code or being turned off or demoted stops it. ----- */
+function widgetKey_(r) {
+  if (!r || !r[6]) return '';
+  const sig = Utilities.computeHmacSha256Signature(['widget', r[6], String(r[2]).trim(), Number(r[7]) || 1].join('|'), PROPS_().getProperty('SECRET') || 'x')
+    .map((b) => ('0' + ((b + 256) % 256).toString(16)).slice(-2))
+    .join('')
+    .slice(0, 24);
+  return r[6] + '.' + sig;
+}
+function widget_(key) {
+  const ss = SpreadsheetApp.getActive(),
+    tz = ss.getSpreadsheetTimeZone(),
+    users = vals_(ss.getSheetByName('Users')),
+    u = users.find((r) => String(r[6]) === key.split('.')[0] && truthy_(r[3]));
+  if (!u || role_(u[1]) !== 'Manager' || widgetKey_(u) !== key) return json_({ error: 'This widget address no longer works. Copy a new one from the app (More › Settings › iPhone widget).' });
+  const me = String(u[0]).trim(),
+    today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+    F = floor_(ss, users, today, tz, true),
+    hours = F.on.concat(F.done).reduce((h, x) => h + ((x.out ? toMs_(x.out) : Date.now()) - toMs_(x.in)) / 36e5, 0);
+  const reqs = rv_(ss, 'Requests').filter((r) => r[0] && String(r[6] || 'Pending') === 'Pending' && String(r[2] || '').trim() !== me);
+  const reads = rv_(ss, 'Reads');
+  const news = rv_(ss, 'Announcements').filter((r) => r[0] && r[3] && truthy_(r[6]) && String(r[2] || '') !== me && !reads.some((x) => String(x[0]) === String(r[0]) && String(x[1]).trim() === me));
+  let late = 0;
+  try {
+    const now = new Date(),
+      cur = Number(Utilities.formatDate(now, tz, 'H')) * 60 + Number(Utilities.formatDate(now, tz, 'm')),
+      inNow = {};
+    F.on.concat(F.done).forEach((x) => (inNow[x.name] = 1));
+    rv_(ss, 'Shifts').forEach((r) => {
+      if (!r[0] || ymd_(r[0], tz) !== today || !String(r[7] || '').trim()) return; // published shifts only
+      const st = String(hhmm_(r[1], tz) || '').split(':').map(Number);
+      if (st.length === 2 && cur > st[0] * 60 + st[1] + (Number(setting_(ss, 'Late after (minutes)')) || 5) && !inNow[String(r[3]).trim()]) late++;
+    });
+  } catch (e) {}
+  return json_({
+    ok: true,
+    shop: setting_(ss, 'Shop name') || 'Team',
+    at: new Date().toISOString(),
+    on: F.on.map((x) => ({ name: x.name, in: x.in, role: x.role })),
+    labor: { cost: F.cost, rate: F.rate, hours: Math.round(hours * 10) / 10, people: F.on.length + F.done.length },
+    waiting: { requests: reqs.length, announcements: news.length, late },
+  });
 }
 function calendar_(key) {
   const ss = SpreadsheetApp.getActive(),

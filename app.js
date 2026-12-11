@@ -1810,23 +1810,34 @@ function viewToday() {
     // Desktop: a dashboard – numbers across the top, then three columns (you · the shop · what's waiting) instead of one long scroll
     const inNow = mgr() ? today.filter((s) => { const p = (d.punches || []).find((x) => x.shift === s.id || (x.name === s.name && x.date === s.date && !x.shift)); return p && !p.out; }).length : 0,
       listsT = (d.checklists || []).reduce((a, c) => [a[0] + c.done, a[1] + c.total], [0, 0]);
-    const tile = (attr, n, label, sub, warn) => `<button class="dstat ${warn ? 'warn' : ''}" ${attr}><span class="dn">${n}</span><span class="dl">${label}</span>${sub ? `<span class="ds">${sub}</span>` : ''}</button>`;
+    const tile = (id, attr, n, label, sub, warn) => [id, `<button class="dstat ${warn ? 'warn' : ''}" data-dk="t:${id}" ${attr}><span class="dn">${n}</span><span class="dl">${label}</span>${sub ? `<span class="ds">${sub}</span>` : ''}</button>`];
     const tiles = [
-      tile('data-tab="schedule"', today.length, 'Working today', mgr() && today.length ? inNow + ' on the clock' : ''),
-      mgr() ? '' : next ? tile('data-tab="schedule"', next.date === T() ? 'Today' : esc(shortDay(next.date)), 'Your next shift', t12(next.start) + '–' + t12(next.end)) : '',
-      on('lists') && mgr() && listsT[1] ? tile('data-tab="lists"', Math.round((listsT[0] / listsT[1]) * 100) + '%', 'Checklists done', listsT[0] + ' of ' + listsT[1] + ' tasks') : '',
-      mgr() ? tile('data-more="requests"', pendingReq.length, 'Requests to approve', '', pendingReq.length > 0) : '',
-      tile('data-tab="chat"', chatN, 'Unread messages', '', false),
-      tile('data-more="news"', unread.length, 'New announcements', '', false),
+      tile('work', 'data-tab="schedule"', today.length, 'Working today', mgr() && today.length ? inNow + ' on the clock' : ''),
+      mgr() || !next ? null : tile('next', 'data-tab="schedule"', next.date === T() ? 'Today' : esc(shortDay(next.date)), 'Your next shift', t12(next.start) + '–' + t12(next.end)),
+      on('lists') && mgr() && listsT[1] ? tile('lists', 'data-tab="lists"', Math.round((listsT[0] / listsT[1]) * 100) + '%', 'Checklists done', listsT[0] + ' of ' + listsT[1] + ' tasks') : null,
+      mgr() ? tile('req', 'data-more="requests"', pendingReq.length, 'Requests to approve', '', pendingReq.length > 0) : null,
+      tile('chat', 'data-tab="chat"', chatN, 'Unread messages', '', false),
+      tile('news', 'data-more="news"', unread.length, 'New announcements', '', false),
     ].filter(Boolean);
-    const cols = [
-      clock + handoffCard() + firstWeekCard() + forYouCard() + prep + dialCard(),
-      labor + sales + workCard + listsCard,
-      waitCard + (annCard ? '<h2>Announcements</h2>' + annCard : '') + (chatCard ? '<h2>Messages</h2>' + chatCard : '') + mineCard,
-    ].filter((c) => c.replace(/\s/g, ''));
+    // every section has an id so it can be dragged; the default columns are you · the shop · what's waiting
+    const S = {
+      clock: [0, clock], handoff: [0, handoffCard()], first: [0, firstWeekCard()], foryou: [0, forYouCard()], prep: [0, prep], dial: [0, dialCard()],
+      labor: [1, labor], sales: [1, sales], work: [1, workCard], lists: [1, listsCard],
+      wait: [2, waitCard], ann: [2, annCard ? '<h2>Announcements</h2>' + annCard : ''], chat: [2, chatCard ? '<h2>Messages</h2>' + chatCard : ''], mine: [2, mineCard],
+    };
+    const L = dashLayout(),
+      tOrder = (L.tiles || []).filter((id) => tiles.some((t) => t[0] === id)).concat(tiles.map((t) => t[0]).filter((id) => (L.tiles || []).indexOf(id) < 0)),
+      cols = [[], [], []];
+    Object.keys(S).forEach((id) => {
+      const c = L.cols ? L.cols.findIndex((col) => col.indexOf(id) >= 0) : -1;
+      cols[c >= 0 ? c : S[id][0]].push(id);
+    });
+    if (L.cols) cols.forEach((col, i) => col.sort((x, y) => { const a = L.cols[i].indexOf(x), b = L.cols[i].indexOf(y); return (a < 0 ? 999 : a) - (b < 0 ? 999 : b); }));
+    const sec = (id) => (S[id][1].replace(/\s/g, '') ? `<div class="dsec" data-dk="c:${id}">${S[id][1]}</div>` : `<div class="dsec dempty" data-dk="c:${id}"></div>`);
     return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${search}${expense}</div></div>
-    ${hints}<div class="dstats">${tiles.join('')}</div>
-    <div class="dgrid n${cols.length}">${cols.map((c) => `<div class="dcol">${c}</div>`).join('')}</div>`;
+    ${hints}<div class="dstats" data-dbox="tiles">${tOrder.map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
+    <div class="dgrid n3">${cols.map((c, i) => `<div class="dcol" data-dbox="${i}">${c.map(sec).join('')}</div>`).join('')}</div>
+    <p class="sub dfoot">Drag the tiles and sections to arrange this page${load('pt-dash') ? ' · <button class="linkbtn" data-dashreset>Reset the layout</button>' : ''}</p>`;
   }
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
@@ -4182,6 +4193,28 @@ function goTo(go) {
   window.scrollTo(0, 0);
   render();
 }
+/* Managers (server 5.53+): a Home Screen widget for iPhone through the free Scriptable app. The script below is the same as
+   widget/peregrine-widget.js in the repo, with this manager's private data address filled in. */
+const WIDGET_JS = "// Peregrine Team \u2013 iPhone Home Screen widget (Scriptable). Shows who's on the clock, today's labor and what's waiting on you.\n// Small, medium and large sizes all work. Tap it to open the app. Refreshes about every 15 minutes (iOS decides exactly).\nconst DATA = '__DATA_URL__';\nconst APP = '__APP_URL__';\nconst C = { bg: new Color('#1f5662'), card: new Color('#ffffff', 0.08), ink: Color.white(), dim: new Color('#ffffff', 0.68), gold: new Color('#e3a63b'), warn: new Color('#ffb199') };\n\nasync function load() {\n  const fm = FileManager.local(), cache = fm.joinPath(fm.cacheDirectory(), 'peregrine-widget.json');\n  try {\n    const r = new Request(DATA);\n    r.timeoutInterval = 20;\n    const d = await r.loadJSON();\n    if (d && d.ok) fm.writeString(cache, JSON.stringify(d));\n    return d;\n  } catch (e) {\n    if (fm.fileExists(cache)) return Object.assign(JSON.parse(fm.readString(cache)), { stale: true });\n    return { error: \"Couldn't reach the app\" };\n  }\n}\nconst money = (n) => '$' + Math.round(Number(n) || 0).toLocaleString();\nconst time = (iso) => { const f = new DateFormatter(); f.useNoDateStyle(); f.useShortTimeStyle(); return f.string(new Date(iso)); };\nconst first = (n) => String(n || '').split(' ')[0];\nfunction txt(stack, s, size, color, bold) {\n  const t = stack.addText(String(s));\n  t.font = bold ? Font.boldSystemFont(size) : Font.systemFont(size);\n  t.textColor = color || C.ink;\n  t.lineLimit = 1;\n  return t;\n}\nfunction stat(stack, n, label, warn) {\n  const s = stack.addStack();\n  s.layoutVertically();\n  txt(s, n, 20, warn ? C.warn : C.ink, true);\n  txt(s, label, 10, C.dim);\n  return s;\n}\n\nconst d = await load();\nconst size = config.widgetFamily || 'medium';\nconst w = new ListWidget();\nw.backgroundColor = C.bg;\nw.url = APP;\nw.setPadding(14, 14, 14, 14);\nw.refreshAfterDate = new Date(Date.now() + 15 * 60000);\n\nif (!d || d.error) {\n  txt(w, 'PEREGRINE', 11, C.gold, true);\n  w.addSpacer(6);\n  const e = w.addText((d && d.error) || 'No data');\n  e.font = Font.systemFont(12);\n  e.textColor = C.ink;\n} else {\n  const head = w.addStack();\n  head.centerAlignContent();\n  txt(head, String(d.shop || 'Peregrine').toUpperCase(), 11, C.gold, true);\n  head.addSpacer();\n  txt(head, (d.stale ? 'offline \u00b7 ' : '') + time(d.at), 9, C.dim);\n  w.addSpacer(8);\n  const W = d.waiting || {}, L = d.labor || {}, on = d.on || [];\n  if (size === 'small') {\n    stat(w, on.length, 'on the clock');\n    w.addSpacer(4);\n    stat(w, money(L.cost), 'labor today');\n    w.addSpacer(4);\n    const wait = (W.requests || 0) + (W.announcements || 0) + (W.late || 0);\n    txt(w, wait ? wait + ' waiting on you' : 'Nothing waiting', 10, wait ? C.warn : C.dim, !!wait);\n  } else {\n    const row = w.addStack();\n    row.topAlignContent();\n    const left = row.addStack();\n    left.layoutVertically();\n    txt(left, 'ON THE CLOCK \u00b7 ' + on.length, 10, C.dim, true);\n    left.addSpacer(4);\n    const max = size === 'large' ? 10 : 4;\n    on.slice(0, max).forEach((p) => {\n      const r = left.addStack();\n      txt(r, first(p.name), 13, C.ink, true);\n      r.addSpacer(4);\n      txt(r, 'since ' + time(p.in), 11, C.dim);\n    });\n    if (on.length > max) txt(left, '+' + (on.length - max) + ' more', 11, C.dim);\n    if (!on.length) txt(left, 'Nobody right now', 12, C.dim);\n    row.addSpacer();\n    const right = row.addStack();\n    right.layoutVertically();\n    txt(right, 'LABOR TODAY', 10, C.dim, true);\n    right.addSpacer(4);\n    txt(right, money(L.cost), 20, C.ink, true);\n    txt(right, (L.hours || 0) + ' h \u00b7 ' + money(L.rate) + '/h now', 10, C.dim);\n    right.addSpacer(8);\n    txt(right, 'WAITING ON YOU', 10, C.dim, true);\n    right.addSpacer(2);\n    const items = [[W.requests, 'request', 'requests'], [W.announcements, 'announcement', 'announcements'], [W.late, 'not in yet', 'not in yet']].filter((x) => x[0]);\n    if (!items.length) txt(right, 'All clear', 12, C.dim);\n    items.forEach(([n, one, many]) => txt(right, n + ' ' + (n === 1 ? one : many), 12, C.warn, true));\n  }\n}\nif (config.runsInWidget) Script.setWidget(w);\nelse await w.presentMedium();\nScript.complete();\n";
+function widgetScript() {
+  const data_ = API + '?w=' + encodeURIComponent(data.me.widget),
+    app = location.origin + location.pathname;
+  return WIDGET_JS.replace('__DATA_URL__', data_).replace('__APP_URL__', app);
+}
+function viewWidget() {
+  if (!data.me.widget) return viewSettings();
+  return `${back()}<h1>iPhone widget</h1>
+    <p class="sub" style="margin:-4px 4px 12px">A Home Screen widget showing who's on the clock, labor so far today, and what's waiting on you (requests, announcements, anyone not in yet). Tap it to open the app.</p>
+    <div class="card"><div class="row"><div class="txt"><b>1. Get Scriptable</b><div class="sub">Free in the App Store, by Simon B. Støvring.</div></div></div>
+      <div class="row"><div class="txt"><b>2. Copy the widget</b><div class="sub">It has your own private address in it – don't share it.</div></div><button class="btn sm go" data-copywidget>Copy</button></div>
+      <div class="row"><div class="txt"><b>3. Paste it into Scriptable</b><div class="sub">Open Scriptable › ＋ › paste › name it "Peregrine" (tap the title at the top).</div></div></div>
+      <div class="row"><div class="txt"><b>4. Add it to your Home Screen</b><div class="sub">Long-press the Home Screen › ＋ › Scriptable › pick a size › Add. Long-press the new widget › Edit Widget › Script: Peregrine.</div></div></div></div>
+    <p class="sub" style="margin:0 4px">It refreshes about every 15 minutes (iPhone decides exactly). A new sign-in code stops the old widget – copy it again here. Unread Messages aren't in it.</p>`;
+}
+document.addEventListener('click', async (e) => {
+  if (!(e.target.closest && e.target.closest('[data-copywidget]')) || !data || !data.me.widget) return;
+  toast((await copyText(widgetScript())) ? 'Copied – now paste it into Scriptable' : "Couldn't copy on this device");
+});
 function viewReminders() {
   const me = data.me,
     R = data.reminders || {},
@@ -5279,6 +5312,130 @@ async function loadTests() {
 /* The training portal (manual, study guides, tests, resources, forms, dashboards) opens right here, signed in with
    this app's sign-in. The address is kept for the session so the page isn't reloaded every time the app refreshes. */
 /** A small level pill for a name (from the training portal's Staff Levels tab). */
+/* ----- People profiles: tap anyone's name anywhere in the app to see their profile. What's in it follows the same rules
+   as the rest of the app: everyone sees role, level, shifts and availability; managers (and Leads with the matching
+   permission) see training, hours and contact details; pay only for managers, or your own. ----- */
+function personList() {
+  const m = {};
+  (data.people || []).forEach((p) => (m[p.name] = Object.assign({}, p)));
+  (data.users || []).forEach((u) => (m[u.name] = Object.assign(m[u.name] || {}, u)));
+  return Object.values(m).filter((p) => p.role !== 'Shop');
+}
+/** Marks every plain (not already tappable) name on screen so a tap opens that person's profile. */
+function tagNames() {
+  if (!data || !data.me || shop()) return;
+  const P = personList();
+  if (!P.length) return;
+  const full = {},
+    firsts = {};
+  P.forEach((p) => {
+    full[p.name.toLowerCase()] = p.name;
+    const f = first(p.name).toLowerCase();
+    firsts[f] = firsts[f] === undefined ? p.name : null; // null: two people share it
+  });
+  document.querySelectorAll('#main b, #main strong, #main .from, #overlay b, #overlay .from').forEach((el) => {
+    if (el.dataset.person || el.closest('button, a, label, select, form, .tabs, header, [data-person], .sheet-in > .pmhead')) return;
+    const t = el.textContent.trim().toLowerCase();
+    const name = full[t] || (el.classList.contains('from') && firsts[t]) || '';
+    if (!name || el.children.length > 1) return;
+    el.dataset.person = name;
+    el.classList.add('pname');
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+  });
+}
+document.addEventListener(
+  'click',
+  (e) => {
+    const el = e.target.closest && e.target.closest('[data-person]');
+    if (!el || !data || dashDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sheet = { kind: 'person', name: el.dataset.person };
+    if (can('train') && !TRN.dash) trLoadDash().then(() => sheet && sheet.kind === 'person' && render());
+    render();
+  },
+  true
+);
+document.addEventListener(
+  'click',
+  (e) => {
+    const b = e.target.closest && e.target.closest('[data-tsfor], [data-pmclose]');
+    if (!b || !sheet || sheet.kind !== 'person') return;
+    if (b.dataset.tsfor) {
+      tsPerson = b.dataset.tsfor; // the full time sheet opens on this person, this pay period
+      tsMode = 'period';
+      tsDate = T();
+    }
+    sheet = null; // then the button's own data-more carries on
+  },
+  true
+);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.dataset && e.target.dataset.person) e.target.click();
+});
+function personSheet() {
+  const name = sheet.name,
+    p = personList().find((x) => x.name === name) || { name, role: '' },
+    me = name === data.me.name,
+    M = mgr(),
+    seeTime = M || me || mgrCan('time'),
+    seePay = M || me,
+    today = T();
+  const row = (label, val) => (val ? `<div class="row"><div class="txt"><div class="sub">${label}</div><b class="pmv">${val}</b></div></div>` : '');
+  let h = `<div class="sheet" role="dialog" aria-label="${esc(name)}"><div class="sheet-in pm"><div class="pmhead"><div class="pmav">${esc(
+    name
+      .split(' ')
+      .map((x) => x[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase()
+  )}</div><div style="flex:1;min-width:0"><h1 style="margin:0">${esc(name)}</h1><div class="sub">${esc(p.role || '')}${p.role ? ' ' : ''}${levelPill(name)}${p.active === false ? ' · <span class="pill mute">Off</span>' : ''}</div></div><button class="btn sm" data-closesheet>Close</button></div>`;
+  // right now + quick actions
+  const open = (data.punches || []).find((x) => x.name === name && x.in && !x.out && Date.now() - new Date(x.in) < 16 * 36e5) || (data.onClock || []).find((x) => x.name === name);
+  const acts = [
+    !me && p.id && on('chat') ? `<button class="btn sm go" data-dm="${esc(p.id)}" data-dmname="${esc(name)}">Message</button>` : '',
+    (M || can('team')) && p.phone ? `<a class="btn sm" href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">Call</a><a class="btn sm" href="sms:${esc(p.phone.replace(/[^\d+]/g, ''))}">Text</a>` : '',
+    (M || can('team')) && p.email ? `<a class="btn sm" href="mailto:${esc(p.email)}">Email</a>` : '',
+  ].join('');
+  h += `${acts ? `<div class="btns" style="margin:10px 0 4px">${acts}</div>` : ''}${open ? `<div class="card"><div class="row"><div class="txt"><b>On the clock</b><div class="sub">Since ${timeOf(open.in)}${open.as ? ' · ' + esc(open.as) : ''}</div></div><span class="pill ok">In</span></div></div>` : ''}`;
+  // shifts
+  const sh = (data.shifts || []).filter((x) => x.name === name && x.date >= today && (typeof live !== 'function' || live(x))).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 6);
+  h += `<h2>Upcoming shifts</h2><div class="card">${sh.map((x) => `<div class="row"><div class="txt"><b>${esc(dayName(x.date))}</b><div class="sub">${t12(x.start)}–${t12(x.end)}${x.position ? ' · ' + esc(x.position) : ''}</div></div></div>`).join('') || '<div class="empty">No shifts on the schedule.</div>'}</div>`;
+  // hours and pay this pay period
+  if (seeTime && typeof rangeReport === 'function') {
+    try {
+      const [from, to] = periodOf(today),
+        r = rangeReport(from, to, name)[0] || { sched: 0, worked: 0 },
+        w = seePay ? wageOf(name) : 0,
+        PW = w ? costIn(punchItems(punchesNow(name)), from, to, { noExtra: true }) : null,
+        wk = rangeReport(monday(today), plus(monday(today), 6), name)[0] || { worked: 0, sched: 0 };
+      h += `<h2>Hours${w ? ' & pay' : ''}</h2><div class="card laborcard"><div class="row lc-top">
+        <div class="lc-stat"><b>${hrs(wk.worked)}</b><span class="sub">this week</span></div>
+        <div class="lc-stat"><b>${hrs(r.worked)}</b><span class="sub">this pay period</span></div>
+        ${w ? `<div class="lc-stat"><b>${money(PW.total, true)}</b><span class="sub">est. pay so far</span></div>` : `<div class="lc-stat"><b>${hrs(r.sched)}</b><span class="sub">scheduled</span></div>`}</div>
+        ${seePay ? `<div class="row"><div class="txt sub">${w ? 'Wage ' + money(w, true) + '/h · ' : M ? 'No wage set · ' : ''}${esc(shortDay(from))} – ${esc(shortDay(to))}. Before taxes – an estimate, payroll decides.</div></div>` : ''}
+        ${M || mgrCan('time') || me ? rowBtn(`data-more="time" data-tsfor="${esc(name)}"`, '<div class="txt"><b>Full time sheet</b></div><span>›</span>') : ''}</div>`;
+    } catch (_) {}
+  }
+  // training
+  const D = TRN.dash && TRN.dash.team && TRN.dash.team.find((x) => x.name === name);
+  if (D && (can('train') || me)) {
+    const tests = (TRN.dash.tests || []).map((t) => (D.tests[t] ? `<span class="pill ${D.tests[t].s === 'pass' ? 'ok' : D.tests[t].s === 'wait' ? 'mute' : 'warn'}">${esc(t.replace(/^Barista\s+/i, ''))}</span>` : '')).filter(Boolean).join(' ');
+    h += `<h2>Training</h2><div class="card">
+      <div class="row"><div class="txt"><b>${esc(D.level.label)}</b><div class="trtests">${tests || '<span class="sub">No tests yet</span>'}</div></div>${D.level.code === 'L2P' && can('train') ? `<button class="btn sm go" data-tr="ackprof" data-who="${esc(name)}">Acknowledge</button>` : ''}</div>
+      <div class="row"><div class="txt"><div class="sub">${D.manual ? 'Manual signed' : '<span style="color:var(--warn)">Manual not signed</span>'} · ${D.food.on ? 'Food handler on file' : 'Food handler ' + (D.food.overdue ? '<span style="color:var(--warn)">overdue</span>' : 'due' + (D.food.due ? ' ' + esc(D.food.due) : ''))}${D.prof ? ' · Level II acknowledged by ' + esc(first(D.prof)) : ''}${D.unread ? ' · ' + D.unread + ' recipe change' + (D.unread > 1 ? 's' : '') + ' unread' : ''}</div></div></div></div>`;
+  } else if (can('train') && !TRN.dash) h += `<h2>Training</h2><div class="card"><div class="empty">Loading…</div></div>`;
+  // requests and availability
+  const rq = (data.requests || []).filter((q) => q.from === name && q.status !== 'Cancelled' && (q.status === 'Pending' || (q.until || q.date) >= today)).slice(0, 4);
+  if (rq.length && (M || can('swaps') || me))
+    h += `<h2>Requests</h2><div class="card">${rq.map((q) => `<div class="row"><div class="txt"><b>${esc(q.type)} · ${esc(shortDay(q.date))}${q.until ? ' – ' + esc(shortDay(q.until)) : ''}</b>${q.details ? `<div class="sub">${esc(q.details)}</div>` : ''}</div><span class="pill ${q.status === 'Approved' ? 'ok' : q.status === 'Pending' ? '' : 'mute'}">${esc(q.status)}</span></div>`).join('')}</div>`;
+  const av = (data.availability || []).filter((a) => a.name === name && (!/^\d{4}-/.test(a.day) || a.day >= today)).slice(0, 8);
+  if (av.length)
+    h += `<h2>Can't work</h2><div class="card"><div class="row"><div class="txt sub">${av.map((a) => esc(/^\d{4}-/.test(a.day) ? shortDay(a.day) : a.day) + (a.from ? ' ' + t12(a.from) + '–' + t12(a.to) : ' all day')).join('<br>')}</div></div></div>`;
+  if (p.id && (M || can('team')) && !p.locked) h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-more="team" data-pmclose>Edit in Team</button></div>`;
+  return h + '</div></div>';
+}
 function levelPill(name) {
   const L = data && data.levels && data.levels[name];
   if (!L || !L.code) return '';
@@ -11399,6 +11556,7 @@ function viewMore() {
     settings: viewSettings,
     push: viewPush,
     reminders: viewReminders,
+    widget: viewWidget,
     requests: viewRequests,
     avail: viewAvail,
     time: viewTime,
@@ -11483,6 +11641,7 @@ function viewSettings() {
   return `${back()}<h1>Settings</h1><div class="card">
       ${data.push && data.push.ready ? item('push', 'Notifications', pushOn_() ? 'On for this ' + deviceKind() : 'Off on this ' + deviceKind()) : ''}
       ${item('reminders', 'Shift reminders', remindSub)}
+      ${data.me.widget && !shop() ? item('widget', 'iPhone widget', "Who's on the clock, labor today and what's waiting") : ''}
       ${canSwitch() ? rowBtn('data-locs', `<div class="txt"><b>Location</b><div class="sub">${esc(locName(HERE))}</div></div><span>›</span>`) : ''}</div>
     <h2>Look</h2><div class="seg">${[
       ['auto', 'Auto'],
@@ -12479,6 +12638,10 @@ function render() {
   syncBadge();
   syncWake();
   if (DIAL.list && !(tab === 'more' && moreView === 'dialin')) DIAL.list = ''; // left the dial-in page without logging: no longer from the checklist
+  if (dashDrag) {
+    dashDrag.later = true; // redraw after the drop, so the dragged piece isn't swapped out under the pointer
+    return;
+  }
   if (rowDrag) {
     rowDrag.later = true;
     return;
@@ -12683,12 +12846,17 @@ function render() {
                                           ? whoSheet()
                                           : sheet.kind === 'ackprof'
                                           ? ackProfSheet()
+                                          : sheet.kind === 'person'
+                                          ? personSheet()
                                           : pickSheet(sheet.kind)
         : '';
   if (ovHtml !== lastOvHtml) {
     $('#overlay').innerHTML = ovHtml;
     lastOvHtml = ovHtml;
   }
+  try {
+    tagNames();
+  } catch (_) {}
   restoreForms(formSnap);
   document.querySelectorAll('form[data-form=availedit]').forEach((f) => {
     syncAvailPick(f);
@@ -15016,6 +15184,96 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
+/* Desktop Home dashboard: drag the number tiles and the sections to arrange it. Saved on this computer (pt-dash).
+   A press only becomes a drag after the pointer moves a few pixels, so tapping a tile or a button still works. */
+function dashLayout() {
+  try {
+    return JSON.parse(load('pt-dash') || '{}') || {};
+  } catch (_) {
+    return {};
+  }
+}
+let dashDrag = null,
+  dashPress = null;
+document.addEventListener('pointerdown', (e) => {
+  if (!document.body.classList.contains('dash') || e.button !== 0) return;
+  const el = e.target.closest && e.target.closest('[data-dk]');
+  if (!el || e.target.closest('input, textarea, select, a[href]')) return;
+  dashPress = { el, x: e.clientX, y: e.clientY, id: e.pointerId };
+});
+document.addEventListener('pointermove', (e) => {
+  if (dashPress && !dashDrag) {
+    if (Math.abs(e.clientX - dashPress.x) + Math.abs(e.clientY - dashPress.y) < 8) return;
+    const el = dashPress.el;
+    dashDrag = { el, tile: el.dataset.dk.indexOf('t:') === 0 };
+    el.classList.add('lifting');
+    document.body.classList.add('dragging');
+  }
+  if (!dashDrag) return;
+  e.preventDefault();
+  const { el, tile } = dashDrag,
+    x = e.clientX,
+    y = e.clientY;
+  if (tile) {
+    const box = el.parentElement,
+      sibs = [...box.querySelectorAll(':scope > [data-dk]')].filter((t) => t !== el);
+    const next = sibs.find((t) => {
+      const b = t.getBoundingClientRect();
+      return y < b.bottom && (y < b.top || x < b.left + b.width / 2);
+    });
+    if (next) {
+      if (el.nextElementSibling !== next) box.insertBefore(el, next);
+    } else if (box.lastElementChild !== el) box.appendChild(el);
+    return;
+  }
+  const cols = [...document.querySelectorAll('.dgrid > .dcol')],
+    col =
+      cols.find((c) => {
+        const b = c.getBoundingClientRect();
+        return x >= b.left && x <= b.right && y >= b.top - 40 && y <= b.bottom + 400;
+      }) ||
+      cols.reduce((best, c) => {
+        const b = c.getBoundingClientRect(),
+          dx = Math.abs(x - (b.left + b.right) / 2);
+        return !best || dx < best.dx ? { c, dx } : best;
+      }, null).c;
+  const sibs = [...col.querySelectorAll(':scope > .dsec:not(.dempty)')].filter((t) => t !== el);
+  const next = sibs.find((t) => {
+    const b = t.getBoundingClientRect();
+    return y < b.top + b.height / 2;
+  });
+  if (next) {
+    if (el.nextElementSibling !== next) col.insertBefore(el, next);
+  } else if (col.lastElementChild !== el) col.appendChild(el);
+});
+function endDashDrag() {
+  dashPress = null;
+  if (!dashDrag) return;
+  const { el, later } = dashDrag;
+  el.classList.remove('lifting');
+  document.body.classList.remove('dragging');
+  dashDrag = null;
+  const tiles = [...document.querySelectorAll('[data-dbox="tiles"] > [data-dk]')].map((t) => t.dataset.dk.slice(2)),
+    cols = [...document.querySelectorAll('.dgrid > .dcol')].map((c) => [...c.querySelectorAll(':scope > [data-dk]')].map((t) => t.dataset.dk.slice(2)));
+  save('pt-dash', JSON.stringify({ tiles, cols }));
+  // the click that ends a drag shouldn't also open the tile or button under it
+  const stop = (ev) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+  };
+  document.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener('click', stop, { capture: true }), 50);
+  lastMainHtml = '';
+  render(); // also catches up on any redraw held back while dragging (later)
+  return later;
+}
+document.addEventListener('pointerup', endDashDrag);
+document.addEventListener('pointercancel', endDashDrag);
+document.addEventListener('click', (e) => {
+  if (!(e.target.closest && e.target.closest('[data-dashreset]'))) return;
+  save('pt-dash', null);
+  render();
+});
 /* drag ⠿ to reorder people (works with mouse and touch) */
 let rowDrag = null;
 document.addEventListener('pointerdown', (e) => {

@@ -4785,13 +4785,85 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
   .dcol {
     min-width: 0;
   }
-  .dcol > .card:first-child,
-  .dcol > .hint:first-child {
-    margin-top: 22px;
+  .dcol > .dsec:not(.dempty) ~ .dsec > .card:first-child {
+    margin-top: 22px; /* a section with no heading, below another one */
+  }
+  .dcol > .dsec:first-child > .card:first-child {
+    margin-top: 22px; /* line up with the headings in the other columns */
   }
 }
 /* narrower desktop windows: two columns, the third goes underneath full width */
 @media (min-width: 1000px) and (max-width: 1299px) {
   .dgrid.n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dgrid.n3 > .dcol:nth-child(3) { grid-column: 1 / -1; }
+}
+
+/* dragging the dashboard (desktop Home) */
+@media (min-width: 1000px) {
+  body.dash [data-dk] {
+    touch-action: none;
+  }
+  body.dash .dsec {
+    cursor: grab;
+    border-radius: 12px;
+  }
+  body.dash .dsec.dempty {
+    min-height: 0;
+  }
+  body.dragging,
+  body.dragging * {
+    user-select: none;
+    cursor: grabbing !important;
+  }
+  body.dragging .dcol {
+    min-height: 160px;
+    outline: 2px dashed var(--line);
+    outline-offset: 6px;
+    border-radius: 12px;
+  }
+  .lifting {
+    opacity: 0.85;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+    transform: scale(1.01);
+    position: relative;
+    z-index: 3;
+  }
+  .dfoot {
+    margin: 18px 4px 0;
+    text-align: center;
+  }
+}
+
+/* tap a name to open that person's profile */
+.pname {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s;
+}
+.pname:hover,
+.pname:focus-visible {
+  text-decoration-color: currentColor;
+  outline: none;
+}
+.pmhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pmav {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 400 1.1rem/1 var(--head);
+  letter-spacing: 0.06em;
+}
+.pm .pmv {
+  font-size: 1rem;
 }
