@@ -1787,22 +1787,57 @@ function viewToday() {
       ? `<div class="hint"><b>Get notifications on this ${deviceKind()}.</b> ${pushNeedsHome() ? 'On iPhone, add the app to your Home Screen first, then turn them on.' : 'New messages, schedule changes and prep for your shift.'}
       <div class="btns" style="margin-top:8px">${pushNeedsHome() ? '<button class="btn sm go" data-more="push">Show me how</button>' : '<button class="btn sm go" data-pushon>Turn on</button>'}<button class="btn sm" data-nopush>Not now</button></div></div>`
       : '';
-  return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
-    <button class="gsbar" data-gsopen aria-label="Search everything"><span aria-hidden="true">⌕</span>Search recipes, checklists, people…</button>
-    ${qbUse() ? '<button type="button" class="btn qbquick" data-more="books">＋ Log an expense</button>' : ''}
-    ${pubHint}${stage() === 'new' ? '' : pushHint}${remindHint}${on('timeclock') ? clockCard() : ''}${handoffCard()}${firstWeekCard()}${forYouCard()}${on('timeclock') ? laborCard() : ''}${on('sales') ? salesCard() : ''}${on('prep') ? prepCard : ''}${dialCard()}
-    ${unread.length && mgr() ? `<div class="card">${unread.slice(0, 3).map(annRow).join('')}</div>` : ''}
-    ${chatN && mgr() ? `<div class="card">${rowBtn('data-tab="chat"', `<div class="txt"><b>${chatN} unread message${chatN > 1 ? 's' : ''}</b></div><span>›</span>`)}</div>` : ''}
-    <h2>Working today</h2><div class="card">${today.length ? today.map((s) => `<div class="row ${s.name === d.me.name ? 'mine' : ''}"><div class="txt"><b>${esc(s.name)}</b>${levelPill(s.name)}<div class="sub">${t12(s.start)}–${t12(s.end)}${s.position ? ' · ' + esc(s.position) : ''}</div></div>${mgr() ? clockState(s) : ''}</div>`).join('') : '<div class="empty">Nobody scheduled today.</div>'}</div>
-    ${!on('lists') || !mgr() ? '' : `<h2>Lists</h2><div class="card">${(d.checklists || []).map((c) => rowBtn(`data-golist="${esc(c.list)}"`, `<div class="txt"><b>${esc(c.list)}</b><div class="progress"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div></div><span class="pill ${c.done === c.total && c.total ? 'ok' : 'mute'}">${c.done}/${c.total}</span>`)).join('') || '<div class="empty">No lists today. A manager sets them up on the Checklists tab in the sheet.</div>'}</div>`}
-    ${
-      pendingReq.length || (att && (att.late || att.no || att.miss || att.over || att.auto))
+  const annCard = unread.length && mgr() ? `<div class="card">${unread.slice(0, 3).map(annRow).join('')}</div>` : '',
+    chatCard = chatN && mgr() ? `<div class="card">${rowBtn('data-tab="chat"', `<div class="txt"><b>${chatN} unread message${chatN > 1 ? 's' : ''}</b></div><span>›</span>`)}</div>` : '',
+    workCard = `<h2>Working today</h2><div class="card">${today.length ? today.map((s) => `<div class="row ${s.name === d.me.name ? 'mine' : ''}"><div class="txt"><b>${esc(s.name)}</b>${levelPill(s.name)}<div class="sub">${t12(s.start)}–${t12(s.end)}${s.position ? ' · ' + esc(s.position) : ''}</div></div>${mgr() ? clockState(s) : ''}</div>`).join('') : '<div class="empty">Nobody scheduled today.</div>'}</div>`,
+    listsCard = !on('lists') || !mgr() ? '' : `<h2>Lists</h2><div class="card">${(d.checklists || []).map((c) => rowBtn(`data-golist="${esc(c.list)}"`, `<div class="txt"><b>${esc(c.list)}</b><div class="progress"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div></div><span class="pill ${c.done === c.total && c.total ? 'ok' : 'mute'}">${c.done}/${c.total}</span>`)).join('') || '<div class="empty">No lists today. A manager sets them up on the Checklists tab in the sheet.</div>'}</div>`,
+    attOn = !!(att && (att.late || att.no || att.miss || att.over || att.auto)),
+    waitCard =
+      pendingReq.length || attOn
         ? `<h2>Waiting on you</h2><div class="card">
       ${pendingReq.length ? rowBtn('data-more="requests"', `<div class="txt"><b>${pendingReq.length} request${pendingReq.length > 1 ? 's' : ''}</b> to approve</div><span>›</span>`) : ''}
-      ${att && (att.late || att.no || att.miss || att.over || att.auto) ? rowBtn('data-more="time"', `<div class="txt"><b>This week's time sheet</b><div class="sub">${[att.late ? att.late + ' late' : '', att.no ? att.no + ' no-show' : '', att.over ? att.over + ' over shift' : '', att.auto ? att.auto + ' auto clock-out' : '', att.miss ? att.miss + ' missing clock-out' : ''].filter(Boolean).join(' · ')}</div></div><span>›</span>`) : ''}</div>`
-        : ''
-    }
-    ${mine.length && mgr() ? `<h2>Your requests</h2><div class="card">${mine.map(reqRow).join('')}</div>` : ''}`;
+      ${attOn ? rowBtn('data-more="time"', `<div class="txt"><b>This week's time sheet</b><div class="sub">${[att.late ? att.late + ' late' : '', att.no ? att.no + ' no-show' : '', att.over ? att.over + ' over shift' : '', att.auto ? att.auto + ' auto clock-out' : '', att.miss ? att.miss + ' missing clock-out' : ''].filter(Boolean).join(' · ')}</div></div><span>›</span>`) : ''}</div>`
+        : '',
+    mineCard = mine.length && mgr() ? `<h2>Your requests</h2><div class="card">${mine.map(reqRow).join('')}</div>` : '',
+    search = `<button class="gsbar" data-gsopen aria-label="Search everything"><span aria-hidden="true">⌕</span>Search recipes, checklists, people…</button>`,
+    expense = qbUse() ? '<button type="button" class="btn qbquick" data-more="books">＋ Log an expense</button>' : '',
+    hints = `${pubHint}${stage() === 'new' ? '' : pushHint}${remindHint}`,
+    clock = on('timeclock') ? clockCard() : '',
+    labor = on('timeclock') ? laborCard() : '',
+    sales = on('sales') ? salesCard() : '',
+    prep = on('prep') ? prepCard : '';
+  if (wide()) {
+    // Desktop: a dashboard – numbers across the top, then three columns (you · the shop · what's waiting) instead of one long scroll
+    const inNow = mgr() ? today.filter((s) => { const p = (d.punches || []).find((x) => x.shift === s.id || (x.name === s.name && x.date === s.date && !x.shift)); return p && !p.out; }).length : 0,
+      listsT = (d.checklists || []).reduce((a, c) => [a[0] + c.done, a[1] + c.total], [0, 0]);
+    const tile = (attr, n, label, sub, warn) => `<button class="dstat ${warn ? 'warn' : ''}" ${attr}><span class="dn">${n}</span><span class="dl">${label}</span>${sub ? `<span class="ds">${sub}</span>` : ''}</button>`;
+    const tiles = [
+      tile('data-tab="schedule"', today.length, 'Working today', mgr() && today.length ? inNow + ' on the clock' : ''),
+      mgr() ? '' : next ? tile('data-tab="schedule"', next.date === T() ? 'Today' : esc(shortDay(next.date)), 'Your next shift', t12(next.start) + '–' + t12(next.end)) : '',
+      on('lists') && mgr() && listsT[1] ? tile('data-tab="lists"', Math.round((listsT[0] / listsT[1]) * 100) + '%', 'Checklists done', listsT[0] + ' of ' + listsT[1] + ' tasks') : '',
+      mgr() ? tile('data-more="requests"', pendingReq.length, 'Requests to approve', '', pendingReq.length > 0) : '',
+      tile('data-tab="chat"', chatN, 'Unread messages', '', false),
+      tile('data-more="news"', unread.length, 'New announcements', '', false),
+    ].filter(Boolean);
+    const cols = [
+      clock + handoffCard() + firstWeekCard() + forYouCard() + prep + dialCard(),
+      labor + sales + workCard + listsCard,
+      waitCard + (annCard ? '<h2>Announcements</h2>' + annCard : '') + (chatCard ? '<h2>Messages</h2>' + chatCard : '') + mineCard,
+    ].filter((c) => c.replace(/\s/g, ''));
+    return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${search}${expense}</div></div>
+    ${hints}<div class="dstats">${tiles.join('')}</div>
+    <div class="dgrid n${cols.length}">${cols.map((c) => `<div class="dcol">${c}</div>`).join('')}</div>`;
+  }
+  return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
+    ${search}
+    ${expense}
+    ${hints}${clock}${handoffCard()}${firstWeekCard()}${forYouCard()}${labor}${sales}${prep}${dialCard()}
+    ${annCard}
+    ${chatCard}
+    ${workCard}
+    ${listsCard}
+    ${waitCard}
+    ${mineCard}`;
 }
 function clockState(s) {
   // managers: is this person clocked in for today's shift?
@@ -12529,6 +12564,7 @@ function render() {
     document.activeElement && document.activeElement.closest && document.activeElement.closest('.composer');
   const draft = typingIn ? document.activeElement.value : null;
   document.body.classList.toggle('inchat', tab === 'chat' && !!chat.open);
+  document.body.classList.toggle('dash', wide() && tab === 'today' && !shop() && !CK.open && !SRCH.open);
   document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && can('schedView') && schedView !== 'mine') || (tab === 'mgr' && moreView === 'sched')));
   const vkey = tab + '|' + schedView + '|' + week + '|' + moreView,
     same = vkey === lastView,
