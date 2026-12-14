@@ -1155,6 +1155,21 @@ table.grid {
 .grid tbody th b {
   font-weight: 600;
 }
+/* Schedule › Availability (desktop): the team's can't-work times fit the page, no sideways scroll */
+table.grid.availg {
+  min-width: 0;
+}
+.grid.availg th.corner,
+.grid.availg tbody th {
+  width: 130px;
+}
+.grid.availg th.dates {
+  width: 150px;
+}
+.grid.availg td {
+  height: auto;
+  min-height: 40px;
+}
 .grid tr.mine-row th {
   box-shadow: inset 4px 0 0 var(--gold);
 }

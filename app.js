@@ -2396,14 +2396,20 @@ function weekBounds() {
 function schedLinks() {
   const pendN = (data.requests || []).filter((q) => canDecide(q) || (q.status === 'Pending' && q.type === 'Swap' && q.takenBy === data.me.name)).length;
   const b = (k, n, badge) => `<button class="btn sm" data-more="${k}">${n}${badge ? ` <span class="pill warn" style="margin-left:4px">${badge}</span>` : ''}</button>`;
-  return `<div class="btns qlinks" style="margin:0 0 12px">${on('requests') ? b('requests', 'Requests', pendN) : ''}${on('timeclock') ? b('time', mgrCan('time') ? 'Time sheets' : 'My time') : ''}${on('availability') ? b('avail', 'Availability') : ''}</div>`;
+  return `<div class="btns qlinks" style="margin:0 0 12px">${on('requests') ? b('requests', 'Requests', pendN) : ''}${on('timeclock') ? b('time', mgrCan('time') ? 'Time sheets' : 'My time') : ''}${on('availability') && !deskAvail() ? b('avail', 'Availability') : ''}</div>`;
 }
+/** Desktop: Availability lives inside the Schedule tab (a third button next to Build schedule / My shifts). */
+const deskAvail = () => wide() && on('availability') && on('schedule') && !shop();
 function viewSchedule() {
   if (shop()) return viewShopSchedule();
-  const seg0 = can('schedView')
-    ? `<div class="seg" style="max-width:420px;margin-left:0"><button data-sview="build" aria-pressed="${schedView !== 'mine'}">${can('schedEdit') ? 'Build schedule' : 'Full schedule'}</button><button data-sview="mine" aria-pressed="${schedView === 'mine'}">My shifts</button></div>`
-    : '';
+  const DA = deskAvail(),
+    av = DA && schedView === 'avail';
+  const seg0 =
+    can('schedView') || DA
+      ? `<div class="seg" style="max-width:${DA ? 560 : 420}px;margin-left:0">${can('schedView') ? `<button data-sview="build" aria-pressed="${schedView !== 'mine' && !av}">${can('schedEdit') ? 'Build schedule' : 'Full schedule'}</button>` : ''}<button data-sview="mine" aria-pressed="${schedView === 'mine' || (!can('schedView') && !av)}">My shifts</button>${DA ? `<button data-sview="avail" aria-pressed="${av}">Availability</button>` : ''}</div>`
+      : '';
   const seg = seg0 + schedLinks();
+  if (av) return `<h1>Schedule</h1>${seg}${viewAvail(true)}`;
   if (!can('schedView') || schedView === 'mine') {
     document.body.classList.remove('wide');
     return `<h1>${can('schedView') ? 'Schedule' : 'My shifts'}</h1>${seg}${viewMyShifts()}`;
@@ -2673,13 +2679,33 @@ document.addEventListener('change', (e) => {
 });
 
 /* ----- availability ----- */
-function viewAvail() {
+/** Desktop Schedule › Availability: everyone's regular "can't work" times by weekday, plus upcoming one-off dates. */
+function availGlance(all) {
+  const today = T(),
+    D = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const names = [...new Set(all.map((a) => a.name))].sort((a, b) => (a === data.me.name ? -1 : b === data.me.name ? 1 : a.localeCompare(b)));
+  if (!names.length) return '';
+  const txt = (a) => (a.from ? t12s(a.from) + '–' + t12s(a.to) : 'All day') + (a.note ? ' · ' + esc(a.note) : '');
+  const rows = names
+    .map((n) => {
+      const mine = all.filter((a) => a.name === n),
+        dates = mine.filter((a) => /^\d{4}-/.test(a.day) && a.day >= today).sort((a, b) => (a.day < b.day ? -1 : 1));
+      return `<tr class="${n === data.me.name ? 'mine-row' : ''}"><th scope="row"><b>${esc(n)}</b></th>${D.map((d) => {
+        const L = mine.filter((a) => a.day === d);
+        return `<td class="${L.some((a) => !a.from) ? 'un' : ''}">${L.map((a) => `<div class="cnote">${txt(a)}</div>`).join('')}</td>`;
+      }).join('')}<td>${dates.map((a) => `<div class="cnote">${shortDay(a.day)}: ${txt(a)}</div>`).join('') || '<span class="sub">–</span>'}</td></tr>`;
+    })
+    .join('');
+  return `<h2>Team at a glance</h2><p class="sub">Regular times each person can't work, plus upcoming one-off dates.</p>
+    <div class="gridwrap"><table class="grid availg"><thead><tr><th class="corner"></th>${D.map((d) => `<th><b>${d}</b></th>`).join('')}<th class="dates">Dates</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function viewAvail(inSched) {
   const all = data.availability || [],
     mineL = all.filter((a) => a.name === data.me.name);
   const row = (a) =>
     `<div class="row"><div class="txt"><b>${/^\d{4}-/.test(a.day) ? dayName(a.day) : 'Every ' + { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' }[a.day]}</b><div class="sub">${a.from ? t12(a.from) + '–' + t12(a.to) : 'All day'}${a.note ? ' · ' + esc(a.note) : ''}</div></div>${a.name === data.me.name || mgr() ? (String(a.id).startsWith('tmp') ? '<span class="sub">Saving…</span>' : `<button class="btn sm" data-editavail="${esc(a.id)}">Edit</button><button class="btn sm" data-delavail="${esc(a.id)}">Delete</button>`) : ''}</div>`;
   const others = mgr() ? [...new Set(all.filter((a) => a.name !== data.me.name).map((a) => a.name))].sort() : [];
-  return `${back()}<h1>Availability</h1><p class="sub">Times you <b>can't</b> work. Managers see these when building the schedule. For one-off days off, send a time-off request instead.</p>
+  return `${inSched ? '<h2 style="margin-top:4px">Availability</h2>' : back() + '<h1>Availability</h1>'}<p class="sub">Times you <b>can't</b> work. Managers see these when building the schedule. For one-off days off, send a time-off request instead.</p>
     <div class="card">${mineL.map(row).join('') || '<div class="empty">You haven\'t added any.</div>'}</div>
     <div class="btns" style="margin:4px 0 14px"><button class="btn go" data-addavail>Add a time you can't work</button></div><!--
     <h2>Add a time you can't work</h2><div class="card"><form class="stack" data-form="avail">
@@ -2687,7 +2713,7 @@ function viewAvail() {
       <label class="f" data-onlydate hidden>Date<input name="date" type="date" min="${T()}"></label>
       <div class="two"><label class="f">From (blank = all day)<input name="from" type="time"></label><label class="f">To<input name="to" type="time"></label></div>
       <label class="f">Note (optional)<input name="note" maxlength="200" placeholder="e.g. Class"></label><button class="btn go">Add</button></form></div>-->
-    ${
+    ${inSched && can('schedView') ? availGlance(all) : ''}${
       others.length
         ? `<h2>The team</h2>${others
             .map(
@@ -12339,8 +12365,16 @@ function viewShopPrep() {
 }
 let navHide = load('pt-navhide') === '1';
 const INV_TAB = ['inventory', 'Inventory', '▤'];
-/* The bottom bar is the same for everyone, with Today in the middle; leads also keep Inventory on wide screens and in More. */
+/* The bottom bar is the same for everyone, with Today in the middle. On wide screens, Leads and Managers also get an
+   Inventory tab in the side menu (just before Manager/Lead and More). */
 const mainTabs = () => {
+  const t = mainTabs0();
+  if (shop() || !lead() || !on('inventory') || t.some((x) => x[0] === 'inventory')) return t;
+  const at = t.findIndex((x) => x[0] === 'mgr' || x[0] === 'more');
+  t.splice(at < 0 ? t.length : at, 0, INV_TAB.concat(['deskonly']));
+  return t;
+};
+const mainTabs0 = () => {
   const st = stage(),
     trainOn = ['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on),
     feat = { schedule: 'schedule', chat: 'chat', lists: 'lists', recipes: 'recipes', inventory: 'inventory' },
@@ -12362,7 +12396,6 @@ const mainTabs = () => {
     .filter(keep)
     .concat([['more', 'More', '☰']]);
   bar.splice(Math.floor(bar.length / 2), 0, ['today', 'Today', '☀︎', 'home']);
-  if (st === 'lead' && keep(INV_TAB)) bar.splice(bar.length - 1, 0, INV_TAB.concat(['deskonly'])); // leads keep Inventory on wide screens
   if (mgrTab() && finCan()) {
     // managers with the numbers on: Schedule · Chat · Numbers | Today | Expense · Manager · More on the phone.
     // Lists, Recipes and Training move off the phone bar (they stay in More and in the desktop sidebar).
@@ -12451,7 +12484,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') && !on('schedule') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}${navFoldBtn()}`;
 }
 function setShop(t) {
@@ -12765,7 +12798,7 @@ function render() {
   const draft = typingIn ? document.activeElement.value : null;
   document.body.classList.toggle('inchat', tab === 'chat' && !!chat.open);
   document.body.classList.toggle('dash', wide() && tab === 'today' && !shop() && !CK.open && !SRCH.open);
-  document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && can('schedView') && schedView !== 'mine') || (tab === 'mgr' && moreView === 'sched')));
+  document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && can('schedView') && schedView !== 'mine' && !(schedView === 'avail' && deskAvail())) || (tab === 'mgr' && moreView === 'sched')));
   const vkey = tab + '|' + schedView + '|' + week + '|' + moreView,
     same = vkey === lastView,
     gw = $('.gridwrap'),
@@ -13137,6 +13170,15 @@ document.addEventListener('click', async (e) => {
           ? 'sidework'
           : 'lists';
     save('pt-tab', tab);
+    window.scrollTo(0, 0);
+    render();
+    return;
+  }
+  if (d.more === 'avail' && deskAvail()) {
+    tab = 'schedule';
+    save('pt-tab', tab);
+    schedView = 'avail';
+    save('pt-sview', schedView);
     window.scrollTo(0, 0);
     render();
     return;
