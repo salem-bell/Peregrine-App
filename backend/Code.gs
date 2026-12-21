@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.53';
+const VERSION = '5.54';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1304,6 +1304,7 @@ function state_(ss, me, slim, have) {
     ok: true,
     version: VERSION,
     today,
+    tz, // the sheet's time zone: the app shows punch times in it wherever the phone is
     space: space_(ss),
     updated: new Date().toISOString(),
     edge: dataLive_(ss) ? setting_(ss, 'Data service address').replace(/\/+$/, '') : '',

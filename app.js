@@ -1024,13 +1024,28 @@ const ago = (iso) => {
         ? Math.round(m / 60) + ' h ago'
         : new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
 };
+/* Clock times always show in the shop's own time zone (the sheet's, sent as data.tz; config.js has a fallback), never the
+   phone's. The server reads typed times in that same zone, so a punch edited while travelling keeps its real time. */
+const shopTz = () => {
+  const z = (data && data.tz) || window.PT_TZ || '';
+  if (z && shopTz.ok !== z) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: z });
+      shopTz.ok = z;
+    } catch (e) {
+      return undefined;
+    }
+  }
+  return z || undefined;
+};
 const timeOf = (iso) =>
   iso
-    ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '').toLowerCase()
+    ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: shopTz() }).replace(/\s/g, '').toLowerCase()
     : '';
 const hmOf = (iso) => {
-  const d = new Date(iso);
-  return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const parts = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: shopTz() }).formatToParts(new Date(iso)),
+    g = (k) => (parts.find((x) => x.type === k) || {}).value || '00';
+  return g('hour') + ':' + g('minute');
 };
 const mgr = () => data && data.me.role === 'Manager',
   leadOnly = () => !!data && data.me.role === 'Lead', // a Lead (not a manager): gets the Lead tab
