@@ -6041,6 +6041,13 @@ function payShiftsView(D) {
   if (!D.rows.length && !open.length && !newDay)
     return `<div class="card"><div class="empty">No finished shifts in this pay period yet.</div>${fixAny ? `<div class="row"><button class="btn" data-payadd="${today >= D.from && today <= D.to ? today : D.from}">+ Add a shift</button></div>` : ''}</div>`;
   const days = Object.keys(byDay).sort();
+  // each day's totals: all hours worked and the tipped ones (what the day's tips are split over)
+  const dayTot = (rows) => {
+    const sum = (f) => rows.reduce((a, r) => a + (f(r) || 0), 0),
+      h = sum((r) => r.h),
+      th = sum((r) => (r.tipped ? r.h : 0));
+    return `<tr class="paytot"><th scope="row" style="text-align:left">Total<small>${ph(h)} h · ${ph(th)} tipped h</small></th><td>${ph(th)}<small>tipped h</small></td><td>${ph(h)}<small>hours</small></td><td>${pm(sum((r) => r.reg))}${sum((r) => r.otPay) > 0.004 ? '<small>+' + pm(sum((r) => r.otPay)) + ' OT</small>' : ''}</td><td>${pm(sum((r) => r.tip))}</td><td><b>${pm(sum((r) => r.total))}</b></td><td>${h ? pm(sum((r) => r.total) / h) : '—'}</td>${fixAny ? '<td class="payedcol"></td>' : ''}</tr>`;
+  };
   return `<p class="sub" style="margin:0 4px 10px">Every finished punch. ${fixAny ? 'Tap <b>Edit</b> to change times, shift type or note, or delete a punch – pay and tips update when you save.' : `To change one, ask a manager or fix it in <button class="linkbtn" data-more="time">Time sheets</button>.`}</p>${openCard}${days
     .map((d) => {
       const t = tipOf(d),
@@ -6052,7 +6059,7 @@ function payShiftsView(D) {
               (r) =>
                 `<tr${r.id === E ? ' class="payediting"' : ''}><th scope="row" style="text-align:left">${esc(r.name)}<small>${timeOf(r.in)}–${timeOf(r.out)}</small>${fixAny && payEditOk(r.name) && r.id && r.id !== E ? `<button class="linkbtn payednarrow" data-payedit="${esc(r.id)}">Edit</button>` : ''}</th><td>${esc(r.type)}<small>${r.tipped ? 'Tipped' : 'Not tipped'}</small></td><td>${esc(r.hm)}<small>${ph(r.h)} h${r.ot > 0.004 ? ' · ' + ph(r.ot) + ' OT' : ''}</small></td><td>${r.salaried ? 'Salary' : pm(r.reg)}${r.otPay > 0.004 ? '<small>+' + pm(r.otPay) + ' OT</small>' : ''}</td><td>${pm(r.tip)}</td><td><b>${pm(r.total)}</b></td><td>${r.h ? pm(r.total / r.h) : '—'}</td>${fixAny ? `<td class="payedcol">${payEditOk(r.name) && r.id ? `<button class="btn sm" data-payedit="${esc(r.id)}" ${r.id === E ? 'aria-pressed="true"' : ''} aria-label="Edit ${esc(first(r.name))}'s shift on ${esc(shortDay(d))}">Edit</button>` : ''}</td>` : ''}</tr>`
             )
-            .join('')}</tbody></table></div>`
+            .join('')}${dayTot(rows)}</tbody></table></div>`
         : '';
       const form = editing
         ? payPunchForm(D, { id: editing.id, date: d, name: editing.name, in: hmOf(editing.in), out: hmOf(editing.out), type: editing.type, note: payNote(editing.note) })
