@@ -5824,7 +5824,7 @@ function drawerMath() {
    The server works it all out (payReport_ in Code.gs); wages and pay never reach anyone but managers. ---------- */
 const payCan = () => !!data && mgrCan('pay') && on('payroll') && Number(data.version) >= 5.26;
 const paySal = (D) => Number(data && data.version) >= 5.26 && D && D.perYear; // salary option (server 5.26+)
-const PAY = { date: '', d: null, busy: false, err: '', errFor: '', sub: 'sum', saving: '', at: 0 };
+const PAY = { date: '', d: null, busy: false, err: '', errFor: '', sub: 'sum', saving: '', at: 0, edit: '' }; // edit: punch id, or 'new:<date>', being edited in Shifts
 const payHere = () => (tab === 'more' || tab === 'mgr') && moreView === 'pay';
 const pm = (x) =>
   (x < -0.004 ? '−' : '') + '$' + Math.abs(x || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5976,23 +5976,79 @@ function payTipsView(D) {
     ${posAny ? '<button type="button" class="btn" data-payposfill>Fill empty days from POS tips</button>' : ''}
     <button type="button" class="btn go" data-paytipsave ${PAY.saving === 'tips' ? 'disabled' : ''}>${PAY.saving === 'tips' ? 'Saving…' : 'Save tips'}</button></form></div>`;
 }
+/** Shifts tab: every punch in the pay period, editable right here (same savePunch/deletePunch the Time sheets use). */
+const payNote = (n) => String(n || '').replace(/(^| · )Includes \d+ min for missed rest breaks$/, ''); // the server adds that part, don't save it back
+const payEditOk = (name) => on('timeclock') && punchFixable(name);
+function payPunchForm(D, x) {
+  // x: { id, date, name, in: 'HH:MM', out: 'HH:MM', type, note, open }
+  const busy = PAY.saving === 'punch',
+    names = [...new Set((D.roster || []).map((u) => u.name).concat(x.name ? [x.name] : []))].filter((n) => n === x.name || payEditOk(n)),
+    types = D.shiftTypes || [];
+  return `<form class="stack payedit" data-form="payedit-${esc(x.id || 'new')}" onsubmit="return false">
+    <div class="sub"><b>${x.id ? (x.open ? 'Add the clock-out' : 'Edit shift') : 'Add a shift'}</b>${x.id ? '' : ' – for a missed punch'}</div>
+    <div class="payeditgrid">
+      <label class="f">Who<select name="name">${names.map((n) => `<option ${n === x.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="f">Date<input type="date" name="date" value="${esc(x.date)}" min="${D.from}" max="${D.to}"></label>
+      <label class="f">In<input type="time" name="in" value="${esc(x.in || '')}" required></label>
+      <label class="f">Out<input type="time" name="out" value="${esc(x.out || '')}"></label>
+      ${types.length ? `<label class="f">Shift type<select name="type">${types.map((t) => `<option ${t === x.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>` : ''}
+      <label class="f paynote">Note<input type="text" name="note" maxlength="200" value="${esc(x.note || '')}" placeholder="Why it changed (optional)"></label>
+    </div>
+    <div class="sub">An out time earlier than the in time counts as the next morning.</div>
+    <div class="row" style="gap:8px;justify-content:flex-end;padding:0">
+      ${x.id ? `<button type="button" class="btn sm" data-paydel="${esc(x.id)}" data-n="${esc(x.name)}" ${busy ? 'disabled' : ''} style="margin-right:auto">Delete</button>` : ''}
+      <button type="button" class="btn sm" data-paycancel ${busy ? 'disabled' : ''}>Cancel</button>
+      <button type="button" class="btn sm go" data-paysave="${esc(x.id || '')}" data-n="${esc(x.name)}" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save'}</button>
+    </div></form>`;
+}
 function payShiftsView(D) {
-  if (!D.rows.length) return '<div class="card"><div class="empty">No finished shifts in this pay period yet.</div></div>';
-  const byDay = {};
+  const byDay = {},
+    today = T(),
+    fixAny = on('timeclock') && (mgr() || can('punches'));
   D.rows.forEach((r) => (byDay[r.date] = byDay[r.date] || []).push(r));
   const tipOf = (d) => (D.days.find((x) => x.date === d) || {}).tips;
-  return `<p class="sub" style="margin:0 4px 10px">Every finished punch. To change one, fix it in <button class="linkbtn" data-more="time">Time sheets</button>.</p>${Object.keys(byDay)
-    .sort()
+  const E = PAY.edit,
+    newDay = /^new:/.test(E) ? E.slice(4) : '';
+  if (newDay && !byDay[newDay]) byDay[newDay] = [];
+  // shifts with no clock-out aren't paid until they're fixed – fix them here too
+  const open = (D.open || []).filter((o) => o.id);
+  const openCard = open.length
+    ? `<h2>No clock-out <span class="sub" style="font-weight:400">· not paid until fixed</span></h2><div class="card paywarn">${open
+        .map((o) => {
+          const p = (data.punches || []).find((x) => x.id === o.id),
+            ok = payEditOk(o.name);
+          return E === o.id && ok
+            ? payPunchForm(D, { id: o.id, date: o.date, name: o.name, in: p && p.in ? hmOf(p.in) : '', out: '', type: p && p.type ? p.type : (D.shiftTypes || [])[0], note: p ? payNote(p.note) : '', open: true })
+            : `<div class="row"><div class="txt"><b>${esc(o.name)}</b><div class="sub">${shortDay(o.date)}${p && p.in ? ' · in ' + timeOf(p.in) : ''} · no clock-out</div></div>${ok ? `<button class="btn sm" data-payedit="${esc(o.id)}">Fix</button>` : ''}</div>`;
+        })
+        .join('')}</div>`
+    : '';
+  if (!D.rows.length && !open.length && !newDay)
+    return `<div class="card"><div class="empty">No finished shifts in this pay period yet.</div>${fixAny ? `<div class="row"><button class="btn" data-payadd="${today >= D.from && today <= D.to ? today : D.from}">+ Add a shift</button></div>` : ''}</div>`;
+  const days = Object.keys(byDay).sort();
+  return `<p class="sub" style="margin:0 4px 10px">Every finished punch. ${fixAny ? 'Tap <b>Edit</b> to change times, shift type or note, or delete a punch – pay and tips update when you save.' : `To change one, ask a manager or fix it in <button class="linkbtn" data-more="time">Time sheets</button>.`}</p>${openCard}${days
     .map((d) => {
-      const t = tipOf(d);
-      return `<h2>${shortDay(d)} <span class="sub" style="font-weight:400">· tips ${t == null ? 'not entered' : pm(t)}</span></h2><div class="card"><div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th scope="col" style="text-align:left">Name</th><th scope="col">Type</th><th scope="col">Time</th><th scope="col">Regular</th><th scope="col">Tip share</th><th scope="col">Total</th><th scope="col">Per hour</th></tr></thead><tbody>${byDay[d]
-        .map(
-          (r) =>
-            `<tr><th scope="row" style="text-align:left">${esc(r.name)}<small>${timeOf(r.in)}–${timeOf(r.out)}</small></th><td>${esc(r.type)}<small>${r.tipped ? 'Tipped' : 'Not tipped'}</small></td><td>${esc(r.hm)}<small>${ph(r.h)} h${r.ot > 0.004 ? ' · ' + ph(r.ot) + ' OT' : ''}</small></td><td>${r.salaried ? 'Salary' : pm(r.reg)}${r.otPay > 0.004 ? '<small>+' + pm(r.otPay) + ' OT</small>' : ''}</td><td>${pm(r.tip)}</td><td><b>${pm(r.total)}</b></td><td>${r.h ? pm(r.total / r.h) : '—'}</td></tr>`
-        )
-        .join('')}</tbody></table></div></div>`;
+      const t = tipOf(d),
+        rows = byDay[d],
+        editing = rows.find((r) => r.id === E);
+      const table = rows.length
+        ? `<div class="tpwrap"><table class="tpgrid paygrid"><thead><tr><th scope="col" style="text-align:left">Name</th><th scope="col">Type</th><th scope="col">Time</th><th scope="col">Regular</th><th scope="col">Tip share</th><th scope="col">Total</th><th scope="col">Per hour</th>${fixAny ? '<th scope="col" class="payedcol"><span class="vh">Edit</span></th>' : ''}</tr></thead><tbody>${rows
+            .map(
+              (r) =>
+                `<tr${r.id === E ? ' class="payediting"' : ''}><th scope="row" style="text-align:left">${esc(r.name)}<small>${timeOf(r.in)}–${timeOf(r.out)}</small>${fixAny && payEditOk(r.name) && r.id && r.id !== E ? `<button class="linkbtn payednarrow" data-payedit="${esc(r.id)}">Edit</button>` : ''}</th><td>${esc(r.type)}<small>${r.tipped ? 'Tipped' : 'Not tipped'}</small></td><td>${esc(r.hm)}<small>${ph(r.h)} h${r.ot > 0.004 ? ' · ' + ph(r.ot) + ' OT' : ''}</small></td><td>${r.salaried ? 'Salary' : pm(r.reg)}${r.otPay > 0.004 ? '<small>+' + pm(r.otPay) + ' OT</small>' : ''}</td><td>${pm(r.tip)}</td><td><b>${pm(r.total)}</b></td><td>${r.h ? pm(r.total / r.h) : '—'}</td>${fixAny ? `<td class="payedcol">${payEditOk(r.name) && r.id ? `<button class="btn sm" data-payedit="${esc(r.id)}" ${r.id === E ? 'aria-pressed="true"' : ''} aria-label="Edit ${esc(first(r.name))}'s shift on ${esc(shortDay(d))}">Edit</button>` : ''}</td>` : ''}</tr>`
+            )
+            .join('')}</tbody></table></div>`
+        : '';
+      const form = editing
+        ? payPunchForm(D, { id: editing.id, date: d, name: editing.name, in: hmOf(editing.in), out: hmOf(editing.out), type: editing.type, note: payNote(editing.note) })
+        : newDay === d
+          ? payPunchForm(D, { id: '', date: d, name: '', in: '', out: '', type: (D.shiftTypes || [])[0], note: '' })
+          : fixAny && !E
+            ? `<div class="row payaddrow"><button class="linkbtn" data-payadd="${d}">+ Add a shift on ${shortDay(d)}</button></div>`
+            : '';
+      return `<h2>${shortDay(d)} <span class="sub" style="font-weight:400">· tips ${t == null ? 'not entered' : pm(t)}</span></h2><div class="card">${table}${form}</div>`;
     })
-    .join('')}`;
+    .join('')}${fixAny && !E ? `<div class="row" style="padding:6px 4px"><button class="btn" data-payadd="${today >= D.from && today <= D.to ? today : D.to < today ? D.to : D.from}">+ Add a shift on another day</button></div>` : ''}`;
 }
 function payPeopleView(D) {
   const types = D.shiftTypes || [];
@@ -6053,7 +6109,7 @@ document.addEventListener('input', (e) => {
   if (e.target.closest && e.target.closest('.payday')) payTipTotal();
 });
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-paystep],[data-paysub],[data-payreload],[data-paycsv],[data-paywb],[data-payuse],[data-payposfill],[data-paytipsave],[data-paytypes],[data-payperson],[data-paymark],[data-payreopen]');
+  const b = e.target.closest && e.target.closest('[data-paystep],[data-paysub],[data-payreload],[data-paycsv],[data-paywb],[data-payuse],[data-payposfill],[data-paytipsave],[data-paytypes],[data-payperson],[data-paymark],[data-payreopen],[data-payedit],[data-paycancel],[data-paysave],[data-paydel],[data-payadd]');
   if (!b || !payCan()) return;
   const d = b.dataset,
     D = PAY.d;
@@ -6072,11 +6128,62 @@ document.addEventListener('click', async (e) => {
   }
   if (d.paysub) {
     PAY.sub = d.paysub;
+    PAY.edit = '';
     render();
     return;
   }
   if (d.payreload !== undefined) return payLoad(true);
   if (!D) return;
+  if (d.payedit !== undefined || d.payadd !== undefined || d.paycancel !== undefined) {
+    if (PAY.saving === 'punch') return;
+    PAY.edit = d.payedit !== undefined ? d.payedit : d.payadd !== undefined ? 'new:' + d.payadd : '';
+    render();
+    const f = document.querySelector('.payedit');
+    if (f) {
+      f.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const i = f.querySelector(d.payadd !== undefined ? 'select[name=name]' : 'input[name=' + (/^No clock/.test(f.textContent) || !f.elements.out.value ? 'out' : 'in') + ']');
+      if (i) setTimeout(() => i.focus({ preventScroll: true }), 50);
+    }
+    return;
+  }
+  if (d.paysave !== undefined || d.paydel) {
+    if (PAY.saving) return;
+    const f = b.closest('form'),
+      del = !!d.paydel;
+    let call, p;
+    if (del) {
+      if (!confirm('Delete ' + first(d.n) + "'s punch? It comes off payroll.")) return;
+      call = 'deletePunch';
+      p = { id: d.paydel };
+    } else {
+      const v = (n) => (f.elements.namedItem(n) ? String(f.elements.namedItem(n).value || '').trim() : '');
+      p = { id: d.paysave, name: v('name'), date: v('date'), in: v('in'), out: v('out'), note: v('note') };
+      if (f.elements.namedItem('type')) p.type = v('type');
+      if (!p.name) return toast('Pick who worked');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date) || p.date < D.from || p.date > D.to) return toast('Pick a day in this pay period (' + shortDay(D.from) + ' – ' + shortDay(D.to) + ')');
+      if (!/^\d{2}:\d{2}$/.test(p.in)) return toast('Add the clock-in time');
+      if (!/^\d{2}:\d{2}$/.test(p.out)) return toast('Add the clock-out time – payroll only counts finished shifts');
+      if (p.out === p.in) return toast('In and out are the same time');
+      const span = ((+p.out.slice(0, 2) * 60 + +p.out.slice(3)) - (+p.in.slice(0, 2) * 60 + +p.in.slice(3)) + 1440) % 1440;
+      if (span > 16 * 60 && !confirm('That shift is ' + Math.floor(span / 60) + 'h ' + (span % 60) + 'm long. Save it anyway?')) return;
+      call = 'savePunch';
+    }
+    PAY.saving = 'punch';
+    render();
+    let r = null;
+    try {
+      r = await act(call, p);
+    } finally {
+      PAY.saving = '';
+    }
+    if (r) {
+      PAY.edit = '';
+      if (f) DIRTY_FORMS.delete(formKey(f));
+      toast(del ? 'Punch deleted' : p.id ? 'Shift saved' : 'Shift added');
+      await payLoad(true);
+    } else if (payHere()) render();
+    return;
+  }
   if (d.paycsv !== undefined) return payCsv(D);
   if (d.paywb !== undefined) {
     const r = await payCall('workbook', {});

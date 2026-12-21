@@ -4594,6 +4594,62 @@ button.row.later .sub {
 .payday.later {
   opacity: 0.55;
 }
+/* Payroll › Shifts: edit a punch in place */
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.paygrid tr.payediting th,
+.paygrid tr.payediting td {
+  background: var(--soft);
+}
+.payedit {
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.1));
+  padding-top: 10px;
+  margin-top: 6px;
+}
+.payeditgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.payeditgrid .f {
+  margin: 0;
+}
+.payeditgrid input,
+.payeditgrid select {
+  width: 100%;
+  margin: 0;
+}
+.payednarrow {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.85rem;
+}
+.paygrid .payedcol {
+  display: none;
+}
+@media (min-width: 760px) {
+  .payeditgrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .payeditgrid .paynote {
+    grid-column: span 3;
+  }
+  .paygrid .payedcol {
+    display: table-cell;
+  }
+  .payednarrow {
+    display: none;
+  }
+}
+.payaddrow {
+  padding-top: 6px;
+}
 .paychips {
   display: flex;
   flex-wrap: wrap;
