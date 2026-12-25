@@ -1906,7 +1906,7 @@ function viewToday() {
       nlHead = NL() && !DASH.edit ? nlDeskHead(next, search + editBtn) : '',
       topHints = NL() ? hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '') : hints;
     return `${nlHead || `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${DASH.edit ? '' : search + expense}${editBtn}</div></div>`}
-    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : topHints}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
+    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : topHints + trainCard()}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
     <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '') && hid.indexOf('c:' + id) < 0).map(sec).join('')}</div>
     ${DASH.edit ? dashAddPicker(L, hid.map((h) => ({ h, n: h[0] === 't' ? ((tiles.find((t) => 't:' + t[0] === h) || [])[2] || '') + ' (number)' : NAMES[h.slice(2)] || '' })).filter((x) => x.n && x.n !== ' (number)')) : ''}`;
   }
@@ -1914,7 +1914,7 @@ function viewToday() {
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
     ${expense}
-    ${hints}${clock}${handoffCard()}${firstWeekCard()}${forYouCard()}${labor}${sales}${prep}${dialCard()}
+    ${hints}${clock}${trainCard()}${handoffCard()}${firstWeekCard()}${forYouCard()}${labor}${sales}${prep}${dialCard()}
     ${annCard}
     ${chatCard}
     ${workCard}
@@ -8843,6 +8843,10 @@ function searchIndex() {
   if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: hoCan() ? 'data-more="handoffs"' : 'data-tab="today"' }));
   (data.links || []).forEach((l) => idx.push({ w: 'Document', t: l.name, x: l.tier || '', a: `data-tr="doclink" data-id="${esc(l.id)}"` }));
   [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', ''], ...(payCan() ? [['Payroll', 'pay', 'payroll pay tips tip pool tip out wages timesheet top-up reimbursements', 'payroll']] : [])].filter((x) => (!x[3] || on(x[3])) && !(staffOnly() && /^(dialin|handoffs)$/.test(x[1]))).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
+  if (on('schedule') && !shop()) {
+    idx.push({ w: 'Go to', t: 'My shifts', x: 'schedule when do I work next shift', a: 'data-schedgo="mine"' }, { w: 'Go to', t: 'My shifts on a calendar', x: 'schedule month calendar', a: 'data-schedgo="cal"' });
+    if (can('schedView')) idx.push({ w: 'Go to', t: can('schedEdit') ? 'Build and publish the schedule' : 'Everyone’s schedule', x: 'schedule week shifts team copy publish', a: 'data-schedgo="build"' });
+  }
   if (TRN.res) {
     TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
     TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: 'data-trsub="manual"' })));
@@ -9045,7 +9049,7 @@ function forYouCard() {
     const chatN = (d.channels || []).reduce((n, c) => n + (Number(c.unread) || 0), 0);
     if (chatN && on('chat')) add('data-tab="chat"', chatN + ' unread message' + (chatN > 1 ? 's' : ''), '', '');
   }
-  if (!lead()) {
+  if (!lead() && !(underL2() && trainGo().length)) {
     if (code === 'T' && !fw) add('data-tab="tests" data-trsub="study"', 'Next: the Level I study guide and test', 'Within your first 4 shifts', '');
     else if (code === 'L1') add('data-tab="tests" data-trsub="study"', 'Next: Level II and Coffee Knowledge', 'Study guides first, then the tests', '');
     else if (code === 'L2P') items.push(`<div class="row"><span class="fydot" aria-hidden="true"></span><div class="txt"><b>Level II passed</b><div class="sub">A Lead or Manager acknowledges your proficiency on shift for the raise</div></div></div>`);
@@ -11797,6 +11801,8 @@ function viewMore() {
     setup: viewSetup,
     team: () => (mgr() ? viewTeam() : viewMoreList()),
     pay: () => (payCan() ? viewPay() : viewMoreList()),
+    hubbar: () => (NL() && lead() ? nlHubView('hubbar') : viewMoreList()),
+    hubteam: () => (NL() && lead() ? nlHubView('hubteam') : viewMoreList()),
   };
   if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin', 'tools'].indexOf(moreView) < 0) moreView = wide() && !BB() ? 'news' : '';
   if (!views[moreView] && wide() && !BB()) moreView = 'settings'; // desktop has no More list – the sidebar lists everything
@@ -12680,7 +12686,7 @@ function nlTabs() {
 function nlBar(badge) {
   const T5 = nlTabs(),
     own = T5.map((t) => t[0]),
-    cur = own.indexOf(tab) >= 0 ? tab : 'more', // a page without a button of its own lives under Find
+    cur = tab === 'more' && /^hub/.test(moreView) ? 'today' : own.indexOf(tab) >= 0 ? tab : 'more', // a page without a button of its own lives under Find
     n = Object.assign({}, badge);
   if (!mgr()) n.more = (n.more || 0) + (n.mgr || 0);
   if (mgr()) n.more = (n.more || 0) + (n.lists || 0);
@@ -12693,7 +12699,7 @@ function nlBar(badge) {
 /** On one of the five buttons' own screens there's nothing to go back to, so the top bar's Back steps aside. */
 const nlRoot = () =>
   (NL() && wide() && !SRCH.open && !CK.open && !HO.open && !recSel && !recEdit && !(tab === 'chat' && chat.open) && !((tab === 'mgr') && moreView) && !(tab === 'more' && /^(push|reminders|widget)$/.test(moreView)) && !(tab === 'lists' && CLE.on)) ||
-  NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && nlTabs().some((t) => t[0] === tab);
+  NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && !(tab === 'lists' && NAV.length && /^hub/.test(NAV[NAV.length - 1].moreView)) && nlTabs().some((t) => t[0] === tab);
 const nlRow = (attrs, ic, label, extra) =>
   `<button class="nl-row" ${attrs}>${ic ? nlSvg(ic, 22) : ''}<span class="nl-t">${label}</span>${extra ? `<span class="pill warn">${extra}</span>` : ''}</button>`;
 /** Find: search on top, then every page that doesn't have its own button, grouped by what you're doing. */
@@ -12705,27 +12711,28 @@ function nlFind() {
     news = (data.announcements || []).filter((a) => !a.read).length,
     ho = (data.handoffs || []).filter((h) => !h.read).length,
     L = leadOnly(),
-    train = ['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on),
+    train = trainAny(),
     tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0;
   return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}Search recipes, lists, people</button></div>
+    ${underL2() && train ? group('Your training', nlTrainRows()) : ''}
     ${group('On the bar', [
       Number(data.version) >= 5.04 && on('recipes') && more('recipes', 'Recipes'),
+      on('lists') && toTab('lists', 'Checklists', prepMine().length || ''),
+      lead() && on('inventory') && toTab('inventory', 'Inventory'),
       dialPage() && more('dialin', 'Dial-in log'),
       on('tools') && more('tools', 'Tools and calculators'),
-      mgr() && on('lists') && toTab('lists', 'Checklists', prepMine().length || ''),
-      lead() && on('inventory') && toTab('inventory', 'Inventory'),
       on('drawer') && more('drawer', 'Drawer count'),
     ])}
-    ${group('Your work', [
-      on('requests') && !mgrOwns('requests') && more('requests', 'Time off, swaps and covers', pend || ''),
-      on('timeclock') && !mgrOwns('time') && more('time', 'Your hours and pay'),
+    ${group('Schedule and time', [
+      on('schedule') && nlRow('data-schedgo="mine"', 'schedule', 'My shifts'),
+      on('schedule') && nlRow('data-schedgo="cal"', 'schedule', 'My shifts on a calendar'),
+      on('schedule') && can('schedView') && nlRow('data-schedgo="build"', 'schedule', can('schedEdit') ? 'Build and publish the schedule' : 'Everyone’s schedule', can('schedEdit') && data.unpublished ? data.unpublished + ' to publish' : ''),
+      on('requests') && more('requests', 'Time off, swaps and covers', pend || ''),
       on('availability') && more('avail', 'When you can’t work'),
+      on('timeclock') && more('time', mgrCan('time') ? 'Time sheets' : 'Your hours and pay'),
     ])}
     ${group('Lead tools', !L ? [] : [
       qbUse() && nlRow('data-more="books"', 'expense', 'Log an expense'),
-      on('schedule') && mgrCan('sched') && nlRow('data-more="sched"', 'schedule', can('schedEdit') ? 'Build the schedule' : 'Full schedule', data.unpublished && can('schedEdit') ? data.unpublished : ''),
-      on('requests') && mgrCan('requests') && more('requests', 'Requests to approve', pend || ''),
-      on('timeclock') && mgrCan('time') && more('time', 'Time sheets'),
       can('train') && on('progress') && nlRow('data-tab="tests" data-trsub="dash"', 'tests', 'Training progress'),
       payCan() && nlRow('data-more="pay"', 'numbers', 'Payroll'),
       mgrCan('team') && nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
@@ -12739,6 +12746,63 @@ function nlFind() {
       more('settings', 'Settings'),
     ])}
     ${poweredLine()}`;
+}
+/* Leads and Managers: two shortcuts on Today, each opening a short menu of big buttons. Everything in them is in Find too. */
+function nlHubs() {
+  const news = (data.announcements || []).filter((a) => !a.read).length,
+    b = data.trBadge || {};
+  return {
+    hubbar: ['On the bar', 'bar', [
+      Number(data.version) >= 5.04 && on('recipes') && ['data-more="recipes"', 'recipes', 'Recipes'],
+      on('lists') && ['data-tab="lists"', 'lists', 'Checklists', prepMine().length],
+      on('inventory') && ['data-tab="inventory"', 'inventory', 'Inventory'],
+      dialPage() && ['data-more="dialin"', 'dialin', 'Dial-in log'],
+    ].filter(Boolean)],
+    hubteam: ['Team', 'mgr', [
+      on('tools') && ['data-more="tools"', 'tools', 'Tools'],
+      on('news') && ['data-more="news"', 'news', 'Announcements', news],
+      trainAny() && ['data-tab="tests"', 'tests', 'Training', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
+    ].filter(Boolean)],
+  };
+}
+const trainAny = () => ['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on);
+const nlTile = (attrs, ic, label, n, sub) =>
+  `<button class="nl-tile" ${attrs}><span class="nl-ti">${nlSvg(ic, 28)}${n ? `<span class="nl-tn">${n}</span>` : ''}</span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
+function nlQuick() {
+  if (!lead()) return '';
+  const H = nlHubs(),
+    t = Object.keys(H)
+      .filter((k) => H[k][2].length)
+      .map((k) => nlTile(`data-more="${k}"`, H[k][1], H[k][0], H[k][2].reduce((n, x) => n + (x[3] || 0), 0), H[k][2].map((x, i) => (i ? x[2].toLowerCase() : x[2])).join(', ')));
+  return t.length ? `<div class="nl-tiles">${t.join('')}</div>` : '';
+}
+const nlHubView = (k) => {
+  const h = nlHubs()[k];
+  return `<h1>${h[0]}</h1><div class="nl-tiles">${h[2].map((x) => nlTile(x[0], x[1], x[2], x[3])).join('')}</div>`;
+};
+/** Not Level II yet (Trainee or Level I): training gets its own card on Today and the first spot in Find. */
+const underL2 = () => {
+  if (!data || !data.me || shop() || lead() || !data.levels || !Object.keys(data.levels).length) return false;
+  const L = data.levels[data.me.name];
+  return !L || /^(T|L1)$/.test(L.code);
+};
+const trainGo = () =>
+  [
+    on('tests') && ['study', 'Study guides and tests'],
+    on('training') && ['skills', 'Skill checklist'],
+    on('manual') && ['manual', 'Employee Manual'],
+  ].filter(Boolean);
+const nlTrainRows = () => trainGo().map(([k, n]) => nlRow(`data-tab="tests" data-trsub="${k}"`, 'tests', n));
+/** Today, both looks, right under the clock: what's next, one tap into Training. */
+function trainCard() {
+  const go = trainGo();
+  if (!underL2() || !go.length) return '';
+  const L = data.levels[data.me.name],
+    one = !!L && L.code === 'L1',
+    M = data.myTraining || {},
+    items = M.items || [],
+    got = M.me ? items.filter((it) => M.me.done[it.skill]).length : 0;
+  return `<div class="card trcard">${rowBtn('data-tab="tests" data-trsub="' + go[0][0] + '"', `<div class="txt"><b>Your training</b><div class="sub">${one ? 'Next up: Level II. Study guides, then the tests' : 'Next up: Level I. Study guide, then the test'}${M.me && items.length ? `. ${got} of ${items.length} skills checked off` : ''}</div></div><span>›</span>`)}</div>`;
 }
 /** Top of Today: the clock for everyone; for managers, who's in and what labor has cost so far. */
 function nlClock(next) {
@@ -12840,8 +12904,8 @@ function nlToday(P) {
     top = `<div class="nl-panel"><div class="nl-head"><h1>${day}</h1><button class="iconbtn" data-gsopen aria-label="Search everything">${nlSvg('more')}</button></div>${nlClock(P.next)}</div>`,
     line = nlLine();
   if (mgr())
-    return `${top}${nlNeeds(P.pendingReq, P.waitCard)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
-  return `${top}${lead() && data.unpublished && can('schedEdit') ? nlNeeds([], '') : ''}${line}${firstWeekCard()}${forYouCard()}${handoffCard()}${P.prep}${dialCard()}${line ? '' : P.workCard}${P.labor}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+    return `${top}${nlQuick()}${nlNeeds(P.pendingReq, P.waitCard)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+  return `${top}${nlQuick()}${trainCard()}${lead() && data.unpublished && can('schedEdit') ? nlNeeds([], '') : ''}${line}${firstWeekCard()}${forYouCard()}${handoffCard()}${P.prep}${dialCard()}${line ? '' : P.workCard}${P.labor}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
 }
 /** A checklist: what's left on top with the whole row to tap, what's done folded underneath. */
 function nlLists(c, cl, title, rows, hist) {
@@ -13708,6 +13772,21 @@ document.addEventListener('click', async (e) => {
     window.scrollTo(0, 0);
     /* a tab always opens on its main screen: backs out of a DM, a More page, etc. */ render();
     if (tab === 'schedule') scrollToday();
+    return;
+  }
+  if (d.schedgo) {
+    // straight to one part of the Schedule tab, from Find or Search
+    if (d.schedgo !== 'build') {
+      myCal = d.schedgo === 'cal';
+      save('pt-mycal', myCal ? '1' : '0');
+    }
+    schedView = d.schedgo === 'build' ? 'build' : 'mine';
+    save('pt-sview', schedView);
+    tab = 'schedule';
+    save('pt-tab', tab);
+    window.scrollTo(0, 0);
+    render();
+    if (schedView === 'build') scrollToday();
     return;
   }
   if (d.golist) {
