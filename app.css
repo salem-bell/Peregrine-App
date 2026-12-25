@@ -2903,42 +2903,58 @@ body {
 .pins::-webkit-scrollbar {
   display: none;
 }
-.pchip {
+/* pinned conversations: no outline; channels are soft squares, people stay round, names get two lines */
+.pinc {
   all: unset;
   box-sizing: border-box;
   cursor: pointer;
   flex: none;
-  width: 68px;
+  width: 80px;
   padding: 6px 2px 4px;
-  border-radius: 12px;
+  border-radius: 6px;
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
 }
-.pchip:active {
+.pinc:active {
   background: var(--soft);
 }
-.pchip .pname {
-  max-width: 64px;
-  font-size: 0.74rem;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.pinc:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: -2px;
 }
-.pchip.unread .pname {
+.pinc .av.ch {
+  border-radius: 14px;
+}
+.pinc .pname {
+  max-width: 100%;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  color: var(--muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.pinc.unread .pname {
   color: var(--ink);
   font-weight: 700;
 }
-.pchip .cn {
+.pinc .cn {
   position: absolute;
-  top: 2px;
-  right: 6px;
+  top: 0;
+  right: 8px;
   border: 2px solid var(--paper);
-  height: 20px;
-  line-height: 16px;
+  height: 24px;
+  line-height: 20px;
+  box-sizing: border-box;
+}
+[data-board] .pinc {
+  width: 104px;
 }
 
 /* Shop iPad: clock-in screen */
@@ -6736,7 +6752,7 @@ html.barmode[data-board] .rb-grid {
 /* Today: the two shortcuts for Leads and Managers, and the menus they open */
 .nl-tiles {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .nl-tile {
@@ -6782,7 +6798,7 @@ html.barmode[data-board] .rb-grid {
   text-align: center;
 }
 .nl-tile b {
-  font: 700 1.2rem/1.2 var(--head);
+  font: 700 clamp(0.86rem, 4.5vw, 1.15rem) / 1.2 var(--head);
 }
 .nl-tile small {
   font-size: 0.88rem;

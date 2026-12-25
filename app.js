@@ -3127,7 +3127,7 @@ function viewChat() {
         (a.kind === 'channel' ? -1 : 1)
     );
   const chip = (c) =>
-    `<button class="pchip ${c.unread ? 'unread' : ''}" data-openchat="${esc(c.id)}" aria-label="${esc(c.name)}${c.unread ? ', ' + c.unread + ' unread' : ''}">${avatar(c, 48)}${c.unread ? `<span class="cn">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}<span class="pname">${esc(c.kind === 'dm' ? first(c.name) : c.name)}</span></button>`;
+    `<button class="pinc ${c.unread ? 'unread' : ''}" data-openchat="${esc(c.id)}" aria-label="${esc(c.name)}${c.unread ? ', ' + c.unread + ' unread' : ''}">${avatar(c, 52)}${c.unread ? `<span class="cn">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}<span class="pname">${esc(c.kind === 'dm' ? first(c.name) : c.name)}</span></button>`;
   const row = (c) => {
     const l = c.last,
       mine = l && first(l.from) === first(data.me.name) && l.from === data.me.name;
@@ -12731,6 +12731,10 @@ function nlFind() {
       on('availability') && more('avail', 'When you can’t work'),
       on('timeclock') && more('time', mgrCan('time') ? 'Time sheets' : 'Your hours and pay'),
     ])}
+    ${group('Manage', !mgr() ? [] : [
+      finCan() && nlRow('data-more="fin"', 'numbers', 'Financial'),
+      nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
+    ])}
     ${group('Lead tools', !L ? [] : [
       qbUse() && nlRow('data-more="books"', 'expense', 'Log an expense'),
       can('train') && on('progress') && nlRow('data-tab="tests" data-trsub="dash"', 'tests', 'Training progress'),
@@ -12759,6 +12763,14 @@ function nlHubs() {
       dialPage() && ['data-more="dialin"', 'dialin', 'Dial-in log'],
     ].filter(Boolean)],
     hubteam: ['Team', 'mgr', [
+      ...(mgr()
+        ? [
+            on('requests') && ['data-more="requests"', 'requests', 'Requests', (data.requests || []).filter(canDecide).length],
+            on('timeclock') && ['data-more="time"', 'time', 'Time sheets'],
+            finCan() && ['data-more="fin"', 'numbers', 'Financial'],
+            ['data-more="team"', 'mgr', 'Team and <span style="white-space:nowrap">sign-in</span> codes'],
+          ]
+        : []),
       on('tools') && ['data-more="tools"', 'tools', 'Tools'],
       on('news') && ['data-more="news"', 'news', 'Announcements', news],
       trainAny() && ['data-tab="tests"', 'tests', 'Training', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
@@ -12773,7 +12785,7 @@ function nlQuick() {
   const H = nlHubs(),
     t = Object.keys(H)
       .filter((k) => H[k][2].length)
-      .map((k) => nlTile(`data-more="${k}"`, H[k][1], H[k][0], H[k][2].reduce((n, x) => n + (x[3] || 0), 0), H[k][2].map((x, i) => (i ? x[2].toLowerCase() : x[2])).join(', ')));
+      .map((k) => nlTile(`data-more="${k}"`, H[k][1], H[k][0], H[k][2].reduce((n, x) => n + (x[3] || 0), 0), k === 'hubteam' && mgr() ? 'Requests, time sheets, codes and more' : H[k][2].map((x, i) => (i ? x[2].toLowerCase() : x[2])).join(', ')));
   return t.length ? `<div class="nl-tiles">${t.join('')}</div>` : '';
 }
 const nlHubView = (k) => {

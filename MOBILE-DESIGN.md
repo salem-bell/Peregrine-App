@@ -34,7 +34,7 @@ A shop with its own brand color gets all of these worked out from that color in 
 8. Headings use Track. Until `fonts/Track.woff2` is added, Exo 2 stands in. Body text is Work Sans.
 
 ## Shortcuts and Find
-- Leads and Managers have two buttons on Today, `nlQuick`: On the bar (recipes, checklists, inventory, dial-in log) and Team (tools, announcements, training). Lists are in `nlHubs`.
+- Leads and Managers have two buttons on Today, `nlQuick`: On the bar (recipes, checklists, inventory, dial-in log) and Team (tools, announcements, training; Managers also get requests, time sheets, financial, team and sign-in codes). Lists are in `nlHubs`.
 - Anything in those menus, and every schedule page, must also be in Find (`nlFind`). `data-schedgo` opens one part of the Schedule tab.
 - Trainee and Level I (`underL2`): `trainCard` sits right under the clock in both looks, and training is first in Find.
 
