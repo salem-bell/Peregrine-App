@@ -1778,7 +1778,7 @@ setInterval(() => {
 }, 30000);
 
 function viewToday() {
-  if (shop()) return viewShopHome();
+  if (shop()) return BB() ? bbHome() : viewShopHome();
   if (CK.open) return viewClockOutCheck();
   if (HO.open) {
     HO.open = false; // draw Today underneath, the handoff pops up over it
@@ -1871,8 +1871,12 @@ function viewToday() {
     ].filter(Boolean);
     // Every section is its own slot in one free grid: drag it anywhere, and widen it to ⅓, ⅔ or the full width.
     // The default order interleaves "you · the shop · what's waiting" so it starts out like three columns.
-    const NAMES = { clock: 'Time clock', labor: 'Labor', wait: 'Waiting on you', handoff: 'Handoff', sales: 'Sales', ann: 'Announcements', first: 'First week', foryou: 'For you', work: 'Working today', chat: 'Messages', prep: 'Prep', dial: 'Dial-in', lists: 'Lists', mine: 'Your requests' };
-    const S = {
+    const NAMES = { line: 'Your shift', clock: 'Time clock', labor: 'Labor', wait: 'Waiting on you', handoff: 'Handoff', sales: 'Sales', ann: 'Announcements', first: 'First week', foryou: 'For you', work: 'Working today', chat: 'Messages', prep: 'Prep', dial: 'Dial-in', lists: 'Lists', mine: 'Your requests' };
+    const S = NL() ? {
+      line: nlLine(), wait: mgr() || (lead() && data.unpublished && can('schedEdit')) ? nlNeeds(pendingReq, waitCard) : '', work: mgr() ? nlFloor(today) : workCard,
+      foryou: forYouCard(), first: firstWeekCard(), handoff: handoffCard(), lists: listsCard, labor: labor, prep: prep, sales: sales, dial: dialCard(),
+      chat: chatCard ? '<h2>Messages</h2>' + chatCard : '', ann: annCard ? '<h2>Announcements</h2>' + annCard : '', mine: mineCard,
+    } : {
       clock: clock, labor: labor, wait: waitCard, handoff: handoffCard(), sales: sales,
       ann: annCard ? '<h2>Announcements</h2>' + annCard : '', first: firstWeekCard(), foryou: forYouCard(), work: workCard,
       chat: chatCard ? '<h2>Messages</h2>' + chatCard : '', prep: prep, dial: dialCard(), lists: listsCard, mine: mineCard,
@@ -1898,8 +1902,11 @@ function viewToday() {
         sizes = DASH_SIZES.map(([k, n, ic]) => `<button type="button" class="dsz ${z === k ? 'on' : ''}" data-dsize="${k}" data-dfor="${id}" title="${n}" aria-pressed="${z === k}">${ic}<span>${n}</span></button>`).join('');
       return `<section class="dsec z-${z}" data-dk="c:${id}"><div class="dsh"><h2>${title}</h2><button type="button" class="dfold" data-dfold="${id}" aria-expanded="${z !== 'h'}" title="${z === 'h' ? 'Open' : 'Collapse to the heading'}">${z === 'h' ? '▸' : '▾'}</button></div>${DASH.edit ? `<div class="dszs">${sizes}${id.indexOf('x-') === 0 ? `<button type="button" class="dsz" data-dxdel="${esc(id.slice(2))}" title="Remove this tile">✕<span>Remove</span></button>` : `<button type="button" class="dsz" data-dhide="c:${id}" title="Remove this section (bring it back from ＋ Add a tile)">✕<span>Remove</span></button>`}</div>` : ''}<div class="dbody">${body}</div></section>`;
     };
-    return `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${DASH.edit ? '' : search + expense}<button type="button" class="btn ${DASH.edit ? 'go' : ''} dedit" data-dashedit>${DASH.edit ? 'Done' : 'Edit layout'}</button></div></div>
-    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : hints}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
+    const editBtn = `<button type="button" class="btn ${DASH.edit ? 'go' : ''} dedit" data-dashedit>${DASH.edit ? 'Done' : 'Edit layout'}</button>`,
+      nlHead = NL() && !DASH.edit ? nlDeskHead(next, search + editBtn) : '',
+      topHints = NL() ? hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '') : hints;
+    return `${nlHead || `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${DASH.edit ? '' : search + expense}${editBtn}</div></div>`}
+    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : topHints}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
     <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '') && hid.indexOf('c:' + id) < 0).map(sec).join('')}</div>
     ${DASH.edit ? dashAddPicker(L, hid.map((h) => ({ h, n: h[0] === 't' ? ((tiles.find((t) => 't:' + t[0] === h) || [])[2] || '') + ' (number)' : NAMES[h.slice(2)] || '' })).filter((x) => x.n && x.n !== ' (number)')) : ''}`;
   }
@@ -2256,7 +2263,7 @@ function viewPrep(cl, addOnly) {
     return `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-tab="${shop() ? 'prep' : 'today'}">‹ ${shop() ? 'Prep' : 'Home'}</button></div><h1>Add prep</h1>${form}
     <h2>Already on the list</h2><div class="card">${open.map(prepRow).join('') || '<div class="empty">Nothing to prep.</div>'}</div>`;
   return `<h1>${shop() ? 'Prep' : 'Checklists'}</h1>${shop() ? '' : listSeg(cl)}
-    ${shop() ? '' : form}${shop() ? `<div class="shopgo"><button class="btn go" data-tab="addprep">＋ Add prep</button>${shopPrepRec() ? `<button class="btn" data-tab="${esc(shopPrepRec())}">❦ Prep recipes</button>` : ''}${on('inventory') ? '<button class="btn" data-tab="inventory">▤ Count inventory</button>' : ''}</div>` : ''}
+    ${shop() ? '' : form}${shop() ? `<div class="shopgo"><button class="btn go" data-tab="addprep">${nlGl('plus', '＋')} Add prep</button>${shopPrepRec() ? `<button class="btn" data-tab="${esc(shopPrepRec())}">${nlGl('bar', '❦')} Prep recipes</button>` : ''}${on('inventory') ? `<button class="btn" data-tab="inventory">${nlGl('inventory', '▤')} Count inventory</button>` : ''}</div>` : ''}
     <h2>To prep</h2><div class="card">${open.map(prepRow).join('') || '<div class="empty">Nothing to prep.</div>'}</div>
     ${done.length ? `<h2>Done recently</h2><div class="card">${done.map(prepRow).join('')}</div>` : ''}
     <p class="sub">The people on that shift get a pop-up when they open the app on that day, and see it on their Today screen until it's done. No email is sent.</p>`;
@@ -2320,7 +2327,7 @@ function viewLists() {
         );
       })
       .join('');
-  if (NL()) return nlLists(c, cl, title, rows, hist);
+  if (NX()) return nlLists(c, cl, title, rows, hist);
   return `<div class="clhead"><h1>${title}</h1>${cleBtn()}</div>${listSeg(cl)}
     <div class="card">${rows(c.items)}</div>${hist}`;
 }
@@ -10297,6 +10304,11 @@ function viewMgrHub() {
       (dialPage() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : '') +
       (on('drawer') ? item('drawer', 'Drawer count', 'Count and close the drawer') : '') +
       (can('train') && on('progress') ? rowBtn('data-tab="tests" data-trsub="dash"', '<div class="txt"><b>Training progress</b><div class="sub">Check off skills, see the team</div></div><span>›</span>') : '');
+  if (NL()) {
+    // a computer has the room: the groups side by side
+    const sec = (t, xs) => (xs ? `<section><h2>${t}</h2><div class="card">${xs}</div></section>` : '');
+    if (wide()) return `<h1>${M ? 'Manager pages' : 'Lead tools'}</h1><div class="nl-hub">${sec('On shift', leadRows)}${sec('Time & scheduling', sched)}${sec('People & pay', people)}${sec('Numbers', numbers)}${sec('Shop', shopRows)}</div>${M ? '' : '<p class="sub">Need something else here? Ask a manager to open it up for you.</p>'}`;
+  }
   return `<h1>${tabName()}</h1>
     ${leadRows ? `<h2>On shift</h2><div class="card">${leadRows}</div>` : ''}
     ${sched ? `<h2>Time & scheduling</h2><div class="card">${sched}</div>` : ''}
@@ -11786,14 +11798,15 @@ function viewMore() {
     team: () => (mgr() ? viewTeam() : viewMoreList()),
     pay: () => (payCan() ? viewPay() : viewMoreList()),
   };
-  if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin', 'tools'].indexOf(moreView) < 0) moreView = wide() ? 'news' : '';
-  if (!views[moreView] && wide()) moreView = 'settings'; // desktop has no More list – the sidebar lists everything
+  if (shop() && ['news', 'resources', 'settings', 'recipes', 'dialin', 'tools'].indexOf(moreView) < 0) moreView = wide() && !BB() ? 'news' : '';
+  if (!views[moreView] && wide() && !BB()) moreView = 'settings'; // desktop has no More list – the sidebar lists everything
   return views[moreView] ? views[moreView]() : viewMoreList();
 }
 /** Checklists go in More when the phone bar has no Lists button (managers with Numbers on). */
 const listsInMore = () => on('lists') && mainTabs().some((t) => t[0] === 'lists' && t[3] === 'deskonly');
 function viewMoreList() {
   if (NL() && !wide()) return nlFind();
+  if (BB()) return bbMore();
   if (shop())
     return `<h1>More</h1><div class="card">${rowBtn('data-more="news"', '<div class="txt"><b>Announcements</b></div><span>›</span>')}${(data.links || []).some((l) => !l.group) ? rowBtn('data-more="resources"', '<div class="txt"><b>Other resources</b></div><span>›</span>') : ''}${on('tools') ? rowBtn('data-more="tools"', '<div class="txt"><b>Tools</b><div class="sub">Strength, drawer, flavor wheel, cupping</div></div><span>›</span>') : ''}</div>
     <div class="card">${rowBtn('data-more="settings"', '<div class="txt"><b>Settings</b><div class="sub">Look, sign out</div></div><span>›</span>')}</div>`;
@@ -11835,6 +11848,7 @@ function viewSettings() {
     ]
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
+    ${Number(data.version) ? `<h2>New look (only on this iPad)</h2><div class="seg"><button data-look="old" aria-pressed="${!NX()}">Current look</button><button data-look="new" aria-pressed="${NX()}">Bar Board</button></div><p class="sub" style="margin:-4px 4px 12px">A preview of the redesign. Phones and other iPads don’t change.</p>` : ''}
     <h2>Shop iPad</h2><div class="card"><div class="row"><div class="txt sub">Signed in as <b>${esc(data.me.name)}</b>. It stays signed in. Signing out takes this iPad's 4-digit code; a manager can also sign it out from Team by giving it a new code.</div><button class="btn sm" data-signout>Sign out</button></div></div>
     ${poweredLine()}`;
   pushCheck();
@@ -12482,11 +12496,9 @@ function viewShopSchedule() {
         : '<div class="empty">No one scheduled</div>'
     }</div>`;
   };
+  const vis = days.filter((d) => d >= (data.from || ''));
   return `<h1>Schedule</h1><div class="weeknav"><button class="btn sm" data-shopweek="-7" aria-label="Previous week">‹</button><b>${shortDay(mon)} – ${shortDay(plus(mon, 6))}</b><button class="btn sm" data-shopweek="7" aria-label="Next week">›</button>${mon !== monday(T()) ? '<button class="btn sm" data-shopweek="0">This week</button>' : ''}</div>
-    ${days
-      .filter((d) => d >= (data.from || ''))
-      .map(day)
-      .join('')}`;
+    ${BB() && wide() ? bbWeek(vis) : vis.map(day).join('')}`;
 }
 // Phone: Schedule · Chat · [Today] · Lists · More (Today raised in the middle; Tests lives under More).
 // Desktop sidebar: Today first, Tests shown (see .home / .deskonly in app.css).
@@ -12595,7 +12607,7 @@ const tabLit = (k, sub) => {
 };
 /* ===== The new look (Dec 2026) – off unless this phone turns it on (Settings › New look, or open the app with ?look=new).
    Everything it changes sits behind NL(): the 5-button phone bar, Find, the shift timeline on Today and the list screen.
-   Colors, type and spacing are the :root[data-look='new'] section at the end of app.css. The shop iPad stays as it is. ===== */
+   Colors, type and spacing are the :root[data-look='new'] section at the end of app.css. The shop iPad gets its own version, Bar Board, further down. ===== */
 function NL() {
   return load('pt-look') === 'new' && !shop();
 }
@@ -12605,10 +12617,13 @@ try {
 } catch (_) {}
 function lookSync() {
   const el = document.documentElement,
-    v = NL() ? 'new' : '';
-  if ((el.dataset.look || '') === v) return;
+    v = NX() ? 'new' : '',
+    bd = BB() ? '1' : '';
+  if ((el.dataset.look || '') === v && (el.dataset.board || '') === bd) return;
   if (v) el.dataset.look = v;
   else delete el.dataset.look;
+  if (bd) el.dataset.board = bd;
+  else delete el.dataset.board;
   setTheme(theme());
 }
 function setLook(v) {
@@ -12641,10 +12656,17 @@ const NL_IC = {
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   go: '<path d="m9 5 7 7-7 7"/>',
   check: '<path d="m5 12.500 4.500 4.500L19 7"/>',
+  bar: '<path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h1.500a2.500 2.500 0 0 1 0 6H17M8 2.500V5M12.500 2.500V5"/>',
+  sidework: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
+  prep: '<path d="M8 3h8v4H8zM7 7h10v14H7zM7 11h10"/>',
+  grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  res: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
 };
 const nlSvg = (k, z) =>
   `<svg viewBox="0 0 24 24" width="${z || 24}" height="${z || 24}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NL_IC[k]}</svg>`;
-const nlIc = (k, ic) => (NL() && NL_IC[k] ? nlSvg(k, 20) : ic);
+const nlIc = (k, ic) => (NX() && NL_IC[k] ? nlSvg(k, 20) : ic);
+const nlGl = (k, ch) => (NX() ? nlSvg(k, 22) : ch); // a line icon in the new look, the old symbol otherwise
 /** The phone bar: five buttons for everyone. Managers get Manage where Staff and Leads get Lists; the rest is under Find. */
 function nlTabs() {
   return [
@@ -12670,6 +12692,7 @@ function nlBar(badge) {
 }
 /** On one of the five buttons' own screens there's nothing to go back to, so the top bar's Back steps aside. */
 const nlRoot = () =>
+  (NL() && wide() && !SRCH.open && !CK.open && !HO.open && !recSel && !recEdit && !(tab === 'chat' && chat.open) && !((tab === 'mgr') && moreView) && !(tab === 'more' && /^(push|reminders|widget)$/.test(moreView)) && !(tab === 'lists' && CLE.on)) ||
   NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && nlTabs().some((t) => t[0] === tab);
 const nlRow = (attrs, ic, label, extra) =>
   `<button class="nl-row" ${attrs}>${ic ? nlSvg(ic, 22) : ''}<span class="nl-t">${label}</span>${extra ? `<span class="pill warn">${extra}</span>` : ''}</button>`;
@@ -12832,6 +12855,119 @@ function nlLists(c, cl, title, rows, hist) {
     <div class="nl-list">${left.length ? rows(left) : `<p class="nl-fin">${esc(c.list)} list is finished. Nice work.</p>`}</div>
     ${done.length ? `<h2>Done, tap to undo</h2><div class="nl-list nl-did">${rows(done)}</div>` : ''}${hist}`;
 }
+/* ===== The new look on the shop iPad: Bar Board. Dark, big tiles you can read from across the bar. A slim rail (a bottom
+   bar when the iPad is upright) keeps every screen one tap away; less-used ones are tiles under More. Turned on for one iPad in its
+   Settings. Settings › Look › Light still gives a light board. ===== */
+const NX = () => load('pt-look') === 'new',
+  BB = () => NX() && shop();
+/** What the rail shows: [key, short name]. Resource groups live under More. */
+const bbTabs = () =>
+  shopTabs()
+    .filter((t) => !/^res:/.test(t[0]))
+    .map((t) => [t[0], { bar: 'Bar menu', sidework: 'Closing' }[t[0]] || t[1]]);
+function bbBar(badge) {
+  const u = shopUnder(tab),
+    cur = bbTabs().some((t) => t[0] === u) ? u : 'more';
+  return bbTabs()
+    .map(
+      ([k, name]) =>
+        `<button data-tab="${k}" class="${k === 'chat' && badge.chat ? 'ping' : ''}" ${cur === k ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${nlSvg(k === 'more' ? 'grid' : NL_IC[k] ? k : 'res', 28)}</span>${name}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`
+    )
+    .join('');
+}
+const bbRoot = () => BB() && !recSel && !recEdit && !DIAL.list && !(tab === 'chat' && chat.open) && !(tab === 'more' && moreView) && bbTabs().some((t) => t[0] === tab);
+const bbTile = (attrs, ic, label, sub, n) =>
+  `<button class="bb-tile" ${attrs}><span class="bb-ic">${nlSvg(ic, 38)}${n ? `<span class="bb-n">${n > 99 ? '99+' : n}</span>` : ''}</span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
+/** The newest unread message, across the top of the board until someone opens it. */
+function bbMsg() {
+  const xs = (data.channels || []).filter((c) => Number(c.unread)),
+    n = xs.reduce((a, c) => a + Number(c.unread), 0),
+    c = xs.filter((x) => x.last).sort((a, b) => String(b.last.at || '').localeCompare(String(a.last.at || '')))[0] || xs[0];
+  if (!n) return '';
+  return `<button class="bb-msg" data-pingopen="${esc(c.id)}">${nlSvg('chat', 38)}<span class="bb-mt"><b>${n} new message${n > 1 ? 's' : ''}</b>${c.last && c.last.text ? `<span>${esc(first(c.last.from))}${c.kind !== 'dm' ? ' in ' + esc(c.name) : ''}: ${esc(c.last.text)}</span>` : ''}</span><strong>Open chat</strong>${nlSvg('go', 28)}</button>`;
+}
+function bbHome() {
+  const now = new Date(),
+    on = data.onClock || [],
+    side = sideLists(),
+    prep = (data.prep || []).filter((x) => !x.doneAt && (!x.date || x.date <= T())),
+    pinned = (data.announcements || []).find((a) => a.pinned),
+    few = (xs) => xs.slice(0, 3).map(esc).join(', ') + (xs.length > 3 ? ' and ' + (xs.length - 3) + ' more' : ''),
+    sum = (xs, k) => xs.reduce((n, c) => n + c[k], 0),
+    dial = dialToday(),
+    recN = RECIPES().filter((r) => r.type === 'Prep').length,
+    cl = tabLists(false),
+    tiles = [
+      barTab() && bbTile('data-tab="bar"', 'bar', 'Bar menu', dial ? 'Grind ' + esc(dial.grind) + ' at ' + timeOf(dial.at) : featOn('dialin') ? 'Not dialed in yet' : 'Drink recipes'),
+      side.length && bbTile('data-tab="sidework"', 'sidework', 'Closing', sum(side, 'done') + ' of ' + sum(side, 'total') + ' done'),
+      bbTile('data-tab="prep"', 'prep', 'Prep to-do', prep.length ? few(prep.map((x) => x.item)) : 'All done', prep.length),
+      bbTile('data-tab="addprep"', 'plus', 'Add prep', 'Send to a shift'),
+      featOn('inventory') && bbTile('data-tab="inventory"', 'inventory', 'Inventory', 'Count stock'),
+      shopPrepRec() && bbTile(`data-tab="${esc(shopPrepRec())}"`, 'tests', 'Prep recipes', recN ? recN + (recN === 1 ? ' recipe' : ' recipes') : ''),
+    ].filter(Boolean);
+  return `<div class="bb">
+    <div class="bb-top"><div class="bb-when"><div class="bb-time">${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}<span>${now.getHours() < 12 ? 'AM' : 'PM'}</span></div><div class="bb-date">${now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div></div>
+      <button class="bb-clock" data-kpick>${nlSvg('today', 44)}<span><b>Clock in / out</b><small>Pick your name, type your code</small></span></button></div>
+    <div class="bb-on">${
+      on.length
+        ? `<span class="bb-onl">On the clock</span>${on
+            .map((x) => `<span class="bb-who">${avatar((data.people || []).find((q) => q.name === x.name) || { name: x.name, id: x.name }, 40)}<span><b>${esc(first(x.name))}</b><small>since ${timeOf(x.in)}</small></span></span>`)
+            .join('')}`
+        : '<span class="bb-onl">No one is clocked in</span>'
+    }</div>
+    ${bbMsg()}
+    ${pinned ? `<div class="bb-pin">${nlSvg('news', 28)}<div><b>${esc(pinned.title)}</b>${pinned.message ? `<span>${linkify(esc(pinned.message))}</span>` : ''}</div></div>` : ''}
+    <div class="bb-grid">
+      <section class="bb-lists"><h2>Checklists</h2>${
+        cl
+          .map((c) => {
+            const fin = c.total && c.done === c.total;
+            return `<button class="bb-list ${fin ? 'fin' : ''}" data-golist="${esc(c.list)}"><span><b>${esc(c.list)}</b><em>${fin ? 'Done' : c.done + ' of ' + c.total}</em></span><i><u style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></u></i></button>`;
+          })
+          .join('') || '<p>Nothing on the checklists today.</p>'
+      }</section>
+      <div class="bb-tiles n${tiles.length}">${tiles.join('')}</div>
+    </div></div>`;
+}
+function bbMore() {
+  const t = [
+    bbTile('data-more="news"', 'news', 'Announcements', 'From your managers'),
+    ...resGroups()
+      .filter((g) => !/recipe/i.test(g) && g !== SIDE_TAB)
+      .map((g) => bbTile(`data-tab="res:${esc(g)}"`, 'res', esc(g), '')),
+    (data.links || []).some((l) => !l.group) && bbTile('data-more="resources"', 'res', 'Other resources', 'Guides and documents'),
+    on('tools') && bbTile('data-more="tools"', 'tools', 'Tools', 'Strength, drawer, flavor wheel'),
+    bbTile('data-more="settings"', 'settings', 'Settings', 'Look, sign out'),
+  ].filter(Boolean);
+  return `<h1>More</h1><div class="bb-tiles bb-more">${t.join('')}</div>`;
+}
+/** Shop iPad, wide: the week side by side. */
+function bbWeek(days) {
+  return `<div class="bb-week">${days
+    .map((d) => {
+      const xs = shiftsOn(d).filter(live).sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name));
+      return `<section class="${d === T() ? 'today' : ''}"><h2>${esc(pd(d).toLocaleDateString(undefined, { weekday: 'short' }))} <span>${pd(d).getDate()}</span></h2>${xs.map((s) => `<div><b>${esc(first(s.name))}</b><span>${t12(s.start)}–${t12(s.end)}</span>${s.position ? `<small>${esc(s.position)}</small>` : ''}</div>`).join('') || '<p>No one</p>'}</section>`;
+    })
+    .join('')}</div>`;
+}
+/* ===== The new look on a computer: the menu in groups, and Today with the clock on top and the shift, the floor and what's
+   waiting underneath. The tiles and sections are still the person's own layout (Edit layout). ===== */
+function nlSide(badge) {
+  const mt = {};
+  mainTabs().forEach((t) => (mt[t[0]] = t));
+  const btn = (attrs, k, name, lit, n) => `<button ${attrs} ${lit ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${nlSvg(NL_IC[k] ? k : 'go', 20)}</span>${name}${n ? `<span class="n">${n}</span>` : ''}</button>`,
+    t = (k, name) => mt[k] && btn(mt[k][4] ? `data-more="${mt[k][4]}"` : `data-tab="${k}"`, k, name || mt[k][1], tabLit(k, mt[k][4]), badge[k]),
+    m = (ok, k, name, n) => ok && btn(`data-more="${k}"`, k, name, tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))), n),
+    g = (name, xs) => ((xs = xs.filter(Boolean)), xs.length ? `${name ? `<div class="nl-sg">${name}</div>` : ''}${xs.join('')}` : ''),
+    ho = (data.handoffs || []).filter((h) => !h.read).length;
+  return `${g('', [t('today'), t('schedule'), t('chat'), t('lists')])}
+    ${g('Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
+    ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
+    ${g(mgr() ? 'Manage' : 'Lead tools', [t('mgr'), t('numbers'), t('expense')])}
+    <div class="tabspacer" aria-hidden="true"></div>${m(true, 'settings', 'Settings')}${navFoldBtn()}`;
+}
+const nlDeskHead = (next, tools) =>
+  `<div class="nl-panel nl-desk"><div class="nl-dm"><h1>${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</h1>${nlClock(next)}</div><div class="nl-dt">${tools}</div></div>`;
 const TABS = [
   ['schedule', 'Schedule', '▦'],
   ['chat', 'Chat', '✉︎'],
@@ -13071,7 +13207,7 @@ function navRecord() {
     n.y = 0;
     navCur = n;
   }
-  if (btn) btn.hidden = !NAV.length || nlRoot();
+  if (btn) btn.hidden = !NAV.length || nlRoot() || bbRoot();
 }
 function navBack() {
   const n = NAV.pop();
@@ -13182,7 +13318,7 @@ function render() {
   if (shop()) shopPing(chatN);
   if (shop() && !shopTabs().some((t) => t[0] === tab) && !SHOP_REACH.test(tab)) tab = 'today';
   if (!shop() && tab === 'inventory' && !lead()) tab = 'today';
-  $('#tabs').innerHTML = NL() && !wide() ? nlBar(badge) :
+  $('#tabs').innerHTML = NL() ? (wide() ? nlSide(badge) : nlBar(badge)) : BB() ? bbBar(badge) :
     (shop() ? shopTabs() : mainTabs())
       .map(
         ([k, n, ic, cls, sub]) =>
@@ -13208,6 +13344,7 @@ function render() {
     document.activeElement && document.activeElement.closest && document.activeElement.closest('.composer');
   const draft = typingIn ? document.activeElement.value : null;
   document.body.classList.toggle('inchat', tab === 'chat' && !!chat.open);
+  document.body.classList.toggle('bbhome', BB() && tab === 'today');
   document.body.classList.toggle('dash', wide() && tab === 'today' && !shop() && !CK.open && !SRCH.open);
   document.body.classList.toggle('wide', wide() && ((tab === 'schedule' && can('schedView') && schedView !== 'mine' && !(schedView === 'avail' && deskAvail())) || (tab === 'mgr' && moreView === 'sched')));
   const vkey = tab + '|' + schedView + '|' + week + '|' + moreView,
@@ -13351,7 +13488,7 @@ function render() {
     }
   });
   document.body.classList.toggle('noscroll', !!(viewer || sheet || runner || (HO.open && tab === 'today')));
-  document.body.classList.toggle('navhide', shop() && navHide); // shop iPad: menu folded away
+  document.body.classList.toggle('navhide', shop() && navHide && !BB()); // shop iPad: menu folded away
   let fab = $('#navfab');
   if (shop() && !fab) {
     fab = document.createElement('button');
@@ -13361,7 +13498,7 @@ function render() {
     fab.innerHTML = '<span aria-hidden="true">☰</span> Menu';
     document.body.appendChild(fab);
   }
-  if (fab) fab.hidden = !(shop() && navHide);
+  if (fab) fab.hidden = !(shop() && navHide && !BB());
   if (keepWage) {
     const el = document.querySelector(keepWage[0]);
     if (el) {
@@ -13382,11 +13519,12 @@ function render() {
 const theme = () => load('pt-theme') || 'auto';
 function setTheme(t) {
   save('pt-theme', t === 'auto' ? null : t);
-  if (t === 'auto') delete document.documentElement.dataset.theme;
+  if (t === 'auto' && BB()) document.documentElement.dataset.theme = 'dark'; // the board is dark unless Light is picked
+  else if (t === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.querySelectorAll('meta[name=theme-color]').forEach((m) => {
-    m.content = NL() ? getComputedStyle(document.documentElement).getPropertyValue('--panel').trim() || '#FAE4B2' : dark ? '#0E1111' : '#1E5662';
+    m.content = NX() ? getComputedStyle(document.documentElement).getPropertyValue(BB() ? '--paper' : '--panel').trim() || '#FAE4B2' : dark ? '#0E1111' : '#1E5662';
   });
 }
 function scrollToday() {

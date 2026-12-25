@@ -6,7 +6,8 @@ Settings › New look (Master admins), or open the app with `?look=new` (`?look=
 ## Where it lives
 - `app.js`: everything sits behind `NL()`. Search for "The new look". Phone bar `nlBar`, Find `nlFind`, Today `nlToday`, lists `nlLists`.
 - `app.css`: the `:root[data-look='new']` section at the end of the file.
-- The shop iPad (`shop()`) is never in the new look yet. Its design is Bar Board: dark, big tiles.
+- Computer: `nlSide` (menu in groups), `nlDeskHead` and the `NL()` branch of the dashboard in `viewToday`. The person's own Edit layout still applies.
+- Shop iPad: Bar Board. `BB()`, `bbHome`, `bbBar`, `bbMore`, `bbWeek`; styles are `[data-board]` and `.bb-*`. Turned on in that iPad's own Settings. Dark unless Look is set to Light. `NX()` means either one.
 
 ## Direction
 Shift Line: a cream panel with the title on top, white below, navy ink, one gold marker for "now".
@@ -32,5 +33,10 @@ A shop with its own brand color gets all of these worked out from that color in 
 7. Icons come from `NL_IC` (2px line). No emoji or symbol characters as icons.
 8. Headings use Track. Until `fonts/Track.woff2` is added, Exo 2 stands in. Body text is Work Sans.
 
+## Bar Board
+- One solid gold button: Clock in / out. The cream strip is for unread messages only.
+- Tiles are at least 150px tall, checklist rows 84px, nothing under 13px.
+- Every screen is on the rail (side when wide, bottom when upright). Less-used ones are tiles under More.
+
 ## Still in the old layout (new colors and type only)
-Schedule builder, payroll, financial, recipes, training, setup, and the desktop dashboard.
+Schedule grid, payroll, financial, reports, training and setup.
