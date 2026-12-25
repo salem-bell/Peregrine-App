@@ -601,9 +601,10 @@ const SECTION_FIELDS = {
   dial: ['dialin', 'espresso', 'espOverride'],
   drawer: ['drawer', 'drawerBase'],
   cup: ['cuppings'],
+  tips: ['tips'],
 };
 const haveNow = () => (data && data.v && data.me ? data.v : undefined);
-let HIST = { key: '', from: '', shifts: [], punches: [] },
+let HIST = { key: '', from: '', shifts: [], punches: [], tips: {} },
   histBusy = '';
 function mergeGot(keep, got) {
   if (got.partial && keep) {
@@ -625,7 +626,7 @@ function mergeGot(keep, got) {
     );
     out.v = Object.assign({}, keep.v || {}, got.v || {});
   }
-  if (!sameUser) HIST = { key: '', from: '', shifts: [], punches: [] };
+  if (!sameUser) HIST = { key: '', from: '', shifts: [], punches: [], tips: {} };
   return withHist(out);
 }
 /** Older weeks fetched earlier are added back in front of each fresh load. */
@@ -639,7 +640,13 @@ function withHist(d) {
       });
       return old.filter((x) => x.date < cut && !ids[x.id]).concat(cur || []);
     };
-  return Object.assign(d, { shifts: add(d.shifts, HIST.shifts), punches: add(d.punches, HIST.punches) });
+  return Object.assign(d, { shifts: add(d.shifts, HIST.shifts), punches: add(d.punches, HIST.punches) }, d.tips ? { tips: addTips(HIST.tips, d.tips) } : {});
+}
+/** Tip shares ({ name: { day: amount } }) from two loads; the newer one wins. */
+function addTips(old, cur) {
+  const o = {};
+  [old || {}, cur || {}].forEach((t) => Object.keys(t).forEach((n) => (o[n] = Object.assign(o[n] || {}, t[n]))));
+  return o;
 }
 const loadedFrom = () =>
   HIST.from && HIST.key === data.me.id + data.me.role && HIST.from < (data.from || T())
@@ -667,6 +674,7 @@ function needFrom(day) {
         from: h.from,
         shifts: h.shifts.concat(same ? HIST.shifts.filter((x) => !ids(h.shifts).has(x.id)) : []),
         punches: h.punches.concat(same ? HIST.punches.filter((x) => !ids(h.punches).has(x.id)) : []),
+        tips: addTips(h.tips, same ? HIST.tips : {}),
       };
       if (h.from > want) HIST.limit = h.from; // as far back as this role may look
       data = withHist(data);
@@ -1258,6 +1266,24 @@ function costIn(items, from, to, o) {
   });
   return out;
 }
+/** Someone's estimated tips for from..to (the server splits each day's tips like payroll does), or null when they had no tipped shifts
+ * there or the server doesn't send tips. wait = days with a tipped shift whose tips aren't in yet. */
+function tipsIn(name, from, to) {
+  const t = data.tips && data.tips[name],
+    days = t ? Object.keys(t).filter((d) => d >= from && d <= to) : [];
+  if (!days.length) return null;
+  return { total: days.reduce((a, d) => a + (t[d] || 0), 0), wait: days.filter((d) => t[d] == null).length };
+}
+/** Wages + tips = total, under the hours on My time and a person's card. */
+const tipRow = (pay, tp) =>
+  `<div class="row lc-top lc-pay">
+        <div class="lc-stat"><b>${money(pay, true)}</b><span class="sub">est. wages</span></div>
+        <div class="lc-stat"><b>${tp.total || !tp.wait ? money(tp.total, true) : '–'}</b><span class="sub">est. tips</span></div>
+        <div class="lc-stat"><b>${money(Math.round(pay * 100) / 100 + Math.round(tp.total * 100) / 100, true)}</b><span class="sub">est. total</span></div></div>`;
+const tipNote = (tp) =>
+  tp
+    ? `<div class="row"><div class="txt sub">Tips may not be up to date or fully accurate.${tp.wait ? ` Tips for ${tp.wait} day${tp.wait > 1 ? 's' : ''} aren't in yet.` : ''}</div></div>`
+    : '';
 /** The pay period a date falls in (same rules as payPeriod_ on the server): Weekly, Every 2 weeks or Custom (every N days from
  * "Pay period starts on"), Twice a month (split on the split day) or Monthly (from the day of the month in "Pay period starts on"). */
 function periodOf(d) {
@@ -2823,14 +2849,16 @@ function viewTime() {
     const PW = costIn(punchItems(punchesNow(who)), from, to, { noExtra: true }),
       PS = costIn(shiftItems(shiftsIn(who)), from, to, { noExtra: true });
     const future = from > today,
+      tp = w && !future ? tipsIn(who, from, to) : null,
       ot = PW.ot[who];
     return `${back(TV ? 'time' : '')}<h1>${TV ? esc(who) : 'My time'}</h1>${nav}${wait}
       <div class="card laborcard"><div class="row lc-top">
         <div class="lc-stat"><b>${future ? '–' : hrs(r.worked)}</b><span class="sub">worked</span></div>
-        ${w ? `<div class="lc-stat"><b>${future ? '–' : money(PW.total, true)}</b><span class="sub">est. pay</span></div>` : ''}
+        ${w && !tp ? `<div class="lc-stat"><b>${future ? '–' : money(PW.total, true)}</b><span class="sub">est. pay</span></div>` : ''}
         <div class="lc-stat"><b>${hrs(r.sched)}</b><span class="sub">scheduled${w ? ' · ' + money(PS.total) : ''}</span></div></div>
+        ${tp ? tipRow(PW.total, tp) : ''}
         ${r.running ? '<div class="row"><div class="txt sub">On the clock now – this keeps counting until you clock out.</div><span class="pill ok">Live</span></div>' : ''}
-        <div class="row"><div class="txt sub">${w ? `At ${money(w, true)}/h${ot ? ' · includes ' + hrs(ot * 60) + ' overtime at ' + ((data.pay || data.myPay || {}).otRate || 1.5) + '×' : ''}. Before taxes – an estimate, payroll decides.` : M ? `No wage set for ${esc(first(who))} – add it in Team to see pay.` : who !== data.me.name ? 'Hours only – pay stays with managers.' : "Your wage isn't in the app yet, so pay can't be estimated. Ask a manager to add it."}</div></div></div>
+        <div class="row"><div class="txt sub">${w ? `At ${money(w, true)}/h${ot ? ' · includes ' + hrs(ot * 60) + ' overtime at ' + ((data.pay || data.myPay || {}).otRate || 1.5) + '×' : ''}. Before taxes – an estimate, may have errors.` : M ? `No wage set for ${esc(first(who))} – add it in Team to see pay.` : who !== data.me.name ? 'Hours only – pay stays with managers.' : "Your wage isn't in the app yet, so pay can't be estimated. Ask a manager to add it."}</div></div>${tipNote(tp)}</div>
       <div class="card">${r.lines.map((l) => line(l, fix && l.date <= today)).join('') || `<div class="empty">Nothing ${tsMode === 'day' ? 'this day' : 'in this ' + (tsMode === 'week' ? 'week' : 'pay period')}.</div>`}</div>
       ${fix ? `<button class="btn" data-editpunch="" data-pdate="${from <= today && to >= today ? today : from}" data-pname="${esc(who)}">+ Add a missed punch</button>` : '<p class="sub">Something wrong? Tell a manager – they can fix punches.</p>'}`;
   }
@@ -5468,12 +5496,14 @@ function personSheet() {
         r = rangeReport(from, to, name)[0] || { sched: 0, worked: 0 },
         w = seePay ? wageOf(name) : 0,
         PW = w ? costIn(punchItems(punchesNow(name)), from, to, { noExtra: true }) : null,
+        tp = w ? tipsIn(name, from, to) : null,
         wk = rangeReport(monday(today), plus(monday(today), 6), name)[0] || { worked: 0, sched: 0 };
       h += `<h2>Hours${w ? ' & pay' : ''}</h2><div class="card laborcard"><div class="row lc-top">
         <div class="lc-stat"><b>${hrs(wk.worked)}</b><span class="sub">this week</span></div>
         <div class="lc-stat"><b>${hrs(r.worked)}</b><span class="sub">this pay period</span></div>
-        ${w ? `<div class="lc-stat"><b>${money(PW.total, true)}</b><span class="sub">est. pay so far</span></div>` : `<div class="lc-stat"><b>${hrs(r.sched)}</b><span class="sub">scheduled</span></div>`}</div>
-        ${seePay ? `<div class="row"><div class="txt sub">${w ? 'Wage ' + money(w, true) + '/h · ' : M ? 'No wage set · ' : ''}${esc(shortDay(from))} – ${esc(shortDay(to))}. Before taxes – an estimate, payroll decides.</div></div>` : ''}
+        ${w && !tp ? `<div class="lc-stat"><b>${money(PW.total, true)}</b><span class="sub">est. pay so far</span></div>` : `<div class="lc-stat"><b>${hrs(r.sched)}</b><span class="sub">scheduled</span></div>`}</div>
+        ${tp ? tipRow(PW.total, tp) : ''}
+        ${seePay ? `<div class="row"><div class="txt sub">${w ? 'Wage ' + money(w, true) + '/h · ' : M ? 'No wage set · ' : ''}${esc(shortDay(from))} – ${esc(shortDay(to))}. Before taxes – an estimate, may have errors.</div></div>` : ''}${tipNote(tp)}
         ${M || mgrCan('time') || me ? rowBtn(`data-more="time" data-tsfor="${esc(name)}"`, '<div class="txt"><b>Full time sheet</b></div><span>›</span>') : ''}</div>`;
     } catch (_) {}
   }

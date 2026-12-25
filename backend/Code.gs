@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.54';
+const VERSION = '5.55';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1252,10 +1252,11 @@ const SECTIONS_ = {
   dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],
   cup: ['Cuppings'],
+  tips: ['Tip pool', 'Time clock', 'Shifts', 'Users', 'Settings'],
 };
 /** The feature switch behind each section of the app's data (sections not listed are core). */
-const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools' };
-const SLIM_SKIP_ = ['lists', 'news', 'clock', 'prep', 'chat', 'links', 'recipes'];
+const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools', tips: 'payroll' };
+const SLIM_SKIP_ = ['lists', 'news', 'clock', 'prep', 'chat', 'links', 'recipes', 'tips'];
 function secVersion_(name, me, today) {
   const P = perms_(me);
   return [VERSION, name, me.id, me.role, LEAD_PERM_KEYS_.map((k) => (P[k] ? 1 : 0)).join(''), today, Math.floor(Date.now() / 9e5), gen_('*')]
@@ -1651,6 +1652,14 @@ function state_(ss, me, slim, have) {
     out.myTraining = { items: mine ? T.items : [], me: mine };
   }
 
+  // Estimated tips for the time sheets: your own share per day (managers: everyone's)
+  if (!isShop && want('tips'))
+    try {
+      out.tips = tipShares_(ss, me, first, addDays_(today, 1), 'tail');
+    } catch (e) {
+      out.tips = null;
+    }
+
   // Team (managers), pay settings
   if (want('team')) {
     if (isMgr || P.team)
@@ -1877,6 +1886,7 @@ function hist_(ss, me, h) {
       to,
       shifts: shiftsFor_(ss, me, f, to, tz),
       punches: punchesFor_(rv_(ss, 'Time clock'), me, f, to, tz),
+      tips: feat_('payroll') && me.role !== 'Shop' ? tipShares_(ss, me, f, to, true) : null,
     },
     staffSched: !isLead,
   };
@@ -6706,7 +6716,8 @@ function payName_(name, names) {
   if (sameLast.length === 1) return sameLast[0];
   return n;
 }
-function payrollRows_(ss, from, to, raw) {
+function payrollRows_(ss, from, to, raw, cached) {
+  const read = (n, tail) => (cached ? rv_(ss, n, tail) : vals_(ss.getSheetByName(n))); // cached: normal app loads; payroll itself always reads the sheet
   const tz = ss.getSpreadsheetTimeZone(),
     names = (() => {
       if (raw) return []; // the app's own names (More › Payroll)
@@ -6718,7 +6729,7 @@ function payrollRows_(ss, from, to, raw) {
     })(),
     types = shiftTypes_(ss);
   const shifts = {};
-  vals_(ss.getSheetByName('Shifts')).forEach((r) => {
+  read('Shifts').forEach((r) => {
     const o = pubObj_(r, tz);
     if (o && o.id) shifts[o.id] = o;
   });
@@ -6726,7 +6737,7 @@ function payrollRows_(ss, from, to, raw) {
     open = [],
     openAt = [],
     unknown = {};
-  vals_(ss.getSheetByName('Time clock')).forEach((r) => {
+  read('Time clock', cached === 'tail' ? 2500 : 0).forEach((r) => {
     if (!r[0] || !r[1]) return;
     const date = ymd_(r[2], tz);
     if (!date || date < from || date > to) return;
@@ -7039,6 +7050,40 @@ function payTips_(ss, from, to) {
     if (d && d >= from && d <= to && v !== '') out[d] = Math.round((Number(v.replace(/[$,\s]/g, '')) || 0) * 100) / 100;
   });
   return out;
+}
+/** Estimated tips per person per day, split the way payroll splits them (by hours over the day's tipped shifts).
+    { name: { 'yyyy-MM-dd': amount, or null when that day's tips aren't in yet } }. Managers get everyone; anyone else only themselves. */
+function tipShares_(ss, me, from, to, cached) {
+  const k = 'Time clock#tips|' + from + '|' + to; // the fast-loading copy builds everyone's data in one run: worked out once
+  const all =
+    MEMO_[k] ||
+    (MEMO_[k] = (() => {
+      const people = payPeople_(ss),
+        types = payTipTypes_(ss),
+        pool = payTips_(ss, from, to),
+        hours = {},
+        out = {};
+      const rows = payrollRows_(ss, from, to, true, cached).rows.filter((r) => {
+        const u = people[r.name.toLowerCase()];
+        return !(u && u.never) && types.indexOf(String(r.type).toLowerCase()) >= 0;
+      });
+      rows.forEach((r) => (hours[r.date] = (hours[r.date] || 0) + r.mins));
+      rows.forEach((r) => {
+        const u = people[r.name.toLowerCase()],
+          n = u ? u.name : r.name,
+          o = (out[n] = out[n] || {});
+        if (!(r.date in pool)) o[r.date] = null;
+        else o[r.date] = (o[r.date] || 0) + (hours[r.date] > 0 ? (r.mins / hours[r.date]) * pool[r.date] : 0);
+      });
+      Object.keys(out).forEach((n) =>
+        Object.keys(out[n]).forEach((d) => out[n][d] != null && (out[n][d] = Math.round(out[n][d] * 10000) / 10000))
+      );
+      return out;
+    })());
+  if (me.role === 'Manager') return all;
+  const mine = {};
+  if (all[me.name]) mine[me.name] = all[me.name];
+  return mine;
 }
 /** Active people (not the shop iPad) with what payroll needs. Keyed by lower-case name. */
 function payPeople_(ss) {
