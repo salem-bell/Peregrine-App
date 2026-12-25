@@ -1,0 +1,36 @@
+# Design rules: the new look (Dec 2026)
+
+Read this before changing any screen. The new look is off unless a phone turns it on:
+Settings › New look (Master admins), or open the app with `?look=new` (`?look=old` goes back).
+
+## Where it lives
+- `app.js`: everything sits behind `NL()`. Search for "The new look". Phone bar `nlBar`, Find `nlFind`, Today `nlToday`, lists `nlLists`.
+- `app.css`: the `:root[data-look='new']` section at the end of the file.
+- The shop iPad (`shop()`) is never in the new look yet. Its design is Bar Board: dark, big tiles.
+
+## Direction
+Shift Line: a cream panel with the title on top, white below, navy ink, one gold marker for "now".
+
+| Role | Peregrine light | Peregrine dark |
+|---|---|---|
+| `--panel` | #FAE4B2 | #1E2A38 |
+| `--paper` | #FFFFFF | #131C27 |
+| `--ink` | #131C27 | #FAE4B2 |
+| `--muted` | #5A4A33 | #D9C9A3 |
+| `--mark` (now, active tab; never text on cream) | #D29229 | #D29229 |
+| `--go-bg` / `--go-fg` | #131C27 / #FFFFFF | #D29229 / #131C27 |
+
+A shop with its own brand color gets all of these worked out from that color in `applyBrand()`. Never type a color into a screen.
+
+## Rules
+1. Five phone buttons, never more. Staff and Leads: Today, Schedule, Lists, Chat, Find. Managers: Manage in place of Lists. A new page goes in Find or Manage.
+2. One main action per screen gets the solid button. Everything else is outlined.
+3. Tap targets are at least 44px. A checklist row ticks from anywhere on the row.
+4. No text under 13px. Text contrast is at least 4.5 to 1, light and dark.
+5. Sentence case. No all caps, no wide letter spacing.
+6. Corners 6px. No shadows, gradients or glass effects.
+7. Icons come from `NL_IC` (2px line). No emoji or symbol characters as icons.
+8. Headings use Track. Until `fonts/Track.woff2` is added, Exo 2 stands in. Body text is Work Sans.
+
+## Still in the old layout (new colors and type only)
+Schedule builder, payroll, financial, recipes, training, setup, and the desktop dashboard.

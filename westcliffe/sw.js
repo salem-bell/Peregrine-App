@@ -23,5 +23,7 @@ self.PT_SHELL = [
   '../fonts/work-sans-latin-400-normal.woff2',
   '../fonts/work-sans-latin-500-normal.woff2',
   '../fonts/work-sans-latin-600-normal.woff2',
+  '../fonts/exo-2-latin-700-normal.woff2',
+  '../fonts/exo-2-latin-800-normal.woff2',
 ];
 importScripts('../sw.js');

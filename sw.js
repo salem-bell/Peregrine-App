@@ -3,7 +3,7 @@
 // Another location (westcliffe/sw.js) loads this file after setting PT_NS (its cache names), PT_ROOT (where the shared files are) and PT_SHELL.
 const NS = self.PT_NS || '',
   ROOT = self.PT_ROOT || '';
-const VERSION = NS + 'pt-3.6.26';
+const VERSION = NS + 'pt-3.7.0';
 const SHELL = self.PT_SHELL || [
   './',
   'index.html',
@@ -26,6 +26,8 @@ const SHELL = self.PT_SHELL || [
   'fonts/work-sans-latin-400-normal.woff2',
   'fonts/work-sans-latin-500-normal.woff2',
   'fonts/work-sans-latin-600-normal.woff2',
+  'fonts/exo-2-latin-700-normal.woff2',
+  'fonts/exo-2-latin-800-normal.woff2',
 ];
 
 self.addEventListener('install', (e) => {

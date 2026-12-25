@@ -90,6 +90,11 @@ function applyBrand() {
   brandKey = key;
   let css = '';
   if (/^#[0-9a-f]{6}$/i.test(B.color)) {
+    // the new look takes its panel and marker from the shop's own color too
+    const nlP = hexMix(B.color, '#ffffff', 0.86), nlD = hexMix(B.color, '#111616', 0.55), nlM = /^#[0-9a-f]{6}$/i.test(B.accent) ? B.accent : B.color;
+    const nlDark = `--panel:${nlD};--mark:${hexMix(nlM, '#ffffff', 0.35)};--accent:${hexMix(nlM, '#ffffff', 0.45)};--accent-soft:${nlD};--go-bg:${hexMix(nlM, '#ffffff', 0.35)};--go-fg:#111616;--paper:${hexMix(B.color, '#0f1414', 0.8)};--card:${hexMix(B.color, '#0f1414', 0.8)};--soft:${nlD};--bub-in:${nlD};--ink:#f2f1ec;--edge:#f2f1ec;--on-bar:#f2f1ec;--muted:#c3cac6;--line:${hexMix(B.color, '#8a9490', 0.35)};`,
+      nlInk = hexMix(B.color, '#111616', 0.75);
+    css += `:root[data-look='new']{--panel:${nlP};--mark:${nlM};--accent:${hexMix(nlM, '#111616', 0.2)};--accent-soft:${nlP};--go-bg:${B.color};--go-fg:#ffffff;--ink:${nlInk};--edge:${nlInk};--on-bar:${nlInk};--muted:${hexMix(nlInk, '#ffffff', 0.28)};--line:${hexMix(B.color, '#ffffff', 0.78)};--soft:${hexMix(B.color, '#ffffff', 0.93)};--bub-in:${nlP};--head:'Work Sans',-apple-system,sans-serif;}@media (prefers-color-scheme: dark){:root[data-look='new']:not([data-theme='light']){${nlDark}}}:root[data-look='new'][data-theme='dark']{${nlDark}}`;
     const A = /^#[0-9a-f]{6}$/i.test(B.accent) ? B.accent : B.color,
       light = hexMix(A, '#ffffff', 0.35),
       darkVars = `--accent:${light};--go-bg:${light};--go-fg:#111111;--accent-soft:${hexMix(A, '#141616', 0.75)};--teal:${light};`;
@@ -98,7 +103,7 @@ function applyBrand() {
     css += `:root[data-theme='dark']{--bar:${hexMix(B.color, '#000000', 0.45)};${darkVars}}`;
   }
   if (B.font) {
-    css += `:root{--head:'${B.font}', 'Oswald', 'Arial Narrow', sans-serif;}`;
+    css += `:root, :root[data-look='new']{--head:'${B.font}', 'Oswald', 'Arial Narrow', sans-serif;}`;
     if (!document.querySelector('link[data-brandfont="' + B.font + '"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
@@ -1898,6 +1903,7 @@ function viewToday() {
     <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '') && hid.indexOf('c:' + id) < 0).map(sec).join('')}</div>
     ${DASH.edit ? dashAddPicker(L, hid.map((h) => ({ h, n: h[0] === 't' ? ((tiles.find((t) => 't:' + t[0] === h) || [])[2] || '') + ' (number)' : NAMES[h.slice(2)] || '' })).filter((x) => x.n && x.n !== ' (number)')) : ''}`;
   }
+  if (NL()) return nlToday({ hints, prep, sales, labor, annCard, workCard, listsCard, waitCard, mineCard, pendingReq, today, next });
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
     ${expense}
@@ -2286,13 +2292,13 @@ function viewLists() {
           })
           .join('')}</div>`
       : '';
-  return `<div class="clhead"><h1>${title}</h1>${cleBtn()}</div>${listSeg(cl)}
-    <div class="card">${c.items
+  const rows = (items) =>
+    items
       .map((i, n) => {
         const k = 'c|' + c.list + '|' + i.task,
           on = busy[k] !== undefined ? busy[k] : !!i.by;
         const head =
-          i.section && (n === 0 || c.items[n - 1].section !== i.section)
+          i.section && (n === 0 || items[n - 1].section !== i.section)
             ? `<div class="sec">${esc(i.section)}</div>`
             : '';
         return (
@@ -2313,7 +2319,10 @@ function viewLists() {
         }${i.notes ? `<div class="sub">${esc(i.notes)}</div>` : ''}${i.by ? `<div class="sub">${esc(i.by)} · ${timeOf(i.at)}</div>` : ''}</div></div>`
         );
       })
-      .join('')}</div>${hist}`;
+      .join('');
+  if (NL()) return nlLists(c, cl, title, rows, hist);
+  return `<div class="clhead"><h1>${title}</h1>${cleBtn()}</div>${listSeg(cl)}
+    <div class="card">${rows(c.items)}</div>${hist}`;
 }
 
 /* ----- schedule ----- */
@@ -10119,7 +10128,7 @@ async function submitTest() {
 const back = (to) =>
   !to && wide() && tab !== 'mgr'
     ? ''
-    : `<button class="btn sm" data-more="${to || ''}" style="margin-bottom:6px">‹ ${to ? (to === 'settings' ? 'Settings' : 'Back') : tab === 'mgr' ? tabName() : 'More'}</button>`; // desktop: the sidebar is the menu (the Manager tab keeps its own menu)
+    : `<button class="btn sm" data-more="${to || ''}" style="margin-bottom:6px">‹ ${to ? (to === 'settings' ? 'Settings' : 'Back') : tab === 'mgr' ? tabName() : NL() ? 'Find' : 'More'}</button>`; // desktop: the sidebar is the menu (the Manager tab keeps its own menu)
 /** Team › Edit: the clock-in types this person gets on top of their role's list. */
 function ctExtraField(u) {
   const sets = data.clockSets || {},
@@ -10218,7 +10227,7 @@ const mgrTab = () => !!data && !shop() && (mgr() || leadOnly());
 // Leads' own tools open in the Lead tab too
 const LEAD_KEYS = ['handoffs', 'dialin', 'drawer', 'books'];
 const mgrOwns = (k) => mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0));
-const tabName = () => (mgr() ? 'Manager' : 'Lead');
+const tabName = () => (NL() && !wide() ? (mgr() ? 'Manage' : 'Find') : mgr() ? 'Manager' : 'Lead');
 const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
 const repOn = () => repCan() && on('reports'); // the Reports screen itself (Master admin can turn it off; Financial still runs its reports)
 function viewMgr() {
@@ -10257,6 +10266,7 @@ function viewNumbers() {
     <div class="card">${rows || '<div class="empty">Nothing here is turned on for this shop.</div>'}</div>`;
 }
 function viewMgrHub() {
+  if (NL() && !wide() && !mgr()) return nlFind(); // a Lead's tools are part of Find
   const pendN = (data.requests || []).filter(canDecide).length;
   const item = (k, label, sub, extra) =>
     rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${extra || ''}<span>›</span>`);
@@ -11783,6 +11793,7 @@ function viewMore() {
 /** Checklists go in More when the phone bar has no Lists button (managers with Numbers on). */
 const listsInMore = () => on('lists') && mainTabs().some((t) => t[0] === 'lists' && t[3] === 'deskonly');
 function viewMoreList() {
+  if (NL() && !wide()) return nlFind();
   if (shop())
     return `<h1>More</h1><div class="card">${rowBtn('data-more="news"', '<div class="txt"><b>Announcements</b></div><span>›</span>')}${(data.links || []).some((l) => !l.group) ? rowBtn('data-more="resources"', '<div class="txt"><b>Other resources</b></div><span>›</span>') : ''}${on('tools') ? rowBtn('data-more="tools"', '<div class="txt"><b>Tools</b><div class="sub">Strength, drawer, flavor wheel, cupping</div></div><span>›</span>') : ''}</div>
     <div class="card">${rowBtn('data-more="settings"', '<div class="txt"><b>Settings</b><div class="sub">Look, sign out</div></div><span>›</span>')}</div>`;
@@ -11853,6 +11864,7 @@ function viewSettings() {
     ]
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
+    ${data.master || load('pt-look') ? `<h2>New look (only on this ${deviceKind()})</h2><div class="seg"><button data-look="old" aria-pressed="${!NL()}">Current look</button><button data-look="new" aria-pressed="${NL()}">New look</button></div><p class="sub" style="margin:-4px 4px 12px">A preview of the redesign. Nobody else sees it.</p>` : ''}
     ${mgr() ? loadsCard() : ''}
     <h2>${esc(data.me.name)} · ${esc(data.me.role)}</h2><div class="card"><div class="row"><div class="txt sub">Signed in on this ${deviceKind()}.${!standalone() && !wide() ? ' Tip: add this app to your home screen.' : ''}</div><button class="btn sm" data-signout>Sign out</button></div></div>
     ${poweredLine()}`;
@@ -12581,6 +12593,245 @@ const tabLit = (k, sub) => {
   if (k === 'mgr' && tab === 'mgr') return !mainTabs().some((t) => t[4] && tabLit(t[0], t[4]));
   return tab === k;
 };
+/* ===== The new look (Dec 2026) – off unless this phone turns it on (Settings › New look, or open the app with ?look=new).
+   Everything it changes sits behind NL(): the 5-button phone bar, Find, the shift timeline on Today and the list screen.
+   Colors, type and spacing are the :root[data-look='new'] section at the end of app.css. The shop iPad stays as it is. ===== */
+function NL() {
+  return load('pt-look') === 'new' && !shop();
+}
+try {
+  const q = new URLSearchParams(location.search).get('look');
+  if (q === 'new' || q === 'old') save('pt-look', q);
+} catch (_) {}
+function lookSync() {
+  const el = document.documentElement,
+    v = NL() ? 'new' : '';
+  if ((el.dataset.look || '') === v) return;
+  if (v) el.dataset.look = v;
+  else delete el.dataset.look;
+  setTheme(theme());
+}
+function setLook(v) {
+  save('pt-look', v); // 'old' is kept too, so the choice stays on this phone's Settings
+  lastMainHtml = '';
+  lookSync();
+  window.scrollTo(0, 0);
+  render();
+}
+const NL_IC = {
+  today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  schedule: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  lists: '<path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M4.5 19.5h3"/>',
+  chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>',
+  more: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/>',
+  mgr: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2.200.9 3.500 2.800 3.500 5.500"/>',
+  recipes: '<path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 9h1.500a2.500 2.500 0 0 1 0 6H17M8 2.500V5M12.500 2.500V5"/>',
+  tests: '<path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12"/>',
+  inventory: '<path d="m3.500 7.500 8.500-4.500 8.500 4.500v9L12 21l-8.500-4.500zM3.500 7.500 12 12l8.500-4.500M12 12v9"/>',
+  numbers: '<path d="M4 4v16h16M8 16v-4M12.500 16V8M17 16v-6"/>',
+  expense: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
+  news: '<path d="M4 10v4h3l8 4V6l-8 4zM18.500 9.500a4 4 0 0 1 0 5"/>',
+  time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.500 1.500M9.500 2h5"/>',
+  requests: '<path d="M4 8h14l-3.500-3.500M20 16H6l3.500 3.500"/>',
+  avail: '<circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/>',
+  dialin: '<circle cx="12" cy="13" r="8"/><path d="m12 13 3.500-3.500M12 5V2M9.500 2h5"/>',
+  tools: '<path d="M4 20 13 11M12 5a4.500 4.500 0 0 1 6-1.500L15.500 6 18 8.500 20.500 6A4.500 4.500 0 0 1 13 11"/>',
+  handoffs: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>',
+  drawer: '<path d="M3 7h18v11H3zM3 11h18M10 14.500h4"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  go: '<path d="m9 5 7 7-7 7"/>',
+  check: '<path d="m5 12.500 4.500 4.500L19 7"/>',
+};
+const nlSvg = (k, z) =>
+  `<svg viewBox="0 0 24 24" width="${z || 24}" height="${z || 24}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NL_IC[k]}</svg>`;
+const nlIc = (k, ic) => (NL() && NL_IC[k] ? nlSvg(k, 20) : ic);
+/** The phone bar: five buttons for everyone. Managers get Manage where Staff and Leads get Lists; the rest is under Find. */
+function nlTabs() {
+  return [
+    ['today', 'Today'],
+    on('schedule') && ['schedule', 'Schedule'],
+    mgr() ? ['mgr', 'Manage'] : on('lists') && ['lists', 'Lists'],
+    on('chat') && ['chat', 'Chat'],
+    ['more', 'Find'],
+  ].filter(Boolean);
+}
+function nlBar(badge) {
+  const T5 = nlTabs(),
+    own = T5.map((t) => t[0]),
+    cur = own.indexOf(tab) >= 0 ? tab : 'more', // a page without a button of its own lives under Find
+    n = Object.assign({}, badge);
+  if (!mgr()) n.more = (n.more || 0) + (n.mgr || 0);
+  if (mgr()) n.more = (n.more || 0) + (n.lists || 0);
+  n.more += n.tests || 0;
+  return T5.map(
+    ([k, name]) =>
+      `<button data-tab="${k}" ${cur === k ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${nlSvg(k)}</span>${name}${n[k] ? `<span class="n">${n[k]}</span>` : ''}</button>`
+  ).join('');
+}
+/** On one of the five buttons' own screens there's nothing to go back to, so the top bar's Back steps aside. */
+const nlRoot = () =>
+  NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && nlTabs().some((t) => t[0] === tab);
+const nlRow = (attrs, ic, label, extra) =>
+  `<button class="nl-row" ${attrs}>${ic ? nlSvg(ic, 22) : ''}<span class="nl-t">${label}</span>${extra ? `<span class="pill warn">${extra}</span>` : ''}</button>`;
+/** Find: search on top, then every page that doesn't have its own button, grouped by what you're doing. */
+function nlFind() {
+  const more = (k, label, extra) => nlRow(`data-more="${k}"`, NL_IC[k] ? k : 'go', label, extra),
+    toTab = (k, label, extra) => nlRow(`data-tab="${k}"`, k, label, extra),
+    group = (t, xs) => ((xs = xs.filter(Boolean)), xs.length ? `<section class="nl-g"><h2>${t}</h2>${xs.join('')}</section>` : ''),
+    pend = (data.requests || []).filter(canDecide).length,
+    news = (data.announcements || []).filter((a) => !a.read).length,
+    ho = (data.handoffs || []).filter((h) => !h.read).length,
+    L = leadOnly(),
+    train = ['training', 'tests', 'manual', 'library', 'hr', 'foodhandler', 'progress'].some(on),
+    tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0;
+  return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}Search recipes, lists, people</button></div>
+    ${group('On the bar', [
+      Number(data.version) >= 5.04 && on('recipes') && more('recipes', 'Recipes'),
+      dialPage() && more('dialin', 'Dial-in log'),
+      on('tools') && more('tools', 'Tools and calculators'),
+      mgr() && on('lists') && toTab('lists', 'Checklists', prepMine().length || ''),
+      lead() && on('inventory') && toTab('inventory', 'Inventory'),
+      on('drawer') && more('drawer', 'Drawer count'),
+    ])}
+    ${group('Your work', [
+      on('requests') && !mgrOwns('requests') && more('requests', 'Time off, swaps and covers', pend || ''),
+      on('timeclock') && !mgrOwns('time') && more('time', 'Your hours and pay'),
+      on('availability') && more('avail', 'When you can’t work'),
+    ])}
+    ${group('Lead tools', !L ? [] : [
+      qbUse() && nlRow('data-more="books"', 'expense', 'Log an expense'),
+      on('schedule') && mgrCan('sched') && nlRow('data-more="sched"', 'schedule', can('schedEdit') ? 'Build the schedule' : 'Full schedule', data.unpublished && can('schedEdit') ? data.unpublished : ''),
+      on('requests') && mgrCan('requests') && more('requests', 'Requests to approve', pend || ''),
+      on('timeclock') && mgrCan('time') && more('time', 'Time sheets'),
+      can('train') && on('progress') && nlRow('data-tab="tests" data-trsub="dash"', 'tests', 'Training progress'),
+      payCan() && nlRow('data-more="pay"', 'numbers', 'Payroll'),
+      mgrCan('team') && nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
+      repOn() && nlRow('data-more="reports"', 'numbers', 'Reports'),
+      cogsCan() && nlRow('data-more="cogs"', 'numbers', 'COGS'),
+    ])}
+    ${group('The shop', [
+      on('news') && more('news', 'Announcements', news ? news + ' new' : ''),
+      hoCan() && more('handoffs', 'Shift handoffs', ho || ''),
+      train && toTab('tests', 'Training and manual', tr || ''),
+      more('settings', 'Settings'),
+    ])}
+    ${poweredLine()}`;
+}
+/** Top of Today: the clock for everyone; for managers, who's in and what labor has cost so far. */
+function nlClock(next) {
+  const o = data.open,
+    meal = mealNow(),
+    exp = qbUse() ? `<button class="btn" data-more="books">${nlSvg('expense', 20)}Expense</button>` : '',
+    big = (b, sub, btn) => `<div class="nl-clock"><div class="nl-big">${b}<div class="nl-bigsub">${sub}</div></div>${btn}</div>`,
+    clockOn = on('timeclock'),
+    F = mgr() && clockOn && data.floor && can('labor') ? data.floor : null,
+    run = (iso) => `<span class="runclock" data-clocksince="${esc(iso)}">${elapsed(iso)}</span>`,
+    s = o && (data.shifts || []).find((x) => x.id === o.shift),
+    mealBtn = o && mealCan() ? '<button class="btn" data-meal>Meal break</button>' : '',
+    inOut = !clockOn
+      ? ''
+      : o
+        ? '<button class="btn" data-clock="out">Clock out</button>'
+        : meal
+          ? `<button class="btn go" data-clock="in" data-ctype="${esc(meal.as || (data.clockTypes || [])[0] || '')}">End meal break</button>`
+          : '<button class="btn go" data-clock="in">Clock in</button>';
+  const w = o ? wageOf(data.me.name) : 0,
+    pay = w ? ` · about <span data-paysince="${esc(o.in)}" data-pw="${w}">${money(((Date.now() - new Date(o.in)) / 36e5) * w, true)}</span>` : '';
+  if (F)
+    return `<div class="nl-clock"><div class="nl-big"><b>${F.on.length} in</b><div class="nl-bigsub"><span data-labor>${money(F.cost + (F.rate * Math.max(0, Date.now() - new Date(F.at))) / 36e5, true)}</span> labor so far today</div></div></div>
+      ${o ? `<p class="nl-you">You’ve been in for ${run(o.in)}${o.as ? ' as ' + esc(o.as) : ''}</p>` : meal ? `<p class="nl-you">On your meal break for ${run(meal.out)}</p>` : ''}
+      <div class="nl-btns">${inOut}${mealBtn}${exp}</div>`;
+  const second = mealBtn || exp ? `<div class="nl-btns">${mealBtn}${exp}</div>` : '';
+  if (!clockOn) return second;
+  if (o) return big(`<b>${run(o.in)}</b>`, (s ? 'Clocked in until ' + t12(s.end) : 'Clocked in, not on the schedule') + (o.as ? ' · ' + esc(o.as) : '') + pay, inOut) + second;
+  if (meal) return big(`<b>${run(meal.out)}</b>`, `Meal break, unpaid. Take the full ${(data.law && data.law.mealMin) || 30} minutes`, inOut) + second;
+  const soon = next && next.date === T();
+  return big(`<b class="t">${soon ? t12(next.start) : 'Off the clock'}</b>`, soon ? `Your shift, until ${t12(next.end)}${next.position ? ' · ' + esc(next.position) : ''}` : next ? `Next: ${esc(dayName(next.date))} ${t12(next.start)}` : 'No shifts coming up', inOut) + second;
+}
+/** Your shift as a line: lists finished, what to do now, who comes and goes, and the end of the shift. */
+function nlLine() {
+  const s = myShiftNow(),
+    o = data.open;
+  if (!s && !o) return '';
+  const now = new Date(),
+    cur = now.getHours() * 60 + now.getMinutes();
+  if (s && !o && cur > mins(s.end)) return '';
+  const names = shiftLists(),
+    CL = (data.checklists || []).filter((c) => names.indexOf(c.list) >= 0 && c.total),
+    left = CL.filter((c) => c.done < c.total),
+    row = (t, kind, body) => `<li class="${kind}"><time>${t}</time><i aria-hidden="true">${kind === 'done' ? nlSvg('check', 20) : ''}</i><div>${body}</div></li>`,
+    out = [];
+  if (!o && s) out.push(row(t12(s.start), 'next', `<b>Your shift starts</b>`));
+  CL.filter((c) => c.done === c.total).forEach((c) => {
+    const at = (c.items || []).map((i) => i.at).filter(Boolean).sort().pop();
+    out.push(row(at ? timeOf(at) : '', 'done', `${esc(c.list)} list finished`));
+  });
+  left.forEach((c, i) => {
+    const nx = (c.items || []).find((x) => !x.by),
+      sub = `${c.total - c.done} of ${c.total} left${nx ? '. Next: ' + esc(nx.task) : ''}`;
+    out.push(
+      o && !i
+        ? row('Now', 'now', `<div class="nl-now"><b>${esc(c.list)} list</b><span class="sub">${sub}</span><button class="btn go" data-golist="${esc(c.list)}">${c.done ? 'Continue list' : 'Start list'}</button></div>`)
+        : row('', 'next', `<button class="nl-lnk" data-golist="${esc(c.list)}"><b>${esc(c.list)} list</b><span class="sub">${sub}</span></button>`)
+    );
+  });
+  if (s) {
+    const ev = [];
+    shiftsOn(T())
+      .filter((x) => live(x) && x.name !== data.me.name)
+      .forEach((x) => {
+        if (mins(x.start) > Math.max(cur, mins(s.start)) && mins(x.start) < mins(s.end)) ev.push([mins(x.start), t12(x.start), `<b>${esc(first(x.name))} comes in</b>${x.position ? `<span class="sub">${esc(x.position)}</span>` : ''}`]);
+        if (mins(x.end) > Math.max(cur, mins(s.start)) && mins(x.end) < mins(s.end)) ev.push([mins(x.end), t12(x.end), `<b>${esc(first(x.name))} heads out</b>`]);
+      });
+    ev.sort((a, b) => a[0] - b[0]).forEach((e) => out.push(row(e[1], 'next', e[2])));
+    out.push(row(t12(s.end), 'next', `<b>${on('handoff') ? 'Hand off and clock out' : 'Clock out'}</b>`));
+  }
+  return out.length ? `<h2>Your shift</h2><ol class="nl-line">${out.join('')}</ol>` : '';
+}
+/** Managers: today's shifts as bars, filled in once someone is clocked in. */
+function nlFloor(today) {
+  if (!today.length) return `<h2>On the floor</h2><p class="sub nl-none">Nobody is scheduled today.</p>`;
+  const lo = Math.floor(Math.min(...today.map((s) => mins(s.start))) / 60) * 60,
+    hi = Math.ceil(Math.max(...today.map((s) => mins(s.end))) / 60) * 60,
+    pc = (m) => ((m - lo) / Math.max(60, hi - lo)) * 100,
+    hr = (m) => t12(pad(Math.floor(m / 60)) + ':00').replace(':00', ''),
+    inNow = new Set(((data.floor || {}).on || []).map((x) => x.name));
+  return `<h2>On the floor</h2><div class="nl-floor">${today
+    .slice()
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map((s) => `<div class="nl-fl"><div class="nl-fn"><b>${esc(first(s.name))}</b>${clockState(s) || (inNow.has(s.name) ? '<span class="pill ok">In</span>' : '')}<span class="sub">${t12(s.start)} – ${t12(s.end)}</span></div><div class="nl-fb"><i class="${inNow.has(s.name) ? 'in' : ''}" style="left:${pc(mins(s.start)).toFixed(1)}%;width:${(pc(mins(s.end)) - pc(mins(s.start))).toFixed(1)}%"></i></div></div>`)
+    .join('')}<div class="nl-fh"><span>${hr(lo)}</span><span>${hr(hi)}</span></div></div>`;
+}
+/** Managers: what's waiting on a decision, each with the one button that deals with it. */
+function nlNeeds(pendingReq, waitCard) {
+  const it = (attrs, t, sub, b) => `<div class="nl-need"><div><b>${t}</b>${sub ? `<span class="sub">${sub}</span>` : ''}</div><button class="btn" ${attrs}>${b}</button></div>`,
+    xs = pendingReq.slice(0, 3).map((q) => it('data-more="requests"', `${esc(first(q.from))} ${{ 'Time off': 'asked for time off', Cover: 'needs a cover', Swap: 'wants to swap' }[q.type] || 'sent a request'}`, q.date ? esc(reqWhen(q)) : '', 'Review'));
+  if (pendingReq.length > 3) xs.push(it('data-more="requests"', `${pendingReq.length - 3} more to approve`, '', 'See all'));
+  if (can('schedEdit') && data.unpublished) xs.push(it('data-more="sched"', `${data.unpublished} schedule change${data.unpublished > 1 ? 's' : ''}`, 'The team can’t see them yet', 'Publish'));
+  const sheet = /<b>This week's time sheet<\/b><div class="sub">([^<]*)</.exec(waitCard);
+  if (sheet) xs.push(it('data-more="time"', 'This week’s time sheet', sheet[1], 'Check'));
+  return xs.length ? `<h2>Needs you</h2>${xs.join('')}` : '';
+}
+function nlToday(P) {
+  const day = esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })),
+    top = `<div class="nl-panel"><div class="nl-head"><h1>${day}</h1><button class="iconbtn" data-gsopen aria-label="Search everything">${nlSvg('more')}</button></div>${nlClock(P.next)}</div>`,
+    line = nlLine();
+  if (mgr())
+    return `${top}${nlNeeds(P.pendingReq, P.waitCard)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+  return `${top}${lead() && data.unpublished && can('schedEdit') ? nlNeeds([], '') : ''}${line}${firstWeekCard()}${forYouCard()}${handoffCard()}${P.prep}${dialCard()}${line ? '' : P.workCard}${P.labor}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+}
+/** A checklist: what's left on top with the whole row to tap, what's done folded underneath. */
+function nlLists(c, cl, title, rows, hist) {
+  const isOn = (i) => {
+      const k = 'c|' + c.list + '|' + i.task;
+      return busy[k] !== undefined ? busy[k] : !!i.by;
+    },
+    left = c.items.filter((i) => !isOn(i)),
+    done = c.items.filter(isOn);
+  return `<div class="nl-panel"><div class="nl-head"><h1>${title}</h1>${cleBtn()}<b class="nl-n">${done.length} of ${c.items.length}</b></div>${listSeg(cl)}<div class="progress"><i style="width:${c.items.length ? Math.round((done.length / c.items.length) * 100) : 0}%"></i></div></div>
+    <div class="nl-list">${left.length ? rows(left) : `<p class="nl-fin">${esc(c.list)} list is finished. Nice work.</p>`}</div>
+    ${done.length ? `<h2>Done, tap to undo</h2><div class="nl-list nl-did">${rows(done)}</div>` : ''}${hist}`;
+}
 const TABS = [
   ['schedule', 'Schedule', '▦'],
   ['chat', 'Chat', '✉︎'],
@@ -12642,7 +12893,7 @@ function deskMore() {
   const pendN = (data.requests || []).filter(canDecide).length,
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
-    `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
+    `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${nlIc(k, ic)}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
   return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') && !on('schedule') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}${navFoldBtn()}`;
 }
@@ -12820,7 +13071,7 @@ function navRecord() {
     n.y = 0;
     navCur = n;
   }
-  if (btn) btn.hidden = !NAV.length;
+  if (btn) btn.hidden = !NAV.length || nlRoot();
 }
 function navBack() {
   const n = NAV.pop();
@@ -12864,6 +13115,7 @@ document.addEventListener('click', (e) => {
 });
 
 function render() {
+  lookSync();
   syncBadge();
   syncWake();
   if (DIAL.list && !(tab === 'more' && moreView === 'dialin')) DIAL.list = ''; // left the dial-in page without logging: no longer from the checklist
@@ -12930,11 +13182,11 @@ function render() {
   if (shop()) shopPing(chatN);
   if (shop() && !shopTabs().some((t) => t[0] === tab) && !SHOP_REACH.test(tab)) tab = 'today';
   if (!shop() && tab === 'inventory' && !lead()) tab = 'today';
-  $('#tabs').innerHTML =
+  $('#tabs').innerHTML = NL() && !wide() ? nlBar(badge) :
     (shop() ? shopTabs() : mainTabs())
       .map(
         ([k, n, ic, cls, sub]) =>
-          `<button ${sub ? `data-more="${sub}"` : `data-tab="${k}"`} class="${cls || ''}${k === 'more' ? ' mobonly' : ''}${k === 'more' && tab === 'tests' ? ' cur-m' : ''}${shop() && k === 'chat' && chatN ? ' ping' : ''}" ${(shop() ? shopUnder(tab) === k : tabLit(k, sub)) && !(k === 'more' && wide()) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${ic}</span>${n}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`
+          `<button ${sub ? `data-more="${sub}"` : `data-tab="${k}"`} class="${cls || ''}${k === 'more' ? ' mobonly' : ''}${k === 'more' && tab === 'tests' ? ' cur-m' : ''}${shop() && k === 'chat' && chatN ? ' ping' : ''}" ${(shop() ? shopUnder(tab) === k : tabLit(k, sub)) && !(k === 'more' && wide()) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${nlIc(k, ic)}</span>${n}${badge[k] ? `<span class="n">${badge[k]}</span>` : ''}</button>`
       )
       .join('') +
     deskMore() +
@@ -13134,7 +13386,7 @@ function setTheme(t) {
   else document.documentElement.dataset.theme = t;
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.querySelectorAll('meta[name=theme-color]').forEach((m) => {
-    m.content = dark ? '#0E1111' : '#1E5662';
+    m.content = NL() ? getComputedStyle(document.documentElement).getPropertyValue('--panel').trim() || '#FAE4B2' : dark ? '#0E1111' : '#1E5662';
   });
 }
 function scrollToday() {
@@ -13420,6 +13672,7 @@ document.addEventListener('click', async (e) => {
     act('delPrep', { id: d.prepdel });
     return;
   }
+  if (d.look) return setLook(d.look);
   if (d.theme) {
     setTheme(d.theme);
     render();
