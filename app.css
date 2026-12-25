@@ -6805,9 +6805,35 @@ html.barmode[data-board] .rb-grid {
   line-height: 1.35;
   color: var(--muted);
 }
-[data-look='new'] .trcard {
+/* Today's Flightpath: everyone but Managers, both looks */
+.fpcard .row {
+  gap: 14px;
+}
+.fpcard .fpic {
+  flex: none;
+  line-height: 0;
+  color: var(--accent);
+}
+.fpcard .row:first-child b {
+  font: 500 1.25rem/1.25 var(--head);
+}
+[data-look='new'] .fpcard {
   border: 2px solid var(--ink);
 }
-[data-look='new'] .trcard b {
-  font: 700 1.2rem/1.3 var(--head);
+[data-look='new'] .fpcard .fpic {
+  color: var(--ink);
+}
+[data-look='new'] .fpcard .row:first-child b {
+  font: 700 1.35rem/1.25 var(--head);
+}
+:root:not([data-look='new']) .nl-tile {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+:root:not([data-look='new']) .nl-tile b {
+  font: 600 1.05rem/1.25 var(--body);
+}
+:root:not([data-look='new']) .nl-tile svg {
+  color: var(--accent);
 }
