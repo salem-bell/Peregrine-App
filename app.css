@@ -5642,6 +5642,34 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
   margin-top: 6px;
   font-weight: 500;
 }
+.nl-pay {
+  display: flex;
+  gap: 16px;
+  margin-top: 14px;
+  max-width: 420px;
+}
+.nl-pay > div {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 2px solid color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.nl-pay b {
+  display: block;
+  font: 700 1.6rem/1.1 var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.nl-pay span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.nl-pay span + span {
+  margin-top: 0;
+  font-weight: 400;
+  color: var(--muted);
+}
 .nl-you {
   margin: 12px 0 0;
   font-variant-numeric: tabular-nums;

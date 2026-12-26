@@ -1768,6 +1768,9 @@ function salesCard() {
       .join('<br>')}</div></div></div></div>
   <p class="sub">From the SkyTab daily report (comes in each morning). Labor = clocked hours × wage${data.pay && data.pay.extra ? ' + ' + data.pay.extra + '%' : ''}.</p>`;
 }
+/** What the people clocked in right now have earned so far this shift (managers: needs each person's wage). */
+const laborNow = (F) =>
+  F.on.reduce((n, x) => n + (Math.max(0, Date.now() - new Date(x.in)) / 36e5) * (Number(x.wage) || 0), 0) * (1 + (Number(F.extra) || 0) / 100);
 function tickLabor() {
   // keep the running numbers moving between refreshes, without redrawing the page
   const F = data && data.floor;
@@ -1775,6 +1778,8 @@ function tickLabor() {
   const now = Date.now(),
     el = document.querySelector('[data-labor]');
   if (el) el.textContent = money(F.cost + (F.rate * Math.max(0, now - new Date(F.at))) / 36e5, true);
+  const nowEl = document.querySelector('[data-labornow]');
+  if (nowEl) nowEl.textContent = money(laborNow(F), true);
   document.querySelectorAll('[data-hsince]').forEach((e) => {
     e.textContent = hrs((now - new Date(e.dataset.hsince)) / 6e4);
   });
@@ -12938,10 +12943,14 @@ function nlClock(next) {
           : '<button class="btn go" data-clock="in">Clock in</button>';
   const w = o ? wageOf(data.me.name) : 0,
     pay = w ? ` · about <span data-paysince="${esc(o.in)}" data-pw="${w}">${money(((Date.now() - new Date(o.in)) / 36e5) * w, true)}</span>` : '';
-  if (F)
-    return `<div class="nl-clock"><div class="nl-big"><b>${F.on.length} in</b><div class="nl-bigsub"><span data-labor>${money(F.cost + (F.rate * Math.max(0, Date.now() - new Date(F.at))) / 36e5, true)}</span> labor so far today</div></div></div>
+  if (F) {
+    const noPay = F.on.filter((x) => !x.wage).map((x) => esc(first(x.name)));
+    return `<div class="nl-clock"><div class="nl-big"><b>${F.on.length} in</b></div></div>
+      <div class="nl-pay"><div><b data-labornow>${money(laborNow(F), true)}</b><span>On the clock now</span><span>${money(F.rate, true)} an hour</span></div><div><b data-labor>${money(F.cost + (F.rate * Math.max(0, Date.now() - new Date(F.at))) / 36e5, true)}</b><span>Total today</span><span>Includes clocked out</span></div></div>
+      ${noPay.length ? `<p class="nl-you">Not counted, no hourly wage set: ${noPay.join(', ')}</p>` : ''}
       ${o ? `<p class="nl-you">You’ve been in for ${run(o.in)}${o.as ? ' as ' + esc(o.as) : ''}</p>` : meal ? `<p class="nl-you">On your meal break for ${run(meal.out)}</p>` : ''}
       <div class="nl-btns">${inOut}${mealBtn}${exp}</div>`;
+  }
   const second = mealBtn || exp ? `<div class="nl-btns">${mealBtn}${exp}</div>` : '';
   if (!clockOn) return second;
   if (o) return big(`<b>${run(o.in)}</b>`, (s ? 'Clocked in until ' + t12(s.end) : 'Clocked in, not on the schedule') + (o.as ? ' · ' + esc(o.as) : '') + pay, inOut) + second;
