@@ -1411,8 +1411,9 @@ function rangeReport(from, to, name) {
       sched += mins(s.end) - mins(s.start);
       const p = pu.find((x) => x.shift === s.id) || pu.find((x) => !x.shift && x.date === s.date);
       const started = shopAt(s.date, s.end) < now.getTime();
+      // whole minutes, so it matches the time shown: 8:05:40 is 5 minutes late, not 6
       const lateBy =
-        p && p.in ? Math.round((new Date(p.in) - shopAt(s.date, s.start)) / 6e4) : 0;
+        p && p.in ? Math.floor((new Date(p.in) - shopAt(s.date, s.start)) / 6e4) : 0;
       if (p && lateBy > late) lates++;
       if (!p && started && !approvedOff(n, s.date)) noShow++;
       const overBy = overOf(s, p, now);
@@ -1965,7 +1966,7 @@ function clockState(s) {
       : `<span class="pill ${OVER() && ob > OVER() ? 'warn' : 'ok'}">Done ${timeOf(p.out)}${OVER() && ob > OVER() ? ' · over ' + overTxt(ob) : ''}</span>`;
   }
   if (p) {
-    const lateBy = Math.round((new Date(p.in) - shopAt(s.date, s.start)) / 6e4),
+    const lateBy = Math.floor((new Date(p.in) - shopAt(s.date, s.start)) / 6e4),
       ob = overOf(s, p, now);
     if (OVER() && ob > OVER()) return `<span class="pill warn">Over ${overTxt(ob)}</span>`;
     return `<span class="pill ${lateBy > (data.lateAfter || 5) ? 'warn' : 'ok'}">In ${timeOf(p.in)}</span>`;
