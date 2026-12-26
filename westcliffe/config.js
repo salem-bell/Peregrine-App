@@ -8,5 +8,6 @@ window.PT_SW = 'westcliffe/sw.js'; // its own service worker, so its installed a
 window.PT_SPACE = 'westcliffe'; // its space on the Cloudflare chat and fast-loading services
 window.PT_HOME = 'westcliffe';
 window.PT_TZ = 'America/Chicago'; // the Westcliffe sheet's time zone (File › Settings), until the server sends it (Code.gs 5.54+)
+window.PT_SHIFT_TZ = 'America/Denver'; // the shop's own clock: late, no-show and over-shift use it, because the sheet above is on Central
 // Peregrine's look (the product's own defaults are The Shop's). A shop's Branding in Shop setup still wins.
 window.PT_BRAND = { name: 'Peregrine', company: 'Peregrine Coffee Roasters', product: 'Peregrine Team', logo: 'brand/falcon.png', mark: 'brand/bird-gold.png', color: '', accent: '', font: '', poweredBy: false };

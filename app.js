@@ -1060,6 +1060,35 @@ const hmOf = (iso) => {
     g = (k) => (parts.find((x) => x.type === k) || {}).value || '00';
   return g('hour') + ':' + g('minute');
 };
+/* Shift times are typed as the shop's wall clock, so late, not in, no-show and over-shift are worked out in the shop's time
+   zone, never the phone's. PT_SHIFT_TZ (config.js) is only for a shop whose sheet is set to a different zone than the shop. */
+const shiftTz = () => window.PT_SHIFT_TZ || shopTz();
+const shopClock = (t) => {
+  const z = shiftTz() || '';
+  if (!shopClock.f || shopClock.z !== z) {
+    shopClock.f = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: z || undefined });
+    shopClock.z = z;
+  }
+  const o = {};
+  shopClock.f.formatToParts(new Date(t)).forEach((x) => (o[x.type] = Number(x.value)));
+  return o;
+};
+/** Minutes since midnight on the shop's clock, now or at a given moment. */
+const shopMins = (t) => {
+  const o = shopClock(t === undefined ? Date.now() : t);
+  return o.hour * 60 + o.minute;
+};
+/** The real moment (ms) a shift time happens at the shop: shopAt('2026-12-26', '06:00'). */
+const shopAt = (ymd, hm) => {
+  const [y, m, d] = ymd.split('-').map(Number),
+    want = Date.UTC(y, m - 1, d) + mins(hm) * 6e4;
+  let t = want;
+  for (let i = 0; i < 2; i++) {
+    const o = shopClock(t); // twice, so days when the clocks change come out right
+    t += want - Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute);
+  }
+  return t;
+};
 const mgr = () => data && data.me.role === 'Manager',
   leadOnly = () => !!data && data.me.role === 'Lead', // a Lead (not a manager): gets the Lead tab
   staffOnly = () => !!data && data.me.role === 'Staff',
@@ -1381,9 +1410,9 @@ function rangeReport(from, to, name) {
     sh.forEach((s) => {
       sched += mins(s.end) - mins(s.start);
       const p = pu.find((x) => x.shift === s.id) || pu.find((x) => !x.shift && x.date === s.date);
-      const started = new Date(pd(s.date).getTime() + mins(s.end) * 6e4) < now;
+      const started = shopAt(s.date, s.end) < now.getTime();
       const lateBy =
-        p && p.in ? Math.round((new Date(p.in) - new Date(pd(s.date).getTime() + mins(s.start) * 6e4)) / 6e4) : 0;
+        p && p.in ? Math.round((new Date(p.in) - shopAt(s.date, s.start)) / 6e4) : 0;
       if (p && lateBy > late) lates++;
       if (!p && started && !approvedOff(n, s.date)) noShow++;
       const overBy = overOf(s, p, now);
@@ -1434,8 +1463,8 @@ function overOf(s, p, now) {
   const inT = new Date(p.in).getTime(),
     outT = p.out ? new Date(p.out).getTime() : now - inT <= 16 * 36e5 ? now.getTime() : 0;
   if (!outT) return 0;
-  const st = pd(s.date).getTime() + mins(s.start) * 6e4,
-    en = pd(s.date).getTime() + mins(s.end) * 6e4;
+  const st = shopAt(s.date, s.start),
+    en = shopAt(s.date, s.end);
   return Math.max(0, Math.round(Math.max(outT - en, outT - inT - (en - st)) / 6e4));
 }
 const overTxt = (m) => (m < 60 ? m + ' min' : hrs(m));
@@ -1559,12 +1588,11 @@ function viewMustRead(a, left) {
 }
 
 function myNextShift() {
-  const now = new Date();
   return (data.shifts || []).find(
     (s) =>
       live(s) &&
       s.name === data.me.name &&
-      (s.date > T() || (s.date === T() && mins(s.end) > now.getHours() * 60 + now.getMinutes()))
+      (s.date > T() || (s.date === T() && mins(s.end) > shopMins()))
   );
 }
 
@@ -1680,11 +1708,11 @@ function laborCard() {
   const M = mgr(),
     k = 1 + (Number(F.extra) || 0) / 100,
     now = new Date(),
-    cur = now.getHours() * 60 + now.getMinutes();
+    cur = shopMins();
   const todays = shiftsOn(T()).filter(live),
     shiftFor = (x) =>
       todays.find((s) => s.id === x.shift) ||
-      todays.find((s) => s.name === x.name && mins(s.start) <= cur + 60 && mins(s.end) >= mins(hmOf(x.in)));
+      todays.find((s) => s.name === x.name && mins(s.start) <= cur + 60 && mins(s.end) >= shopMins(x.in));
   const punched = new Set(F.on.concat(F.done).map((x) => x.name));
   const notIn = todays.filter(
     (s) => !punched.has(s.name) && cur > mins(s.start) + (data.lateAfter || 5) && cur < mins(s.end)
@@ -1929,7 +1957,7 @@ function clockState(s) {
     (data.punches || []).find((x) => x.name === s.name && x.date === s.date && !x.shift);
   const now = new Date(),
     start = mins(s.start),
-    cur = now.getHours() * 60 + now.getMinutes();
+    cur = shopMins();
   if (p && p.out) {
     const ob = overOf(s, p, now);
     return autoOut(p)
@@ -1937,7 +1965,7 @@ function clockState(s) {
       : `<span class="pill ${OVER() && ob > OVER() ? 'warn' : 'ok'}">Done ${timeOf(p.out)}${OVER() && ob > OVER() ? ' · over ' + overTxt(ob) : ''}</span>`;
   }
   if (p) {
-    const lateBy = Math.round((new Date(p.in) - new Date(pd(s.date).getTime() + start * 6e4)) / 6e4),
+    const lateBy = Math.round((new Date(p.in) - shopAt(s.date, s.start)) / 6e4),
       ob = overOf(s, p, now);
     if (OVER() && ob > OVER()) return `<span class="pill warn">Over ${overTxt(ob)}</span>`;
     return `<span class="pill ${lateBy > (data.lateAfter || 5) ? 'warn' : 'ok'}">In ${timeOf(p.in)}</span>`;
@@ -2407,12 +2435,11 @@ function viewMyCalendar() {
     <div class="btns" style="margin-top:14px"><button class="btn" data-more="reminders">Reminders & calendar</button></div></div>`;
 }
 function viewMyList() {
-  const vis = (data.shifts || []).map(pubView).filter(Boolean),
-    now = new Date();
+  const vis = (data.shifts || []).map(pubView).filter(Boolean);
   const mine = vis.filter(
     (s) =>
       s.name === data.me.name &&
-      (s.date > T() || (s.date === T() && mins(s.end) > now.getHours() * 60 + now.getMinutes()))
+      (s.date > T() || (s.date === T() && mins(s.end) > shopMins()))
   );
   const past = vis.filter((s) => s.name === data.me.name && s.date < T() && s.date >= plus(T(), -7));
   const crew = (s) =>
@@ -8730,7 +8757,7 @@ function myShiftNow() {
   const o = data.open,
     hit = o && o.shift && mine.find((x) => x.id === o.shift);
   if (hit) return hit;
-  const at = mins(new Date().toTimeString().slice(0, 5)),
+  const at = shopMins(),
     gap = (x) => (at >= mins(x.start) && at <= mins(x.end) ? 0 : Math.min(Math.abs(at - mins(x.start)), Math.abs(at - mins(x.end))));
   return mine.slice().sort((a, b) => gap(a) - gap(b))[0];
 }
@@ -12883,8 +12910,7 @@ function nlLine() {
   const s = myShiftNow(),
     o = data.open;
   if (!s && !o) return '';
-  const now = new Date(),
-    cur = now.getHours() * 60 + now.getMinutes();
+  const cur = shopMins();
   if (s && !o && cur > mins(s.end)) return '';
   const names = shiftLists(),
     CL = (data.checklists || []).filter((c) => names.indexOf(c.list) >= 0 && c.total),
