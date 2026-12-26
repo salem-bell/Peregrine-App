@@ -12952,12 +12952,30 @@ function nlFloor(today) {
     pc = (m) => ((m - lo) / Math.max(60, hi - lo)) * 100,
     hr = (m) => t12(pad(Math.floor(m / 60)) + ':00').replace(':00', ''),
     inNow = new Set(((data.floor || {}).on || []).map((x) => x.name));
-  return `<h2>On the floor</h2><div class="nl-floor">${today
+  const n = nlNowAt(lo, hi);
+  return `<h2>On the floor</h2><div class="nl-floor" data-nowlo="${lo}" data-nowhi="${hi}" data-now="${n.on}" style="--now:${n.at}%">${today
     .slice()
     .sort((a, b) => a.start.localeCompare(b.start))
-    .map((s) => `<div class="nl-fl"><div class="nl-fn"><b>${esc(first(s.name))}</b>${clockState(s) || (inNow.has(s.name) ? '<span class="pill ok">In</span>' : '')}<span class="sub">${t12(s.start)} – ${t12(s.end)}</span></div><div class="nl-fb"><i class="${inNow.has(s.name) ? 'in' : ''}" style="left:${pc(mins(s.start)).toFixed(1)}%;width:${(pc(mins(s.end)) - pc(mins(s.start))).toFixed(1)}%"></i></div></div>`)
-    .join('')}<div class="nl-fh"><span>${hr(lo)}</span><span>${hr(hi)}</span></div></div>`;
+    .map((s) => `<div class="nl-fl"><div class="nl-fn"><b>${esc(first(s.name))}</b>${clockState(s) || (inNow.has(s.name) ? '<span class="pill ok">In</span>' : '')}<span class="sub">${t12(s.start)} – ${t12(s.end)}</span></div><div class="nl-fb"><i class="${inNow.has(s.name) ? 'in' : ''}" style="left:${pc(mins(s.start)).toFixed(1)}%;width:${(pc(mins(s.end)) - pc(mins(s.start))).toFixed(1)}%"></i><u></u></div></div>`)
+    .join('')}<div class="nl-fh"><span>${hr(lo)}</span><b><span class="vh">Now </span><span data-nowtxt>${n.txt}</span></b><span>${hr(hi)}</span></div></div>`;
 }
+/** Where the "now" line sits on the floor bars, on the shop's clock. on: '' outside the bars' hours, else 'start', 'mid' or 'end' (near an end, the time takes the place of that end's label). */
+function nlNowAt(lo, hi) {
+  const m = shopMins(),
+    at = ((m - lo) / Math.max(60, hi - lo)) * 100;
+  return { at: at.toFixed(2), on: at < 0 || at > 100 ? '' : at < 20 ? 'start' : at > 80 ? 'end' : 'mid', txt: t12(pad(Math.floor(m / 60)) + ':' + pad(m % 60)) };
+}
+setInterval(() => {
+  // the now line moves along by itself, without redrawing the page
+  if (!data || document.hidden) return;
+  document.querySelectorAll('[data-nowlo]').forEach((e) => {
+    const n = nlNowAt(Number(e.dataset.nowlo), Number(e.dataset.nowhi)),
+      x = e.querySelector('[data-nowtxt]');
+    e.style.setProperty('--now', n.at + '%');
+    e.dataset.now = n.on;
+    if (x) x.textContent = n.txt;
+  });
+}, 15000);
 /** Managers: what's waiting on a decision, each with the one button that deals with it. */
 function nlNeeds(pendingReq, waitCard) {
   const it = (attrs, t, sub, b) => `<div class="nl-need"><div><b>${t}</b>${sub ? `<span class="sub">${sub}</span>` : ''}</div><button class="btn" ${attrs}>${b}</button></div>`,

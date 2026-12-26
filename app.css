@@ -5808,6 +5808,43 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
   font-size: 0.88rem;
   color: var(--muted);
 }
+/* the line for the current time, and its time under the bars */
+.nl-fb u {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: var(--now);
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.nl-fh {
+  position: relative;
+}
+.nl-fh b {
+  position: absolute;
+  left: var(--now);
+  transform: translateX(-50%);
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.nl-floor[data-now='start'] .nl-fh b {
+  left: 0;
+  transform: none;
+}
+.nl-floor[data-now='end'] .nl-fh b {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.nl-floor[data-now=''] :is(.nl-fb u, .nl-fh b),
+.nl-floor[data-now='start'] .nl-fh > span:first-child,
+.nl-floor[data-now='end'] .nl-fh > span:last-child {
+  visibility: hidden;
+}
 .nl-none {
   margin: 0;
 }
