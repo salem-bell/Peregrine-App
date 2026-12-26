@@ -3596,27 +3596,51 @@ function keepSearch(fn) {
     }
   }
 }
-function runSearch() {
-  const q = (chat.q || '').trim();
+/** Redraw only the results under the chat search box. The box itself is left alone, so typing never stutters. */
+function paintChatSearch() {
+  const list = $('.clist'),
+    inp = $('[data-csearch]');
+  if (!list || !inp || tab !== 'chat' || chat.open) return keepSearch(render);
+  const html = viewMain(),
+    tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const nl = tpl.content.querySelector('.clist'),
+    nx = tpl.content.querySelector('.csearch .cx'),
+    ox = $('.csearch .cx');
+  if (!nl) return keepSearch(render);
+  list.replaceWith(nl);
+  if (ox && !nx) ox.remove();
+  if (nx && !ox) inp.after(nx);
+  lastMainHtml = html; // what's on screen now matches this, so a background refresh won't rebuild the box
+  try {
+    tagNames();
+  } catch (_) {}
+}
+/** Chat's search. (The Find tab's is runFind: two functions with one name means the later one silently wins.) */
+function runChatSearch() {
+  const q = (chat.q || '').trim(),
+    lo = q.toLowerCase(),
+    n = ++searchN; // anything still on its way is now out of date
   clearTimeout(searchT);
-  chat.results = null;
+  // keep showing the matches already here that still fit, until the new answer lands
+  const keep = q.length < 2 ? [] : (chat.results || []).filter((m) => (m.text + ' ' + m.from).toLowerCase().indexOf(lo) >= 0);
+  chat.results = keep.length ? keep : null;
   if (q.length < 2) return;
-  const n = ++searchN;
   searchT = setTimeout(
     () =>
       (LIVE ? LIVE.ask({ t: 'search', q }) : post({ fn: 'chatSearch', token: TOKEN, q }))
         .then((r) => {
           if (n !== searchN || tab !== 'chat' || chat.open) return;
           chat.results = r.results;
-          keepSearch(render);
+          paintChatSearch();
         })
         .catch((e) => {
-          if (n === searchN) {
-            chat.results = [];
-            toast(e.message);
-          }
+          if (n !== searchN) return;
+          chat.results = chat.results || [];
+          paintChatSearch();
+          toast(e.message);
         }),
-    350
+    LIVE ? 150 : 350
   );
 }
 
@@ -8863,6 +8887,14 @@ const HO = { open: false, low: '', prepped: '', issues: '', note: '', nothing: f
 /** Anything typed into the handoff? Then "Nothing to hand off" can't be ticked. */
 const hoFilled = () => ['low', 'prepped', 'issues', 'note'].some((k) => String(HO[k] || '').trim());
 /** Everything someone might look for, from what the app already has on this phone. */
+let findIdx = null,
+  findT = 0;
+const findTxt = new WeakMap(); // manual and resource sections as plain text: worked out once, not on every letter
+const findStrip = (b) => {
+  let t = findTxt.get(b);
+  if (t === undefined) findTxt.set(b, (t = b.filter((x) => typeof x === 'string').map(trStrip).join(' ')));
+  return t;
+};
 function searchIndex() {
   const idx = [];
   if (on('recipes')) (data.recipes || []).forEach((r) => idx.push({ w: r.type === 'Prep' ? 'Prep recipe' : 'Drink', t: r.name, x: [r.cat, r.size, (r.ing || []).join(' '), (r.steps || []).join(' '), r.notes].join(' '), a: `data-recipe="${esc(r.id)}"` }));
@@ -8877,22 +8909,24 @@ function searchIndex() {
     if (can('schedView')) idx.push({ w: 'Go to', t: can('schedEdit') ? 'Build and publish the schedule' : 'Everyone’s schedule', x: 'schedule week shifts team copy publish', a: 'data-schedgo="build"' });
   }
   if (TRN.res) {
-    TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
-    TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), a: 'data-trsub="manual"' })));
+    TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: findStrip(s.b), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
+    TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: findStrip(s.b), a: 'data-trsub="manual"' })));
   }
+  idx.forEach((e) => {
+    e.lt = String(e.t).toLowerCase();
+    e.lo = e.lt + ' ' + String(e.x).toLowerCase();
+  });
   return idx;
 }
-function runSearch() {
+function runFind() {
+  clearTimeout(findT);
   const box = $('#gshits');
   if (!box) return;
   const words = SRCH.q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return (box.innerHTML = '<p class="sub" style="margin:10px 4px">Recipes, checklist steps, people, announcements, documents, the manual and resources.</p>');
-  const hits = searchIndex()
-    .map((e) => {
-      const hay = (e.t + ' ' + e.x).toLowerCase();
-      return words.every((w) => hay.indexOf(w) >= 0) ? { e, s: words.filter((w) => e.t.toLowerCase().indexOf(w) >= 0).length } : null;
-    })
-    .filter(Boolean)
+  const hits = (findIdx || (findIdx = searchIndex()))
+    .filter((e) => words.every((w) => e.lo.indexOf(w) >= 0))
+    .map((e) => ({ e, s: words.filter((w) => e.lt.indexOf(w) >= 0).length }))
     .sort((a, b) => b.s - a.s)
     .slice(0, 50);
   const snip = (t) => {
@@ -8909,15 +8943,16 @@ function runSearch() {
     : '<p class="sub" style="margin:10px 4px">Nothing matches. Try fewer or different words.</p>';
 }
 function viewSearch() {
-  if (!TRN.res && !lead()) trLoadRes();
-  else if (!TRN.res) trLoadRes();
+  if (!TRN.res) trLoadRes();
+  findIdx = null; // fresh data each time the page is drawn, then reused while typing
   setTimeout(() => {
     const i = $('#gsq');
+    if (i && i.value !== SRCH.q) i.value = SRCH.q;
     if (i && document.activeElement !== i) i.focus();
-    runSearch();
+    runFind();
   }, 0);
   return `<div class="btns" style="margin-bottom:8px"><button class="btn sm" data-gsclose>‹ Back</button></div><h1>Search</h1>
-    <input class="search" id="gsq" type="search" placeholder="Search everything" value="${esc(SRCH.q)}" autocomplete="off" aria-label="Search everything"><div id="gshits"></div>`;
+    <input class="search" id="gsq" type="search" placeholder="Search everything" autocomplete="off" aria-label="Search everything"><div id="gshits"></div>`;
 }
 /** The handoff the person leaves when they clock out. */
 function viewHandoff() {
@@ -9096,7 +9131,8 @@ function forYouCard() {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'gsq') {
     SRCH.q = e.target.value;
-    runSearch();
+    clearTimeout(findT);
+    findT = setTimeout(runFind, 60);
   }
   if (/^ho(low|prepped|issues|note)$/.test(e.target.id || '')) {
     HO[e.target.id.slice(2)] = e.target.value;
@@ -9155,7 +9191,10 @@ document.addEventListener(
       SRCH.open = true;
       tab = 'today';
       window.scrollTo(0, 0);
-      return render();
+      render();
+      const gi = $('#gsq');
+      if (gi) gi.focus(); // inside the tap, so iPhones bring the keyboard up right away
+      return;
     }
     if (d.gsclose !== undefined) {
       SRCH.open = false;
@@ -9395,6 +9434,10 @@ async function trLoadRes() {
   try {
     TRN.res = await trCall('resources');
     stashPut('trres', TRN.res);
+    if (SRCH.open && $('#gshits')) {
+      findIdx = null;
+      runFind(); // the manual just arrived: add it to what's on screen
+    }
   } catch (e) {
     toast(e.message);
   }
@@ -13402,6 +13445,34 @@ document.addEventListener('click', (e) => {
   navBack();
 });
 
+/** The current page's HTML, without drawing it. */
+function viewMain() {
+  return /^res:/.test(tab)
+    ? viewResGroup(tab.slice(4))
+    : tab === 'bar'
+      ? viewBar()
+      : tab === 'prep'
+        ? viewShopPrep()
+      : tab === 'addprep'
+        ? viewPrep([], true)
+    : tab === 'recipes'
+      ? viewRecipes(shop() && barTab() ? { title: 'Prep recipes' } : undefined)
+      : tab === 'inventory'
+        ? viewInventory()
+        : tab === 'tests'
+          ? viewTests()
+          : tab === 'lists' || tab === 'sidework'
+            ? whoBar() + viewLists()
+            : tab === 'schedule'
+              ? viewSchedule()
+              : tab === 'chat'
+                ? viewChat()
+                : tab === 'more'
+                  ? viewMore()
+                  : tab === 'mgr' && mgrTab()
+                    ? viewMgr()
+                    : viewToday();
+}
 function render() {
   lookSync();
   syncBadge();
@@ -13512,31 +13583,7 @@ function render() {
         : null;
   const formSnap = snapForms();
   document.documentElement.classList.toggle('barmode', barMode || tab === 'bar');
-  const mainHtml = /^res:/.test(tab)
-    ? viewResGroup(tab.slice(4))
-    : tab === 'bar'
-      ? viewBar()
-      : tab === 'prep'
-        ? viewShopPrep()
-      : tab === 'addprep'
-        ? viewPrep([], true)
-    : tab === 'recipes'
-      ? viewRecipes(shop() && barTab() ? { title: 'Prep recipes' } : undefined)
-      : tab === 'inventory'
-        ? viewInventory()
-        : tab === 'tests'
-          ? viewTests()
-          : tab === 'lists' || tab === 'sidework'
-            ? whoBar() + viewLists()
-            : tab === 'schedule'
-              ? viewSchedule()
-              : tab === 'chat'
-                ? viewChat()
-                : tab === 'more'
-                  ? viewMore()
-                  : tab === 'mgr' && mgrTab()
-                    ? viewMgr()
-                    : viewToday();
+  const mainHtml = viewMain();
   if (mainHtml !== lastMainHtml || !$('#main').firstChild) {
     $('#main').innerHTML = mainHtml;
     lastMainHtml = mainHtml;
@@ -14288,7 +14335,7 @@ document.addEventListener('click', async (e) => {
   }
   if (d.clearsearch !== undefined) {
     chat.q = '';
-    chat.results = null;
+    runChatSearch(); // drops any answer still on its way
     render();
     const el = $('[data-csearch]');
     if (el) el.focus();
@@ -15101,8 +15148,8 @@ document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset && t.dataset.csearch !== undefined) {
     chat.q = t.value;
-    runSearch();
-    keepSearch(render);
+    runChatSearch();
+    paintChatSearch();
     return;
   }
   if (t.tagName === 'TEXTAREA' && t.closest && t.closest('.composer')) {

@@ -6874,3 +6874,36 @@ html.barmode[data-board] .rb-grid {
 :root:not([data-look='new']) .nl-tile svg {
   color: var(--accent);
 }
+
+/* Open chat on phones and upright iPads: the page fits the screen exactly, whatever the top bar's height,
+   so the message box can't slide under the tabs. --chatgap is the clear space between the two (stops mis-taps). */
+@media (max-width: 999px) {
+  body.inchat {
+    --chatgap: 28px;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    box-sizing: border-box;
+  }
+  body.inchat > header {
+    flex: none;
+  }
+  body.inchat > main {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+  :root body.inchat > main > .convo {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+  body.inchat .convo > :is(.composer, .selbar) {
+    padding-bottom: calc(8px + var(--chatgap));
+  }
+}
