@@ -1,13 +1,13 @@
 # Design rules: the new look (Dec 2026)
 
-Read this before changing any screen. Every Peregrine phone uses the new look (`lookPhone()` in app.js, since Dec 26, 2026).
-Computers and iPads, and other shops' apps, still turn it on themselves: Settings › New look (Master admins), or `?look=new` (`?look=old` goes back).
+Read this before changing any screen. Every Peregrine device uses the new look (`lookAll()` in app.js, since Dec 26, 2026).
+Other shops' apps still turn it on per device: Settings › New look (Master admins), or `?look=new` (`?look=old` goes back).
 
 ## Where it lives
 - `app.js`: everything sits behind `NL()`. Search for "The new look". Phone bar `nlBar`, Find `nlFind`, Today `nlToday`, lists `nlLists`.
 - `app.css`: the `:root[data-look='new']` section at the end of the file.
 - Computer: `nlSide` (menu in groups), `nlDeskHead` and the `NL()` branch of the dashboard in `viewToday`. The person's own Edit layout still applies.
-- Shop iPad: Bar Board. `BB()`, `bbHome`, `bbBar`, `bbMore`, `bbWeek`; styles are `[data-board]` and `.bb-*`. Turned on in that iPad's own Settings. Dark unless Look is set to Light. `NX()` means either one.
+- Shop iPad: Bar Board. `BB()`, `bbHome`, `bbBar`, `bbMore`, `bbWeek`; styles are `[data-board]` and `.bb-*`. On for every Peregrine shop iPad. Dark unless Look is set to Light. `NX()` means either one.
 
 ## Direction
 Shift Line: a cream panel with the title on top, white below, navy ink, one gold marker for "now".
