@@ -6935,3 +6935,8 @@ html.barmode[data-board] .rb-grid {
     padding-bottom: calc(8px + var(--chatgap));
   }
 }
+
+/* a guide section opened from Search stops below the sticky top bar, not under it */
+[id^='trsec'] {
+  scroll-margin-top: calc(var(--safe-top) + 72px);
+}

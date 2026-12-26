@@ -8918,7 +8918,7 @@ function searchIndex() {
   }
   if (TRN.res) {
     TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: findStrip(s.b), a: `data-tr="doc" data-id="${esc(r.id)}" data-i="${i}"` })));
-    TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual', t: s.title, x: findStrip(s.b), a: 'data-trsub="manual"' })));
+    TRN.res.manual.forEach((c, ci) => c.sections.forEach((s, si) => idx.push({ w: 'Employee Manual', t: s.title, x: findStrip(s.b), a: `data-trsub="manual" data-man="${ci}|${si}"` })));
   }
   idx.forEach((e) => {
     e.lt = String(e.t).toLowerCase();
@@ -9204,6 +9204,7 @@ document.addEventListener(
       if (gi) gi.focus(); // inside the tap, so iPhones bring the keyboard up right away
       return;
     }
+    if (d.gsclose !== undefined && d.tr === 'doclink') return; // the document opens on top; the results stay underneath
     if (d.gsclose !== undefined) {
       SRCH.open = false;
       if (b.id || b.classList.contains('btn')) return render();
@@ -9388,6 +9389,11 @@ function trManualView() {
     trLoadManual();
     return '<div class="card"><div class="empty">Opening the manual…</div></div>';
   }
+  if (TRN.manGo) {
+    const i = trPages().findIndex((x) => x.kind === 'sec' && x.ci + '|' + x.si === TRN.manGo);
+    if (i >= 0) TRN.at = i;
+    TRN.manGo = '';
+  }
   const M = TRN.man,
     P = trPages(),
     p = P[TRN.at] || P[0],
@@ -9491,7 +9497,7 @@ function trIndex() {
   const idx = [];
   TRN.res.resources.forEach((r) => (r.sections || []).forEach((s, i) => idx.push({ w: r.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), go: { doc: r.id, i } })));
   Object.keys(TRN.res.sidework || {}).forEach((d) => TRN.res.sidework[d].forEach((t) => idx.push({ w: 'Side Work · ' + d, t: t[0], x: t[1], go: { doc: 'sidework', i: 0 } })));
-  TRN.res.manual.forEach((c) => c.sections.forEach((s) => idx.push({ w: 'Employee Manual · ' + c.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), go: { man: 1 } })));
+  TRN.res.manual.forEach((c, ci) => c.sections.forEach((s, si) => idx.push({ w: 'Employee Manual · ' + c.title, t: s.title, x: s.b.filter((b) => typeof b === 'string').map(trStrip).join(' '), go: { man: ci + '|' + si } })));
   (data.links || []).forEach((l) => idx.push({ w: 'Documents', t: l.name, x: l.tier || '', go: { link: l.id } }));
   (data.recipes || []).forEach((r) => idx.push({ w: r.type === 'Prep' ? 'Prep Recipe Book' : 'Drink Build Menu', t: r.name, x: [r.cat, r.size, (r.ing || []).join(' '), (r.steps || []).join(' '), r.notes].join(' '), go: { recipe: r.id } }));
   return (TRN.idx = idx);
@@ -9522,7 +9528,7 @@ function trSearch() {
     return o;
   };
   box.innerHTML = hits.length
-    ? `<div class="card">${hits.map(({ e }) => `<button class="row rb trhit" ${e.go.recipe ? `data-recipe="${trEsc(e.go.recipe)}"` : e.go.link ? `data-tr="doclink" data-id="${trEsc(e.go.link)}"` : e.go.man ? 'data-trsub="manual"' : `data-tr="doc" data-id="${trEsc(e.go.doc)}" data-i="${e.go.i}"`}><div class="txt"><div class="trw">${trEsc(e.w)}</div><b>${snip(e.t)}</b><div class="sub">${snip(e.x)}</div></div></button>`).join('')}</div>`
+    ? `<div class="card">${hits.map(({ e }) => `<button class="row rb trhit" ${e.go.recipe ? `data-recipe="${trEsc(e.go.recipe)}"` : e.go.link ? `data-tr="doclink" data-id="${trEsc(e.go.link)}"` : e.go.man ? `data-trsub="manual" data-man="${e.go.man}"` : `data-tr="doc" data-id="${trEsc(e.go.doc)}" data-i="${e.go.i}"`}><div class="txt"><div class="trw">${trEsc(e.w)}</div><b>${snip(e.t)}</b><div class="sub">${snip(e.x)}</div></div></button>`).join('')}</div>`
     : `<p class="sub">Nothing matches. Try fewer or different words.</p>`;
 }
 function trToday() {
@@ -9742,6 +9748,7 @@ document.addEventListener('click', async (e) => {
     if (TRN.g && !TRN.g.loading && gTimer) gradeSave(false).catch((err) => toast('Not saved – ' + err.message));
     TRN.g = null;
     TRN.sub = d.trsub;
+    TRN.manGo = d.man || ''; // a search result opens the manual at that section
     TRN.doc = null;
     save('pt-trsub', TRN.sub);
     if (tab !== 'tests') tab = 'tests';
@@ -9794,6 +9801,7 @@ document.addEventListener('click', async (e) => {
       TRN.doc = { id: d.id };
       TRN.edit = null;
       TRN.sub = 'res';
+      if (tab !== 'tests') tab = 'tests'; // opened from Search on another tab
       TRN.jump = d.i ? Number(d.i) : null;
       window.scrollTo(0, 0);
     } else if (a === 'doclink') {
@@ -14379,6 +14387,11 @@ document.addEventListener('click', async (e) => {
     sheet = null;
     const id = 'dm-' + [data.meId, d.dm].sort().join('-');
     chat.msgs = [];
+    if (tab !== 'chat') {
+      tab = 'chat'; // tapped from Search on another tab
+      save('pt-tab', tab);
+      window.scrollTo(0, 0);
+    }
     openChat(id, d.dmname);
     return;
   }
