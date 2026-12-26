@@ -1,7 +1,7 @@
 # Design rules: the new look (Dec 2026)
 
-Read this before changing any screen. The new look is off unless a phone turns it on:
-Settings › New look (Master admins), or open the app with `?look=new` (`?look=old` goes back).
+Read this before changing any screen. Every Peregrine phone uses the new look (`lookPhone()` in app.js, since Dec 26, 2026).
+Computers and iPads, and other shops' apps, still turn it on themselves: Settings › New look (Master admins), or `?look=new` (`?look=old` goes back).
 
 ## Where it lives
 - `app.js`: everything sits behind `NL()`. Search for "The new look". Phone bar `nlBar`, Find `nlFind`, Today `nlToday`, lists `nlLists`.

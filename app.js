@@ -4105,6 +4105,9 @@ function pickSheet(kind) {
 /* ---------- push notifications ---------- */
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const pushNeedsHome = () => isIOS() && !standalone();
+/** Peregrine phones always get the new look (Dec 26, 2026), whatever was picked before. Computers and iPads keep their own
+    choice in Settings, and other shops' apps (no PT_HOME) aren't touched. To undo, make this return false. */
+const lookPhone = () => !!window.PT_HOME && (/iphone/i.test(navigator.userAgent) || (/android/i.test(navigator.userAgent) && /mobile/i.test(navigator.userAgent)));
 const deviceKind = () =>
   /iphone/i.test(navigator.userAgent)
     ? 'iPhone'
@@ -11962,7 +11965,7 @@ function viewSettings() {
     ]
       .map(([k, n]) => `<button data-theme="${k}" aria-pressed="${theme() === k}">${n}</button>`)
       .join('')}</div>
-    ${data.master || load('pt-look') ? `<h2>New look (only on this ${deviceKind()})</h2><div class="seg"><button data-look="old" aria-pressed="${!NL()}">Current look</button><button data-look="new" aria-pressed="${NL()}">New look</button></div><p class="sub" style="margin:-4px 4px 12px">A preview of the redesign. Nobody else sees it.</p>` : ''}
+    ${!lookPhone() && (data.master || load('pt-look')) ? `<h2>New look (only on this ${deviceKind()})</h2><div class="seg"><button data-look="old" aria-pressed="${!NL()}">Current look</button><button data-look="new" aria-pressed="${NL()}">New look</button></div><p class="sub" style="margin:-4px 4px 12px">A preview of the redesign. Nobody else sees it.</p>` : ''}
     ${mgr() ? loadsCard() : ''}
     <h2>${esc(data.me.name)} · ${esc(data.me.role)}</h2><div class="card"><div class="row"><div class="txt sub">Signed in on this ${deviceKind()}.${!standalone() && !wide() ? ' Tip: add this app to your home screen.' : ''}</div><button class="btn sm" data-signout>Sign out</button></div></div>
     ${poweredLine()}`;
@@ -12693,7 +12696,7 @@ const tabLit = (k, sub) => {
    Everything it changes sits behind NL(): the 5-button phone bar, Find, the shift timeline on Today and the list screen.
    Colors, type and spacing are the :root[data-look='new'] section at the end of app.css. The shop iPad gets its own version, Bar Board, further down. ===== */
 function NL() {
-  return load('pt-look') === 'new' && !shop();
+  return (lookPhone() || load('pt-look') === 'new') && !shop();
 }
 try {
   const q = new URLSearchParams(location.search).get('look');
@@ -13062,7 +13065,7 @@ function nlLists(c, cl, title, rows, hist) {
 /* ===== The new look on the shop iPad: Bar Board. Dark, big tiles you can read from across the bar. A slim rail (a bottom
    bar when the iPad is upright) keeps every screen one tap away; less-used ones are tiles under More. Turned on for one iPad in its
    Settings. Settings › Look › Light still gives a light board. ===== */
-const NX = () => load('pt-look') === 'new',
+const NX = () => (lookPhone() && !shop()) || load('pt-look') === 'new',
   BB = () => NX() && shop();
 /** What the rail shows: [key, short name]. Resource groups live under More. */
 const bbTabs = () =>
