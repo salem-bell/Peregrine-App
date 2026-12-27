@@ -1776,8 +1776,8 @@ function tickLabor() {
   const F = data && data.floor;
   if (!F || tab !== 'today') return;
   const now = Date.now(),
-    el = document.querySelector('[data-labor]');
-  if (el) el.textContent = money(F.cost + (F.rate * Math.max(0, now - new Date(F.at))) / 36e5, true);
+    tot = money(F.cost + (F.rate * Math.max(0, now - new Date(F.at))) / 36e5, true);
+  document.querySelectorAll('[data-labor]').forEach((el) => (el.textContent = tot)); // a computer shows it twice: the top panel and Labor now
   const nowEl = document.querySelector('[data-labornow]');
   if (nowEl) nowEl.textContent = money(laborNow(F), true);
   document.querySelectorAll('[data-hsince]').forEach((e) => {
@@ -1926,7 +1926,10 @@ function viewToday() {
     const hid = L.hidden || []; // default tiles and sections removed in edit mode
     const tOrder = (L.tiles || []).filter((id) => tiles.some((t) => t[0] === id)).concat(tiles.map((t) => t[0]).filter((id) => (L.tiles || []).indexOf(id) < 0)),
       ids = Object.keys(S),
-      order = (L.order || []).filter((id) => ids.indexOf(id) >= 0).concat(ids.filter((id) => (L.order || []).indexOf(id) < 0)),
+      kept = (L.order || []).filter((id) => ids.indexOf(id) >= 0),
+      fresh = ids.filter((id) => kept.indexOf(id) < 0),
+      // a layout saved before "Your shift" existed gets it on top, like the phone, not at the very bottom
+      order = fresh.filter((id) => id === 'line').concat(kept, fresh.filter((id) => id !== 'line')),
       W = L.w || {};
     const sec = (id) => {
       const z = dashSize(L, id),
@@ -1940,7 +1943,7 @@ function viewToday() {
       nlHead = NL() && !DASH.edit ? nlDeskHead(next, search + editBtn) : '',
       topHints = NL() ? hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '') : hints;
     return `${nlHead || `<div class="dhead"><div><h1>${hi}, ${esc(first(d.me.name))}</h1><div class="sub">${esc(pd(T()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div><div class="dtools">${DASH.edit ? '' : search + expense}${editBtn}</div></div>`}
-    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : topHints + (NL() || underL2() ? flightCard() : '')}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
+    ${DASH.edit ? '<div class="hint">Drag tiles and sections to move them. Size buttons on each section: ◻ square · ▭ wide · ▬ full width · ▯ tall · – just the heading · ✕ remove. Bring removed ones back, or add other screens, at the bottom.' + (load('pt-dash') ? ' <button class="linkbtn" data-dashreset>Reset the layout</button>' : '') + '</div>' : topHints + (NL() || underL2() ? flightCard() : '') + (NL() ? nlQuick() : '')}<div class="dstats ${DASH.edit ? 'editing' : ''}" data-dbox="tiles">${tOrder.filter((id) => hid.indexOf('t:' + id) < 0).map((id) => tiles.find((t) => t[0] === id)[1]).join('')}</div>
     <div class="dgrid ${DASH.edit ? 'editing' : ''}">${order.filter((id) => S[id].replace(/\s/g, '') && hid.indexOf('c:' + id) < 0).map(sec).join('')}</div>
     ${DASH.edit ? dashAddPicker(L, hid.map((h) => ({ h, n: h[0] === 't' ? ((tiles.find((t) => 't:' + t[0] === h) || [])[2] || '') + ' (number)' : NAMES[h.slice(2)] || '' })).filter((x) => x.n && x.n !== ' (number)')) : ''}`;
   }
@@ -11889,6 +11892,7 @@ function viewMore() {
     setup: viewSetup,
     team: () => (mgr() ? viewTeam() : viewMoreList()),
     pay: () => (payCan() ? viewPay() : viewMoreList()),
+    find: () => (NL() ? nlFind() : viewMoreList()), // a computer's Find, from the side menu (phones have the tab)
     flight: () => (flightOn() ? viewFlight() : viewMoreList()),
     hubbar: () => (NL() && lead() ? nlHubView('hubbar') : viewMoreList()),
     hubteam: () => (NL() && lead() ? nlHubView('hubteam') : viewMoreList()),
@@ -12788,7 +12792,7 @@ function nlBar(badge) {
 }
 /** On one of the five buttons' own screens there's nothing to go back to, so the top bar's Back steps aside. */
 const nlRoot = () =>
-  (NL() && wide() && !SRCH.open && !CK.open && !HO.open && !recSel && !recEdit && !(tab === 'chat' && chat.open) && !((tab === 'mgr') && moreView) && !(tab === 'more' && /^(push|reminders|widget)$/.test(moreView)) && !(tab === 'lists' && CLE.on)) ||
+  (NL() && wide() && !SRCH.open && !CK.open && !HO.open && !recSel && !recEdit && !(tab === 'chat' && chat.open) && !((tab === 'mgr') && moreView) && !(tab === 'more' && /^(push|reminders|widget|hub.*|flight)$/.test(moreView)) && !(tab === 'lists' && CLE.on)) ||
   NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && !(tab === 'lists' && NAV.length && /^(hub|flight)/.test(NAV[NAV.length - 1].moreView)) && nlTabs().some((t) => t[0] === tab);
 const nlRow = (attrs, ic, label, extra) =>
   `<button class="nl-row" ${attrs}>${ic ? nlSvg(ic, 22) : ''}<span class="nl-t">${label}</span>${extra ? `<span class="pill warn">${extra}</span>` : ''}</button>`;
@@ -12804,7 +12808,7 @@ function nlFind() {
     train = trainAny(),
     tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0;
   return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}Search recipes, lists, people</button></div>
-    ${underL2() && train ? group('Your training', nlTrainRows()) : ''}
+    <div class="nl-find">${underL2() && train ? group('Your training', nlTrainRows()) : ''}
     ${flightOn() ? nlRow('data-more="flight"', 'flight', flightName()) : ''}
     ${group('On the bar', [
       Number(data.version) >= 5.04 && on('recipes') && more('recipes', 'Recipes'),
@@ -12840,7 +12844,7 @@ function nlFind() {
       train && toTab('tests', 'Training and manual', tr || ''),
       more('settings', 'Settings'),
     ])}
-    ${poweredLine()}`;
+    </div>${poweredLine()}`;
 }
 /* Leads and Managers: two shortcuts on Today, each opening a short menu of big buttons. Everything in them is in Find too. */
 function nlHubs() {
@@ -13175,7 +13179,7 @@ function nlSide(badge) {
     m = (ok, k, name, n) => ok && btn(`data-more="${k}"`, k, name, tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))), n),
     g = (name, xs) => ((xs = xs.filter(Boolean)), xs.length ? `${name ? `<div class="nl-sg">${name}</div>` : ''}${xs.join('')}` : ''),
     ho = (data.handoffs || []).filter((h) => !h.read).length;
-  return `${g('', [t('today'), t('schedule'), t('chat'), t('lists')])}
+  return `${g('', [btn('data-tab="today"', 'today', 'Today', tab === 'today' || (tab === 'more' && /^(hub|flight)/.test(moreView)), badge.today), t('schedule'), t('chat'), t('lists'), btn('data-more="find"', 'more', 'Find', tab === 'more' && moreView === 'find')])}
     ${g('Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
     ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
     ${g(mgr() ? 'Manage' : 'Lead tools', [t('mgr'), t('numbers'), t('expense')])}
@@ -16162,7 +16166,7 @@ function dashScreens() {
     out = [];
   document.querySelectorAll('#tabs [data-tab], #tabs [data-more]').forEach((b) => {
     const k = b.dataset.tab ? 'tab:' + b.dataset.tab : 'more:' + b.dataset.more;
-    if (seen[k] || /^tab:(today|more)$/.test(k)) return;
+    if (seen[k] || /^(tab:(today|more)|more:find)$/.test(k)) return;
     seen[k] = 1;
     const ic = (b.querySelector('.ic') || {}).textContent || '',
       n = [...b.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim() || b.getAttribute('aria-label') || '';
@@ -16264,7 +16268,7 @@ document.addEventListener('mouseover', (e) => {
     return;
   }
   const k = b.dataset.tab ? 'tab:' + b.dataset.tab : 'more:' + b.dataset.more;
-  if ((box && box.dataset.k === k) || /^tab:(today|more)$/.test(k) || /^more:(settings)$/.test(k) || b.getAttribute('aria-current') === 'page') return;
+  if ((box && box.dataset.k === k) || /^tab:(today|more)$/.test(k) || /^more:(settings|find)$/.test(k) || b.getAttribute('aria-current') === 'page') return;
   clearTimeout(peekT);
   peekT = setTimeout(() => {
     const h = pvBox(k);
