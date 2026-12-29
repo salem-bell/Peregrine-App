@@ -41,6 +41,12 @@ A shop with its own brand color gets all of these worked out from that color in 
 - Anything in those menus, and every schedule page, must also be in Find (`nlFind`). `data-schedgo` opens one part of the Schedule tab.
 - Trainee and Level I (`underL2`): `trainRow` is the second line of the Flightpath tile in both looks, and training is first in Find.
 
+## Manager pages on a phone
+- Manage is tiles from `mgrGroups()`, one screen, no scrolling. A new manager page goes in that list; its group is also the row of links under each page's title (`mgrSibs`).
+- One part of a page at a time: `pgSeg(page, items)` draws the buttons, `pgAt` says which is showing. Long reference blocks use `pgFold`.
+- All of it sits behind `phm()`. A computer shows every part.
+- The computer's side menu never opens anything on hover.
+
 ## Bar Board
 - One solid gold button: Clock in / out. The cream strip is for unread messages only.
 - Tiles are at least 150px tall, checklist rows 84px, nothing under 13px.

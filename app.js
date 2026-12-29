@@ -2478,6 +2478,8 @@ document.addEventListener(
   (e) => {
     const b = e.target.closest && e.target.closest('[data-more], [data-tab]');
     if (b) reqPre = b.dataset.reqpre || ''; // any other way into a screen starts the form fresh
+    if (b && b.dataset.more) PG[b.dataset.more] = reqPre && b.dataset.more === 'requests' ? 'new' : ''; // a page opens on its first part
+    if (b && (b.dataset.tab === 'schedule' || b.dataset.more === 'sched')) (schedDow = null), (PG.sched = '');
     if (b && b.dataset.more === 'reports') REP.back = b.dataset.repback || ''; // opened from Financial: Back goes there
   },
   true
@@ -2507,9 +2509,10 @@ function viewSchedule() {
     document.body.classList.remove('wide');
     return `<h1>${can('schedView') ? 'Schedule' : 'My shifts'}</h1>${seg}${viewMyShifts()}`;
   }
-  return viewScheduleBuild(seg);
+  return viewScheduleBuild(phm() ? mgrSibs('sched') + seg0 : seg);
 }
 function viewScheduleBuild(seg) {
+  const SP = [['day', 'One day'], ['week', 'Whole week']].concat(mgr() ? [['hours', 'Hours']] : []); // the phone's parts
   const [lo, hi] = weekBounds();
   if (!week || week < lo || week > hi) week = monday(T());
   needFrom(week); // paging back past what's loaded fetches that week (shifts appear when it arrives)
@@ -2525,12 +2528,13 @@ function viewScheduleBuild(seg) {
           : 'Week of ' + shortDay(week);
   const nav = `<div class="weeknav"><button class="btn sm" data-week="-7" ${week <= lo ? 'disabled' : ''} aria-label="Previous week">‹</button><div><b>${label}</b><div class="sub">${shortDay(days[0])} – ${shortDay(days[6])}</div></div><button class="btn sm" data-week="7" ${week >= hi ? 'disabled' : ''} aria-label="Next week">›</button></div>`;
   const mineOnly = schedMine && !mgr();
+  const PH = phm();
   const dayCard = (d) => {
     const list = shiftsOn(d).filter((s) => !mineOnly || s.name === data.me.name);
     const offs = can('schedView')
       ? (data.requests || []).filter((q) => offOn(q, d) && q.status === 'Approved').map((q) => first(q.from))
       : [];
-    return `<h2 ${d === T() ? 'id="todayh" class="today-h"' : ''}>${dayName(d)}${d !== T() && d !== plus(T(), 1) ? '' : ' · ' + shortDay(d)}</h2><div class="card">
+    return `<h2 ${d === T() ? (PH && pgAt('sched', SP) === 'day' ? 'class="today-h"' : 'id="todayh" class="today-h"') : ''}>${dayName(d)}${d !== T() && d !== plus(T(), 1) ? '' : ' · ' + shortDay(d)}</h2><div class="card">
       ${
         list
           .map((s) => {
@@ -2576,6 +2580,24 @@ function viewScheduleBuild(seg) {
   const tools = can('schedView')
     ? `<div class="btns" style="margin:10px 0 4px">${pubBtn}${can('schedEdit') ? '<button class="btn sm" data-copyweek>Copy last week here</button><button class="btn sm" data-clearweek>Clear this week</button>' : ''}</div>`
     : '';
+  if (PH) {
+    const at = pgAt('sched', SP),
+      dow = schedDow == null ? (T() >= days[0] && T() <= days[6] ? days.indexOf(T()) : 0) : schedDow,
+      strip = `<div class="daystrip">${days
+        .map((d, i) => {
+          const n = shiftsOn(d).filter(notGone).length;
+          return `<button type="button" data-schedday="${i}" aria-pressed="${i === dow}" class="${d === T() ? 'now' : ''}" aria-label="${esc(shortDay(d))}, ${n} shift${n === 1 ? '' : 's'}"><span>${pd(d).toLocaleDateString(undefined, { weekday: 'short' })}</span><b>${pd(d).getDate()}</b><small>${n || '–'}</small></button>`;
+        })
+        .join('')}</div>`,
+      md = (d) => pd(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      edit = can('schedEdit');
+    return `<h1>Schedule</h1>${seg || ''}${pgSeg('sched', SP)}${nav.replace(`${shortDay(days[0])} – ${shortDay(days[6])}</div>`, `${md(days[0])} – ${md(days[6])}${pend ? '' : ' · Published'}</div>`)}
+    ${mgr() ? '' : `<div class="seg"><button data-mine="0" aria-pressed="${!schedMine}">Everyone</button><button data-mine="1" aria-pressed="${schedMine}">My shifts</button></div>`}
+    ${at === 'day' ? strip : ''}
+    ${pend ? `<div class="pubrow"><span class="sub">${pend} change${pend > 1 ? 's' : ''} the team can't see yet</span>${edit ? '<button class="btn sm go" data-publish>Publish week</button>' : ''}</div>` : ''}
+    ${at === 'day' ? dayCard(days[dow]) : at === 'week' ? days.map(dayCard).join('') : totals || '<div class="card"><div class="empty">No shifts this week yet.</div></div>'}
+    ${at === 'hours' ? '' : `<div class="btns" style="margin:14px 0 4px">${edit ? '<button class="btn sm" data-copyweek>Copy last week</button><button class="btn sm" data-clearweek>Clear week</button>' : ''}${on('availability') ? '<button class="btn sm" data-more="avail">Availability</button>' : ''}</div>`}`;
+  }
   return `<h1>Schedule</h1>${seg || ''}${nav}${can('schedEdit') && pend ? '<p class="sub" style="margin:0 4px 6px">Drafts and changes stay hidden from the team until you publish.</p>' : ''}${mgr() ? '' : `<div class="seg"><button data-mine="0" aria-pressed="${!schedMine}">Everyone</button><button data-mine="1" aria-pressed="${schedMine}">My shifts</button></div>`}
     ${tools}${days.map(dayCard).join('')}${totals}`;
 }
@@ -2922,7 +2944,8 @@ function viewTime() {
   const tot = { s: LS.hours * 60, w: rep.reduce((a, r) => a + r.worked, 0) },
     future = from > today,
     k = 1 + (Number((data.pay || {}).extra) || 0) / 100;
-  const days = [];
+  const TP0 = phm(), // a phone's rows say it shorter, so each stays on one line
+    days = [];
   for (let d = from; d <= to; d = plus(d, 1)) days.push(d);
   const byDay =
     tsMode === 'day'
@@ -2934,11 +2957,13 @@ function viewTime() {
               sh = (LS.hoursByDay[d] || 0) * 60;
             return rowBtn(
               `data-tsday="${d}" class="${d === today ? 'mine' : ''}"`,
-              `<div class="txt"><b>${d === today ? 'Today' : shortDay(d)}</b><div class="sub">${past ? hrs(wh) + ' worked of ' + hrs(sh) + ' scheduled' : hrs(sh) + ' scheduled'}</div></div>${M ? `<span class="money">${past ? money(LW.byDay[d] || 0) : '<span class="sub">' + money(LS.byDay[d] || 0) + ' sched.</span>'}</span>` : ''}<span>›</span>`
+              `<div class="txt"><b>${d === today ? 'Today' : shortDay(d)}</b><div class="sub">${past ? hrs(wh) + (TP0 ? ' of ' : ' worked of ') + hrs(sh) + (TP0 ? '' : ' scheduled') : hrs(sh) + ' scheduled'}</div></div>${M ? `<span class="money">${past ? money(LW.byDay[d] || 0) : '<span class="sub">' + money(LS.byDay[d] || 0) + ' sched.</span>'}</span>` : ''}<span>›</span>`
             );
           })
           .join('')}</div>`;
   const ppl = rep.filter((r) => LS.hoursByPerson[r.name] || r.worked || r.lines.length);
+  const TP = phm() && byDay ? [['days', 'By day'], ['people', 'By person']] : null,
+    tAt = TP && pgAt('time', TP);
   return `${back()}<h1>Time sheets</h1>${nav}${wait}
     <div class="card laborcard"><div class="row lc-top">
       <div class="lc-stat"><b>${future ? '–' : hrs(tot.w)}</b><span class="sub">worked</span></div>
@@ -2946,8 +2971,8 @@ function viewTime() {
       <div class="lc-stat"><b>${hrs(tot.s)}</b><span class="sub">scheduled${M ? ' · ' + money(LS.total) : ''}</span></div></div>
       ${rep.some((r) => r.running) && from <= today && to >= today ? `<div class="row"><div class="txt sub">${rep.filter((r) => r.running).length} on the clock now – worked hours and cost keep counting.</div><span class="pill ok">Live</span></div>` : ''}
       ${!future && M ? `<div class="row"><div class="txt sub">${to < today && LS.total ? money(Math.abs(LW.total - LS.total)) + (LW.total >= LS.total ? ' over' : ' under') + ' the schedule. ' : ''}Hours × wage${k > 1 ? ' + ' + Math.round((k - 1) * 100) + '%' : ''}, overtime included. Estimate.${LW.missing.length || LS.missing.length ? ' No wage set for ' + [...new Set(LW.missing.concat(LS.missing))].map(first).map(esc).join(', ') + '.' : ''}</div></div>` : ''}</div>
-    ${byDay}
-    <h2>People</h2><div class="card">${
+    ${TP ? pgSeg('time', TP) : ''}${tAt === 'people' ? '' : TP ? byDay.replace('<h2>By day</h2>', '') : byDay}
+    ${tAt === 'days' ? '' : `${TP ? '' : '<h2>People</h2>'}<div class="card">${
       ppl
         .map((r) =>
           rowBtn(
@@ -2971,7 +2996,7 @@ function viewTime() {
           )
         )
         .join('') || '<div class="empty">No shifts or punches.</div>'
-    }</div>
+    }</div>`}
     <p class="sub">Late means clocking in more than ${data.lateAfter || 5} minutes after the shift start.${OVER() ? ' Over shift means working more than ' + OVER() + ' minutes past the scheduled shift.' : ''} Anyone still clocked in at night is clocked out automatically and flagged. Approved time off never counts as a no-show.</p>`;
 }
 function punchSheet() {
@@ -4633,18 +4658,21 @@ function viewRequests() {
     preType = pre ? (swapOk ? 'Swap' : 'Cover') : '';
   const mine = all.filter((q) => q.from === data.me.name),
     others = all.filter((q) => q.status !== 'Pending' && q.from !== data.me.name && (mgr() || (can('swaps') && swapReq(q))));
-  return `${back()}<h1>Requests</h1>
-    ${decider ? `<h2>Waiting for you</h2><div class="card">${pend.map(reqRow).join('') || '<div class="empty">All caught up. Nothing to approve.</div>'}</div>${mgr() ? '' : '<p class="sub" style="margin:-4px 4px 10px">You can approve swaps and covers. Time off goes to a manager, and managers hear about each one you decide.</p>'}` : ''}
-    ${open.length ? `<h2>Open shifts</h2><div class="card">${open.map(openShiftRow).join('')}</div>` : ''}
-    <h2>New request</h2><div class="card"><form class="stack" data-form="request">
+  const P = phm() && decider ? [['wait', 'Waiting', pend.length + open.length], ['new', 'New'], ['mine', 'Yours'], ['done', 'Decided']] : null,
+    at = P && pgAt('requests', P),
+    show = (k) => !P || at === k;
+  return `${back()}<h1>Requests</h1>${P ? pgSeg('requests', P) : ''}
+    ${decider && show('wait') ? `<h2>Waiting for you</h2><div class="card">${pend.map(reqRow).join('') || '<div class="empty">All caught up. Nothing to approve.</div>'}</div>${mgr() ? '' : '<p class="sub" style="margin:-4px 4px 10px">You can approve swaps and covers. Time off goes to a manager, and managers hear about each one you decide.</p>'}` : ''}
+    ${open.length && show('wait') ? `<h2>Open shifts</h2><div class="card">${open.map(openShiftRow).join('')}</div>` : ''}
+    ${show('new') ? `<h2>New request</h2><div class="card"><form class="stack" data-form="request">
       <label class="f">What<select name="type"><option>Time off</option><option ${preType === 'Swap' ? 'selected' : ''} value="Swap">Swap (trade shifts with someone)</option><option value="Cover" ${preType === 'Cover' ? 'selected' : ''}>Cover (post my shift for pickup)</option></select></label>
       ${myShifts.length ? `<label class="f" data-reqshift ${preType ? '' : 'hidden'}>Your shift<select name="shift"><option value="">Pick a shift</option>${myShifts.map((x) => `<option value="${esc(x.id)}" data-date="${esc(x.date)}" ${pre && pre.id === x.id ? 'selected' : ''}>${esc(shortDay(x.date))} · ${t12(x.start)}–${t12(x.end)}</option>`).join('')}</select></label>` : ''}
       ${swapOk ? `<label class="f" data-reqwith ${preType === 'Swap' ? '' : 'hidden'}>Swap for<select name="withShift"><option value="">Pick their shift</option>${theirShifts.map((x) => `<option value="${esc(x.id)}">${esc(first(x.name))} · ${esc(shortDay(x.date))} · ${t12(x.start)}–${t12(x.end)}</option>`).join('')}</select><span class="sub">When it's approved, the schedule updates and both of you are told. Check with them first.</span></label>` : ''}
       <label class="f" data-reqdate ${pre ? 'hidden' : ''}>First day<input name="date" type="date" min="${T()}" value="${pre ? pre.date : plus(T(), 1)}"></label>
       <label class="f" data-reqthru ${preType ? 'hidden' : ''}>Last day<input name="until" type="date" min="${T()}"><span class="sub">Leave blank for one day.</span></label>
-      <label class="f">Details<textarea name="details" maxlength="1000" placeholder="Anything a manager should know (optional for swaps and covers)"></textarea></label><button class="btn go">${mgr() ? 'Send' : 'Send to managers'}</button>${mgr() ? '<p class="sub">Your own time off is approved right away.</p>' : ''}</form></div>
-    <h2>Yours</h2><div class="card">${mine.map(reqRow).join('') || '<div class="empty">Nothing yet. Need a day off, a swap, or someone to cover? Use the form above.</div>'}</div>
-    ${others.length ? `<h2>Recently decided</h2><div class="card">${others.map(reqRow).join('')}</div>` : ''}
+      <label class="f">Details<textarea name="details" maxlength="1000" placeholder="Anything a manager should know (optional for swaps and covers)"></textarea></label><button class="btn go">${mgr() ? 'Send' : 'Send to managers'}</button>${mgr() ? '<p class="sub">Your own time off is approved right away.</p>' : ''}</form></div>` : ''}
+    ${show('mine') ? `<h2>Yours</h2><div class="card">${mine.map(reqRow).join('') || `<div class="empty">Nothing yet. Need a day off, a swap, or someone to cover? Use ${P ? 'New' : 'the form above'}.</div>`}</div>` : ''}
+    ${(P ? at === 'done' : others.length) ? `<h2>Recently decided</h2><div class="card">${others.map(reqRow).join('') || '<div class="empty">Nothing decided in the last two weeks.</div>'}</div>` : ''}
     <p class="sub">Regular times you can't work go under <button class="lnk" data-more="avail">Availability</button>.</p>`;
 }
 
@@ -6022,7 +6050,8 @@ function viewPay() {
     : PAY.err
       ? `<div class="card"><div class="row"><div class="txt"><b>Couldn't load payroll</b><div class="sub">${esc(PAY.err)}</div></div><button class="btn sm" data-payreload>Try again</button></div></div>`
       : '<div class="hint">Working out payroll…</div>';
-  return `${back()}<h1>Payroll</h1>${nav}${D && mgr() ? payPaidBar(D) : ''}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
+  const early = phm() && D && !D.paid && T() < D.to; // nothing to do yet: on a phone the numbers come first
+  return `${back()}<h1>Payroll</h1>${nav}${D && mgr() && !early ? payPaidBar(D) : ''}${seg}${D && PAY.busy ? '<div class="hint">Updating…</div>' : ''}${body}`;
 }
 /** Mark as paid: once payroll is run, the pay period's numbers are kept as they are and reports use them (server 5.29+). */
 function payPaidBar(D) {
@@ -6062,6 +6091,32 @@ function paySummary(D) {
     `<tr${tot ? ' class="paytot"' : ''}><th scope="row" style="text-align:left">${tot ? 'Total' : esc(p.name)}${tot ? '' : '<small>' + [p.salaryYear ? 'Salary' : '', p.never ? 'Never tipped' : '', !p.salaryYear && p.minPay ? 'Min. ' + pm(p.minPay) + '/tipped h' : ''].filter(Boolean).join(' · ') + '</small>'}</th><td>${ph(p.hours)}<small>${ph(p.tippedH)} tipped${p.otH > 0.004 ? ' · ' + ph(p.otH) + ' OT' : ''}</small></td>${showSal ? `<td>${pm(p.salary)}${tot || !p.salaryYear ? '' : '<small>' + pm(p.salaryYear).replace(/\.00$/, '') + '/yr</small>'}</td>` : ''}<td>${p.salaryYear && !tot ? '—' : pm(p.reg)}${tot || !p.rate || p.salaryYear ? '' : '<small>@ ' + pm(p.rate) + '</small>'}</td>${showOt ? `<td>${pm(p.otPay)}</td>` : ''}<td>${pm(p.tips)}</td>${showTop ? `<td>${pm(p.topUp)}</td>` : ''}<td><b>${pm(p.pay)}</b></td>${showRe ? `<td>${pm(p.reimb)}</td><td><b>${pm(p.payout)}</b></td>` : ''}<td>${p.hours ? pm(p.pay / p.hours) : '—'}</td></tr>`;
   const C = D.check,
     ok = Math.abs(C.diff) < 0.01;
+  const paySend = `${rowBtn('data-paycsv', '<div class="txt"><b>Download spreadsheet (CSV)</b><div class="sub">Summary and every shift, opens in Excel or Google Sheets</div></div><span>↓</span>')}
+      ${D.canWorkbook ? `<div class="row"><div class="txt"><b>Payroll workbook</b><div class="sub">${D.workbook ? 'A Google Sheets copy is in the Payroll folder. Update it after changing tips or punches.' : 'Make the Google Sheets copy in the Payroll folder (it is also made by itself the morning after the pay period ends).'}</div></div>${D.workbook ? `<a class="btn sm" href="${esc(D.workbook)}" target="_blank" rel="noopener">Open</a>` : ''}<button class="btn sm" data-paywb ${PAY.saving === 'workbook' ? 'disabled' : ''}>${PAY.saving === 'workbook' ? 'Working…' : D.workbook ? 'Update' : 'Make'}</button></div>` : ''}`,
+    payHow = `Hours × wage${showSal ? `, or a salary split over ${D.perYear % 1 ? D.perYear.toFixed(1) : D.perYear} pay periods a year (salaried: no overtime)` : ''}. Each day's tips are split among that day's tipped shifts (${(D.shiftTypes || []).filter((t) => D.tipTypes.indexOf(t.toLowerCase()) >= 0).map(esc).join(', ') || 'none'}) by hours worked. Anyone with a minimum pay per tipped hour is topped up to it. Overtime: hours past ${D.ot.day ? D.ot.day + ' a day or ' : ''}${D.ot.week} a week (Mon–Sun) add ${Math.round((D.ot.rate - 1) * 100)}% of the wage on top. Before taxes. Missed paid rest breaks are added as time worked.`;
+  if (phm()) {
+    const who = (p) => {
+      const more = [
+        p.salaryYear ? 'Salary ' + pm(p.salary) + ' (' + pm(p.salaryYear).replace(/\.00$/, '') + '/yr)' : 'Wages ' + pm(p.reg) + (p.rate ? ' at ' + pm(p.rate) + '/h' : ''),
+        p.otPay > 0.004 ? 'Overtime extra ' + pm(p.otPay) + ' (' + ph(p.otH) + ' h)' : '',
+        'Tips ' + pm(p.tips) + ' over ' + ph(p.tippedH) + ' tipped hours' + (p.never ? ' (never tipped)' : ''),
+        p.topUp > 0.004 ? 'Minimum pay top-up ' + pm(p.topUp) : '',
+        !p.salaryYear && p.minPay ? 'Minimum ' + pm(p.minPay) + ' per tipped hour' : '',
+        p.reimb > 0.004 ? 'Reimbursed ' + pm(p.reimb) + ', payout ' + pm(p.payout) : '',
+        p.hours ? 'Works out to ' + pm(p.pay / p.hours) + ' an hour' : '',
+      ].filter(Boolean);
+      const k = 'pay-' + p.name;
+      return `${rowBtn(`data-pgfold="${esc(k)}" aria-expanded="${!!PGF[k]}"`, `<div class="txt"><b>${esc(p.name)}</b><div class="sub">${ph(p.hours)} h${p.tips > 0.004 ? ' · tips ' + pm(p.tips) : ''}</div></div><b>${pm(p.pay)}</b><span>${PGF[k] ? '▾' : '›'}</span>`)}${PGF[k] ? `<div class="row"><div class="txt sub">${more.join('<br>')}</div></div>` : ''}`;
+    };
+    return `${warn.length ? `<div class="card paywarn">${warn.map((w) => `<div class="row"><div class="txt sub">⚠︎ ${w}</div></div>`).join('')}</div>` : ''}
+    <div class="paystats">${[['Total pay', pm(T0.pay)], ['Hours', ph(T0.hours)], ['Tips paid out', pm(T0.tips)], [showRe ? 'Payout incl. reimb.' : 'Tipped hours', showRe ? pm(T0.payout) : ph(T0.tippedH)]].map(([k, v]) => `<div class="card"><div class="sub">${k}</div><b>${v}</b></div>`).join('')}</div>
+    <div class="card">${L.map(who).join('') || '<div class="empty">No finished shifts in this pay period yet.</div>'}</div>
+    ${D.reimb.length ? pgFold('payreimb', 'Reimbursements', D.reimb.map((r) => `<div class="row"><div class="txt"><b>${esc(r.name)} · ${pm(r.amount)}</b><div class="sub">${esc(r.type)}</div></div></div>`).join('')) : ''}
+    ${pgFold('paytip', 'Tip check', `<div class="row"><div class="txt">Tips entered</div><b>${pm(C.tipsIn)}</b></div><div class="row"><div class="txt">Tips paid out</div><b>${pm(C.tipsOut)}</b></div>`, `<span class="pill ${ok ? 'ok' : 'warn'}">${ok ? 'Matches' : pm(C.diff)}</span>`)}
+    ${pgFold('paysend', 'Download or send', paySend)}
+    ${pgFold('payhow', 'How pay is worked out', `<div class="row"><div class="txt sub">${payHow}</div></div>`)}
+    ${mgr() && !D.paid && T() < D.to ? payPaidBar(D) : ''}`;
+  }
   return `${warn.length ? `<div class="card paywarn">${warn.map((w) => `<div class="row"><div class="txt sub">⚠︎ ${w}</div></div>`).join('')}</div>` : ''}
     <div class="paystats">${[
       ['Total pay', pm(T0.pay)],
@@ -6082,10 +6137,9 @@ function paySummary(D) {
       <div class="row"><div class="txt">Tips paid out</div><b>${pm(C.tipsOut)}</b></div>
       <div class="row"><div class="txt">Difference</div><span class="pill ${ok ? 'ok' : 'warn'}">${ok ? 'Matches' : pm(C.diff)}</span></div></div>
     <h2>Send it on</h2><div class="card">
-      ${rowBtn('data-paycsv', '<div class="txt"><b>Download spreadsheet (CSV)</b><div class="sub">Summary and every shift, opens in Excel or Google Sheets</div></div><span>↓</span>')}
-      ${D.canWorkbook ? `<div class="row"><div class="txt"><b>Payroll workbook</b><div class="sub">${D.workbook ? 'A Google Sheets copy is in the Payroll folder. Update it after changing tips or punches.' : 'Make the Google Sheets copy in the Payroll folder (it is also made by itself the morning after the pay period ends).'}</div></div>${D.workbook ? `<a class="btn sm" href="${esc(D.workbook)}" target="_blank" rel="noopener">Open</a>` : ''}<button class="btn sm" data-paywb ${PAY.saving === 'workbook' ? 'disabled' : ''}>${PAY.saving === 'workbook' ? 'Working…' : D.workbook ? 'Update' : 'Make'}</button></div>` : ''}
+      ${paySend}
     </div>
-    <p class="sub" style="margin:10px 4px">Hours × wage${showSal ? `, or a salary split over ${D.perYear % 1 ? D.perYear.toFixed(1) : D.perYear} pay periods a year (salaried: no overtime)` : ''}. Each day's tips are split among that day's tipped shifts (${(D.shiftTypes || []).filter((t) => D.tipTypes.indexOf(t.toLowerCase()) >= 0).map(esc).join(', ') || 'none'}) by hours worked. Anyone with a minimum pay per tipped hour is topped up to it. Overtime: hours past ${D.ot.day ? D.ot.day + ' a day or ' : ''}${D.ot.week} a week (Mon–Sun) add ${Math.round((D.ot.rate - 1) * 100)}% of the wage on top. Before taxes. Missed paid rest breaks are added as time worked.</p>`;
+    <p class="sub" style="margin:10px 4px">${payHow}</p>`;
 }
 function payTipsView(D) {
   const today = T(),
@@ -7366,6 +7420,11 @@ function viewSetup() {
     .join('')}
     ${on('recipes') ? rowBtn('data-more="recipes"', '<div class="txt"><b>Recipes</b><div class="sub">Drinks and prep – edit them in the recipe book.</div></div><span>›</span>') : ''}
     ${rowBtn('data-more="team"', '<div class="txt"><b>Team, roles & wages</b><div class="sub">People, sign-in codes and hourly wages.</div></div><span>›</span>')}</div>`;
+  if (phm()) {
+    const SP = [left.length && ['todo', 'To do', left.length], ['settings', 'Settings'], ['content', 'Lists'], ['drive', 'Drive']].filter(Boolean),
+      at = pgAt('setup', SP);
+    return `${back()}<h1>Shop setup</h1>${pgSeg('setup', SP)}${at === 'todo' ? `<div class="card">${left.map((p) => rowBtn(`data-setup="go" data-go="${esc(p.go)}"`, `<div class="txt"><b>${esc(p.label)}</b><div class="sub">${esc(p.hint)}</div></div><span>›</span>`)).join('')}</div><p class="sub">${P.length - left.length} of ${P.length} parts of setup are done.</p>` : at === 'settings' ? groups : at === 'content' ? content : drive}`;
+  }
   return `${back()}<h1>Shop setup</h1><p class="sub" style="margin:-4px 4px 10px">Everything here is written into ${esc(data.name || 'this shop')}'s sheet. Changes reach the team within a few minutes.</p>
     ${prog}${drive}<h2>Settings</h2>${groups}${content}`;
 }
@@ -7506,8 +7565,12 @@ document.addEventListener('click', async (e) => {
   }
   if (d.setup === 'go') {
     const go = d.go;
+    if (phm()) {
+      PG.setup = go === 'docs' || go === 'folders' ? 'drive' : 'settings'; // the part of the page the button or form is on
+      render();
+    }
     if (go === 'docs') return document.querySelector('[data-setup="docs"]').click();
-    if (go === 'folders') return b.ownerDocument.querySelector('[data-setup="folders"]').click();
+    if (go === 'folders') return document.querySelector('[data-setup="folders"]').click();
     if (go === 'team' || go === 'recipes') {
       moreView = go;
       window.scrollTo(0, 0);
@@ -8646,6 +8709,8 @@ function viewMaster() {
       const ks = L.filter((f) => f.group === g).map((f) => f.key),
         n = ks.filter((k) => on(k)).length,
         st = n === ks.length ? 'true' : n ? 'mixed' : 'false';
+      if (phm())
+        return pgFold('feat-' + g, esc(g), `${note[g] ? `<div class="row"><div class="txt sub">${note[g]}</div></div>` : ''}${L.filter((f) => f.group === g).map((f) => `<div class="row"><div class="txt"><b>${esc(f.name)}</b><div class="sub">${esc(f.desc)}</div></div><button class="tgl" data-feat="${esc(f.key)}" aria-pressed="${on(f.key)}" aria-label="${esc(f.name)}"><i></i></button></div>`).join('')}`, `<span class="sub">${n === ks.length ? 'All on' : n ? n + ' of ' + ks.length : 'Off'}</span><button class="tgl" data-featgrp="${esc(g)}" aria-pressed="${st}" aria-label="Whole ${esc(g)} section"><i></i></button>`);
       return `<h2 class="mgrp"><span>${esc(g)}</span><span class="mgrpsw"><span class="sub">${n === ks.length ? 'All on' : n ? n + ' of ' + ks.length + ' on' : 'All off'}</span><button class="tgl" data-featgrp="${esc(g)}" aria-pressed="${st}" aria-label="Whole ${esc(g)} section"><i></i></button></span></h2>${note[g] ? `<p class="sub" style="margin:-4px 4px 8px">${note[g]}</p>` : ''}<div class="card${g === 'Financial tab' && !on('financial') ? ' dim' : ''}">${L.filter((f) => f.group === g).map((f) => `<div class="row"><div class="txt"><b>${esc(f.name)}</b><div class="sub">${esc(f.desc)}</div></div><button class="tgl" data-feat="${esc(f.key)}" aria-pressed="${on(f.key)}" aria-label="${esc(f.name)}"><i></i></button></div>`).join('')}</div>`;
     }).join('')}`;
 }
@@ -10307,16 +10372,22 @@ function viewTeam() {
       <div class="sub">${u.wage ? money(u.wage, true) + '/h · ' : ''}${u.email ? (u.reminders === 'Off' ? 'Reminders off' : 'Reminders: ' + esc(u.reminders)) : 'No email – no reminders'}</div><div class="sub">${u.phone ? esc(u.phone) + ' · ' : ''}Code ${showCode[u.id] ? `<b>${esc(u.code)}</b>` : '••••'} <button class="btn sm" data-showcode="${esc(u.id)}" style="padding:4px 8px;min-height:0">${showCode[u.id] ? 'Hide' : 'Show'}</button></div>
       <div class="btns" style="margin-top:8px">${u.active ? `<button class="btn sm go" data-invite="${esc(u.id)}">Invite link</button>` : ''}<button class="btn sm" data-edit="${esc(u.id)}">Edit</button><button class="btn sm" data-newcode="${esc(u.id)}" data-name="${esc(u.name)}">New code</button>
         <button class="btn sm" data-active="${esc(u.id)}" data-to="${u.active ? 0 : 1}" data-name="${esc(u.name)}">${u.active ? 'Turn off' : 'Turn on'}</button>${mgr() && u.role === 'Lead' && u.perms ? `<button class="btn sm" data-permopen="${esc(u.id)}" aria-expanded="${permOpen === u.id}">Permissions</button>` : ''}</div>${mgr() && u.role === 'Lead' && u.perms && permOpen === u.id ? permCard(u) : ''}</div>`;
-  return `${back()}<h1>Team</h1>${addedCard}<div class="card">${us.map(row).join('')}</div>
-    <h2>Schedule lineup</h2><p class="sub" style="margin:0 4px 8px">Drag ⠿ to set the order people appear on the schedule. Hidden people stay on the team (they can still sign in); they just don't take up a row.</p>
+  const TP = phm() ? [['people', 'People'], ['add', 'Add someone'], ['order', 'Schedule order']] : null,
+    at = TP && pgAt('team', TP),
+    // a phone lists names; a tap opens that person's details and buttons
+    slim = (u) => (editUser === u.id || u.locked ? row(u) : `${rowBtn(`data-tmopen="${esc(u.id)}" aria-expanded="${teamOpen === u.id}"${u.active ? '' : ' style="opacity:.55"'}`, `<div class="txt"><b>${esc(u.name)}</b></div><span class="pill ${u.role === 'Manager' ? 'warn' : u.role === 'Lead' ? 'ok' : 'mute'}">${esc(u.role)}</span>${u.active ? (u.invite && !u.joined ? '<span class="pill warn">Not set up</span>' : '') : '<span class="pill mute">Off</span>'}<span>${teamOpen === u.id ? '▾' : '›'}</span>`)}${teamOpen === u.id ? row(u).replace(/<div style="display:flex;gap:8px;align-items:center"><b style="flex:1">.*?<\/div>/, '') : ''}`);
+  if (at === 'people') return `${back()}<h1>Team</h1>${pgSeg('team', TP)}${addedCard}<div class="card">${us.map(slim).join('')}</div><p class="sub">Tap a name for their code, invite link and wage. Turning someone off or giving a new code signs them out on every phone right away.</p>`;
+  if (at === 'add') return `${back()}<h1>Team</h1>${pgSeg('team', TP)}<div class="card">${form(null)}</div>`;
+  return `${back()}<h1>Team</h1>${TP ? pgSeg('team', TP) : `${addedCard}<div class="card">${us.map(row).join('')}</div>
+    <h2>Schedule lineup</h2>`}<p class="sub" style="margin:0 4px 8px">Drag ⠿ to set the order people appear on the schedule. Hidden people stay on the team (they can still sign in); they just don't take up a row.</p>
     <div class="card" data-reorder>${lineup()
       .map(
         (u) =>
           `<div class="row" data-rid="${esc(u.id)}"><span class="handle" data-rowdrag aria-label="Drag to reorder ${esc(u.name)}">⠿</span><div class="txt ${shown(u) ? '' : 'muted'}"><b>${esc(u.name)}</b>${levelPill(u.name)}<div class="sub">${esc(u.role)}${shown(u) ? '' : ' · hidden from the schedule'}</div></div><button class="btn sm" data-onsched="${esc(u.id)}" data-to="${shown(u) ? 0 : 1}">${shown(u) ? 'Hide' : 'Show'}</button></div>`
       )
       .join('')}</div>
-    <h2>Add someone</h2><div class="card">${form(null)}</div>
-    <p class="sub">Turning someone off or giving a new code signs them out on every phone right away. Everything here is also on the Users tab of the sheet.</p>`;
+    ${TP ? '' : `<h2>Add someone</h2><div class="card">${form(null)}</div>
+    <p class="sub">Turning someone off or giving a new code signs them out on every phone right away. Everything here is also on the Users tab of the sheet.</p>`}`;
 }
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
@@ -10350,8 +10421,72 @@ function viewMgr() {
     dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
     drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
   };
-  return views[moreView] ? views[moreView]() : viewMgrHub();
+  if (!views[moreView]) return viewMgrHub();
+  const html = views[moreView](),
+    sibs = (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) ? '' : mgrSibs(moreView);
+  return sibs ? html.replace('</h1>', () => '</h1>' + sibs) : html;
 }
+/* ----- Manager pages on a phone (new look): one part of a page at a time instead of one long scroll, and links to the
+   related pages under the title. A computer keeps every part side by side or stacked, as before. ----- */
+const phm = () => NL() && !wide() && (mgr() || leadOnly());
+const PG = {}, // which part of each page is showing: { requests: 'new' }
+  pgForms = {},
+  PGF = {}; // folded blocks that are open
+let schedDow = null, // the day showing on the phone's schedule builder: 0 (Mon) – 6, or null for today
+  teamOpen = ''; // the person whose buttons are showing on Team
+const pgAt = (page, items) => (items.some((x) => x[0] === PG[page]) ? PG[page] : items[0][0]);
+/** The part buttons at the top of a page: items are [key, label, count]. */
+const pgSeg = (page, items) =>
+  `<div class="seg pgseg">${items.map(([k, n, c]) => `<button type="button" data-pg="${page}|${k}" aria-pressed="${pgAt(page, items) === k}">${n}${c ? ' ' + c : ''}</button>`).join('')}</div>`;
+const pgFold = (id, title, body, extra) =>
+  `<div class="card pgfold"><div class="row"><button type="button" class="pgfb" data-pgfold="${esc(id)}" aria-expanded="${!!PGF[id]}"><b>${title}</b><span aria-hidden="true">${PGF[id] ? '▾' : '›'}</span></button>${extra || ''}</div>${PGF[id] ? body : ''}</div>`;
+/** The Manager pages in groups, for the phone's Manage screen and the links under each page's title. */
+function mgrGroups() {
+  const pend = (data.requests || []).filter(canDecide).length,
+    b = data.trBadge || {};
+  return [
+    ['Schedule and time', [
+      on('schedule') && mgrCan('sched') && ['sched', 'Schedule', 'schedule', can('schedEdit') ? data.unpublished || 0 : 0],
+      on('timeclock') && mgrCan('time') && ['time', 'Time sheets', 'time'],
+      on('requests') && mgrCan('requests') && ['requests', 'Requests', 'requests', pend],
+    ]],
+    ['People', [
+      mgrCan('team') && ['team', 'Team', 'mgr'],
+      trainAny() && ['training', 'Training', 'tests', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
+      payCan() && ['pay', 'Payroll', 'pay'],
+    ]],
+    ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
+    ['Shop', [cogsCan() && ['cogs', 'COGS', 'cogs'], setupCan() && ['setup', 'Shop setup', 'settings'], data.master && ['master', 'Master admin', 'master']]],
+  ]
+    .map(([t, xs]) => [t, xs.filter(Boolean)])
+    .filter((g) => g[1].length);
+}
+/** Training from the Manager tab: opens on the team's progress. */
+const trainAttr = () => 'data-tab="tests"' + (can('train') && on('progress') ? ' data-trsub="dash"' : '');
+function mgrSibs(page) {
+  if (!phm()) return '';
+  const g = mgrGroups().find((x) => x[1].some((y) => y[0] === page)),
+    xs = g ? g[1].filter((y) => y[0] !== 'training') : [];
+  return xs.length < 2 ? '' : `<nav class="nl-sib" aria-label="${g[0]}">${xs.map(([k, n, , c]) => `<button type="button" data-more="${k}" ${k === page ? 'aria-current="page"' : ''}>${n}${c && k !== page ? `<span class="nl-sn">${c}</span>` : ''}</button>`).join('')}</nav>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-pg], [data-pgfold], [data-schedday], [data-tmopen]');
+  if (!b || !data) return;
+  const d = b.dataset;
+  if (d.pg) {
+    const [page, k] = d.pg.split('|');
+    Object.assign(pgForms, snapForms()); // a half-filled form is still there when you come back to its part
+    PG[page] = k;
+    window.scrollTo(0, 0);
+    render();
+    restoreForms(pgForms);
+    document.querySelectorAll('form[data-form]').forEach((f) => delete pgForms[formKey(f)]);
+    return;
+  } else if (d.pgfold) PGF[d.pgfold] = !PGF[d.pgfold];
+  else if (d.schedday) schedDow = Number(d.schedday);
+  else teamOpen = teamOpen === d.tmopen ? '' : d.tmopen;
+  render();
+});
 /** Manager › Numbers (its own tab on a manager's phone): Financial, QuickBooks, Reports and COGS in one place. */
 function viewNumbers() {
   const item = (k, label, sub) => rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div><span>›</span>`);
@@ -10369,6 +10504,10 @@ function viewNumbers() {
 }
 function viewMgrHub() {
   if (NL() && !wide() && !mgr()) return nlFind(); // a Lead's tools are part of Find
+  if (NL() && !wide())
+    return `<h1>${tabName()}</h1><div class="nl-mg">${mgrGroups()
+      .map(([t, xs]) => `<section><h2>${t}</h2><div class="nl-tiles">${xs.map(([k, n, ic, c]) => nlTile(k === 'training' ? trainAttr() : `data-more="${k}"`, ic, n, c)).join('')}</div></section>`)
+      .join('')}</div>`;
   const pendN = (data.requests || []).filter(canDecide).length;
   const item = (k, label, sub, extra) =>
     rowBtn(`data-more="${k}"`, `<div class="txt"><b>${label}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${extra || ''}<span>›</span>`);
@@ -10382,7 +10521,7 @@ function viewMgrHub() {
     on('schedule') && mgrCan('sched') ? item('sched', edit ? 'Scheduling' : 'Full schedule', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : edit ? 'Build, copy and publish the week' : "Everyone's shifts, drafts and availability", unpub && edit ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
     on('requests') && mgrCan('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – ' + (M ? 'time off, swaps and covers' : 'swaps and covers') : M ? 'Time off, swaps, covers and open shifts' : 'Approve swaps and covers', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
   ].join('');
-  const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '');
+  const people = (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
   const numbers =
     (finCan() ? item('fin', 'Financial', repOn() ? 'Sales and labor charts, sales tax, Sales vs. labor and all reports' : 'Sales and labor charts, sales tax and Sales vs. labor') : '') +
     (qbCan() ? item('books', 'QuickBooks', 'Log an expense and send it to QuickBooks · profit and loss') : '') +
@@ -10690,8 +10829,15 @@ let finShut = (() => {
 const FIN_KEYS = { tiles: 'finTiles', sales: 'finSales', sl: 'finLabor', dow: 'finDow', hours: 'finHours', selling: 'finMix', items: 'finItems', disc: 'finDisc', tax: 'finTax' };
 const FIN_POS = ['hours', 'selling', 'items', 'disc'];
 const finOn = (id) => !FIN_KEYS[id] || on(FIN_KEYS[id]);
+/* a phone shows one group of charts at a time */
+const FIN_PARTS = { sales: ['sales', 'dow', 'hours'], labor: ['sl'], items: ['selling', 'items', 'disc'], tax: ['tax'] };
+const finParts = () => {
+  const xs = [['sales', 'Sales'], ['labor', 'Labor'], ['items', 'Items'], ['tax', 'Tax']].filter(([k]) => FIN_PARTS[k].some((id) => finOn(id) && (FIN_POS.indexOf(id) < 0 || finPosCan())));
+  return xs.length ? xs : [['sales', 'Sales']];
+};
 const finSec = (id, title, body) => {
   if (!finOn(id)) return '';
+  if (phm()) return FIN_PARTS[pgAt('fin', finParts())].indexOf(id) >= 0 ? `<h2>${title}</h2>${body}` : '';
   const shut = !!finShut[id];
   return `<h2 class="finsec"><button type="button" data-finsec="${id}" aria-expanded="${!shut}"><span class="finchev">${shut ? '▸' : '▾'}</span>${title}</button></h2>${shut ? '' : body}`;
 };
@@ -10990,14 +11136,15 @@ function viewFin() {
   if (!FIN.busy && !FIN.err && (!FIN.d || FIN.key !== key || Date.now() - FIN.at > 5 * 60e3)) setTimeout(finLoad, 0);
   const upd = FIN.busy || FIN.posBusy ? 'Loading…' : FIN.at ? 'Updated ' + new Date(FIN.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const custom = finPick.rng === 'custom';
+  const finbar = `<div class="finbar">${repOn() && !phm() ? '<button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button>' : ''}<button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>`;
   const top = `${back()}<h1>Financial</h1>
-    <div class="finbar">${repOn() ? '<button type="button" class="btn sm" data-more="reports" data-repback="fin">Reports</button>' : ''}<button type="button" class="btn sm" data-finreload title="Refresh numbers">↻ Refresh</button><span class="sub">${upd}</span></div>
+    ${phm() ? '' : finbar}
     <div class="card finrange"><div class="finbox">
       <label class="f">Dates<select data-finrng>${FIN_RANGES.map(([k, n]) => `<option value="${k}" ${finPick.rng === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       ${custom ? `<div class="findates"><label class="f">From<input type="date" data-finfrom value="${esc(finPick.from || from)}" max="${T()}"></label><label class="f">To<input type="date" data-finto value="${esc(finPick.to || to)}" max="${T()}"></label></div>${finDaysIn(finPick.from || from, finPick.to || to) > 400 ? '<div class="hint">Up to 400 days at a time – showing the last 400.</div>' : ''}` : ''}
       <div class="sub" style="margin:4px 0 8px">${esc(span)} · ${finDaysIn(from, to)} day${finDaysIn(from, to) === 1 ? '' : 's'}</div>
       <div class="seg findgran" aria-label="Group by">${[['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']].map(([k, n]) => `<button type="button" aria-pressed="${gran === k}" data-fingran="${k}">${n}</button>`).join('')}</div>
-      ${finPick.gran ? '' : '<div class="sub" style="margin-top:4px">Grouping follows the range; tap one to choose.</div>'}
+      ${finPick.gran || phm() ? '' : '<div class="sub" style="margin-top:4px">Grouping follows the range; tap one to choose.</div>'}
     </div></div>`;
   const D = FIN.d && FIN.key === key ? FIN.d : null;
   if (!D)
@@ -11061,14 +11208,14 @@ function viewFin() {
   if (none) return `${top}<div class="card"><div class="empty">Every Financial block is turned off. A Master Admin can turn them back on in Manager › Master admin › Financial tab.</div></div>`;
   return `${top}
     ${finOn('tiles') ? tiles : ''}
-    <div class="finfold"><button type="button" class="linkbtn" data-finall="open">Open all</button> · <button type="button" class="linkbtn" data-finall="shut">Close all</button></div>
+    ${phm() ? pgSeg('fin', finParts()) : '<div class="finfold"><button type="button" class="linkbtn" data-finall="open">Open all</button> · <button type="button" class="linkbtn" data-finall="shut">Close all</button></div>'}
     ${finSec('sales', 'Sales over time', `<div class="card"><div class="finbox">${finBars('sales', sItems, { aria: 'Net sales by ' + per, labels: lbl, empty: 'No sales in this range yet.' })}
       <p class="sub" style="margin:6px 0 0">Net sales by ${per}. A lighter bar is a part ${per} (the range cuts it, or SkyTab days are missing).${gran === 'month' ? ' Whole months on the Sales history tab use those totals (sales tax return).' : ''}</p></div></div>`)}
     ${finSec('sl', 'Sales vs. labor', `<div class="card"><div class="finbox">${sl}</div></div>`)}
     ${finSec('dow', 'Sales by day of the week', `<div class="card"><div class="finbox">${finBars('dow', dowItems, { aria: 'Average net sales by day of the week', empty: 'No SkyTab days in this range yet.' })}<p class="sub" style="margin:6px 0 0">Average net sales on open days${open.length ? ', from ' + open.length + ' day' + (open.length === 1 ? '' : 's') : ''}. Use it to staff the busy days.</p></div></div>`)}
     ${finPosView(span)}
     ${tax}
-    ${qbCan() ? `<div class="card">${rowBtn('data-more="books"', '<div class="txt"><b>QuickBooks</b><div class="sub">Log expenses and see the profit and loss</div></div><span>›</span>')}</div>` : ''}`;
+    ${qbCan() && !phm() ? `<div class="card">${rowBtn('data-more="books"', '<div class="txt"><b>QuickBooks</b><div class="sub">Log expenses and see the profit and loss</div></div><span>›</span>')}</div>` : ''}${phm() ? finbar : ''}`;
 }
 function finSetRange() {
   finPickSave();
@@ -11190,7 +11337,8 @@ function viewBooks() {
   const S = QB.st,
     upd = QB.stBusy || QB.pnlBusy || QB.listBusy ? 'Loading…' : '',
     M = mgr(),
-    sec = (body) => `${back()}<h1>${M ? 'QuickBooks' : 'Expenses'}</h1><div class="finbar"><button type="button" class="btn sm" data-qb="refresh" title="Refresh">↻ Refresh</button><span class="sub">${upd}</span></div>${body}`;
+    qbar = `<div class="finbar"><button type="button" class="btn sm" data-qb="refresh" title="Refresh">↻ Refresh</button><span class="sub">${upd}</span></div>`,
+    sec = (body) => `${back()}<h1>${M ? 'QuickBooks' : 'Expenses'}</h1>${phm() ? body + qbar : qbar + body}`;
   if (!S) return sec(QB.stErr ? `<div class="hint">Couldn't check QuickBooks: ${esc(QB.stErr)} <button class="btn sm" data-qb="status">Try again</button></div>` : '<div class="hint">Checking QuickBooks…</div>');
   if (!M && !S.connected) return sec('<div class="card"><div class="empty">A manager needs to connect QuickBooks before expenses can be logged here.</div></div>');
   // 1. app keys
@@ -11288,15 +11436,19 @@ function viewBooks() {
       <p class="sub" style="margin:8px 0 0">A manager checks it and sends it to QuickBooks. Scan the receipt so it's kept with the expense.</p></div></div>
     <h2 class="mgrp"><span>Yours</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>
     <div class="card">${rows}</div>`);
-  return sec(`<h2 class="mgrp"><span>Log an expense</span></h2>
+  const BP = phm() ? [['add', 'Add expense'], ['log', 'Logged'], ['pnl', 'Profit and loss']] : null,
+    at = BP && pgAt('books', BP),
+    show = (k) => !BP || at === k,
+    head = (t) => (BP ? '' : t); // the part button already says it
+  return sec(`${BP ? pgSeg('books', BP) : ''}${show('add') ? `${head('<h2 class="mgrp"><span>Log an expense</span></h2>')}
     <div class="card"><div class="finbox">${form}
-      <p class="sub" style="margin:8px 0 0">Goes to QuickBooks as an Expense. If that card or bank account is connected in QuickBooks, its transaction will show as a <b>Match</b> in Banking – match it instead of adding it, or it counts twice.</p></div></div>
-    <h2 class="mgrp"><span>Logged here</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>
-    <div class="card">${rows}</div>
-    <h2 class="mgrp" style="margin-top:14px"><span>Profit and loss</span></h2>
+      <p class="sub" style="margin:8px 0 0">Goes to QuickBooks as an Expense. If that card or bank account is connected in QuickBooks, its transaction will show as a <b>Match</b> in Banking – match it instead of adding it, or it counts twice.</p></div></div>` : ''}
+    ${show('log') ? `${head(`<h2 class="mgrp"><span>Logged here</span>${A ? '<button type="button" class="linkbtn" data-qb="lists">↻</button>' : ''}</h2>`)}
+    <div class="card">${rows}</div>` : ''}
+    ${show('pnl') ? `${head('<h2 class="mgrp" style="margin-top:14px"><span>Profit and loss</span></h2>')}
     ${dates}${pnl}
     <p class="sub" style="margin:8px 4px 0">Connected to <b>${esc(S.company || 'QuickBooks')}</b>${S.mode === 'sandbox' ? ' (test company)' : ''}. <button type="button" class="linkbtn" data-qb="disconnect">Disconnect</button> · <button type="button" class="linkbtn" data-qb="setup">Change keys</button></p>
-    <p class="sub" style="margin:4px 4px 0">Problem with QuickBooks in the app? <a href="legal/privacy.html#contact" target="_blank" rel="noopener">Contact support</a> and include any “Intuit ref” number from the error.</p>`);
+    <p class="sub" style="margin:4px 4px 0">Problem with QuickBooks in the app? <a href="legal/privacy.html#contact" target="_blank" rel="noopener">Contact support</a> and include any “Intuit ref” number from the error.</p>` : ''}`);
 }
 /** Let the expense form redraw from QB.draft instead of keeping what was typed before. */
 function qbFormFresh() {
@@ -11516,7 +11668,8 @@ function viewCogs() {
   const url = CG.sub === 'prep' ? CG.prep && CG.prep.url : CG.d && CG.d.url;
   return `${back()}<h1>COGS</h1>${seg}${url ? `<p class="sub" style="margin:0 4px 10px">Edits write straight into your ${CG.sub === 'prep' ? 'Prep' : 'Menu'} COGS sheet, which works out the costs. <a href="${esc(url)}" target="_blank" rel="noopener">Open the sheet ↗</a></p>` : ''}${err}${body}`;
 }
-/* menu */
+/* menu: categories start open on a computer, closed on a phone */
+const cgOpen = (t) => (phm() ? CG.open[t] === true : CG.open[t] !== false);
 function cgMenuView() {
   if (CG.item) return cgItemForm();
   if (!CG.d) {
@@ -11535,7 +11688,7 @@ function cgMenuView() {
   return `${warn}<div class="card"><div class="row"><div class="txt"><b>${all.length} items</b><div class="sub">${over} over the COGS target${noPrice ? ' · ' + noPrice + ' without a price' : ''}</div></div><button class="btn sm" data-cgreload>Refresh</button></div></div>
     ${D.categories
       .map((c) => {
-        const open = CG.open[c.tab] !== false;
+        const open = cgOpen(c.tab);
         return `<h2><button class="linkbtn" data-cgcat="${esc(c.tab)}" style="font:inherit;color:inherit">${open ? '▾' : '▸'} ${esc(c.tab)}</button> <span class="sub" style="font-weight:400">· ${c.items.length}</span></h2>
         ${open ? `<div class="card">${c.items.map((x) => rowBtn(`data-cgitem="${esc(c.tab)}" data-row="${x.row}"`, `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${x.price ? m4(x.price) : 'No price'} · cost ${m4(x.cost)}</div></div>${cgPill(x)}<span>›</span>`)).join('')}${rowBtn(`data-cgadd="${esc(c.tab)}"`, '<div class="txt"><b>+ Add an item</b></div>')}</div>` : ''}`;
       })
@@ -11720,7 +11873,7 @@ document.addEventListener('click', async (e) => {
     return render();
   }
   if (d.cgcat) {
-    CG.open[d.cgcat] = CG.open[d.cgcat] === false;
+    CG.open[d.cgcat] = !cgOpen(d.cgcat);
     return render();
   }
   if (d.cgback !== undefined) {
@@ -12761,6 +12914,9 @@ const NL_IC = {
   flight: '<circle cx="5" cy="19" r="2.200"/><path d="M7.200 19H15a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7.800"/><circle cx="19" cy="3.800" r="2"/>',
   grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  pay: '<path d="M3 7h18v11H3z"/><circle cx="12" cy="12.500" r="2.500"/><path d="M6.500 12.500h.01M17.500 12.500h.01"/>',
+  cogs: '<path d="M4 4h7l9 9-7 7-9-9z"/><path d="M8 8h.01"/>',
+  master: '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="2"/>',
   res: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
 };
 const nlSvg = (k, z) =>
@@ -16022,6 +16178,7 @@ document.addEventListener('submit', async (e) => {
       takenBy: theirs ? theirs.name : '',
       withShift: theirs ? theirs.id : '',
     });
+    if (phm() && (mgr() || can('swaps'))) PG.requests = 'mine'; // show it in the list
     render();
     act('request', { type: v('type'), date: v('date'), until, details: v('details'), shift: v('type') !== 'Time off' ? v('shift') : '', withShift: swapNew ? v('withShift') : '' }).then((r) => {
       if (r) toast(mgr() && v('type') === 'Time off' ? 'Time off approved' : 'Sent to managers');
@@ -16051,6 +16208,7 @@ document.addEventListener('submit', async (e) => {
       act('addUser', p).then((r) => {
         if (r) {
           justAdded = p.name;
+          PG.team = 'people'; // the invite link shows above the list
           render();
           window.scrollTo(0, 0);
         }
@@ -16174,9 +16332,9 @@ function dashScreens() {
   });
   return out;
 }
-/* ----- Previews: any screen drawn small and read-only – inside its dashboard tile, and when hovering the side menu.
+/* ----- Previews: any screen drawn small and read-only – inside its dashboard tile (hovering the side menu opens nothing).
    The real screen function draws it (same data, same permissions), with ids, forms and clicks taken out. ----- */
-/* What each screen's tile and peek show: the information on that screen that matters right now, not its menus or settings. */
+/* What each screen's tile shows: the information on that screen that matters right now, not its menus or settings. */
 function infoPreview(k) {
   const d = data,
     today = T(),
@@ -16254,42 +16412,6 @@ const pvBox = (k) => {
   const h = infoPreview(k);
   return h ? `<div class="pv" aria-hidden="true" inert><div class="pvin">${h}</div></div>` : '';
 };
-/* side menu: hover an item for a moment to peek at that screen */
-let peekT = 0;
-document.addEventListener('mouseover', (e) => {
-  if (!wide() || !data || shop()) return;
-  const b = e.target.closest && e.target.closest('#tabs [data-tab], #tabs [data-more]');
-  const box = $('#navpeek');
-  if (!b) {
-    if (box && !(e.target.closest && e.target.closest('#navpeek'))) {
-      clearTimeout(peekT);
-      box.remove();
-    }
-    return;
-  }
-  const k = b.dataset.tab ? 'tab:' + b.dataset.tab : 'more:' + b.dataset.more;
-  if ((box && box.dataset.k === k) || /^tab:(today|more)$/.test(k) || /^more:(settings|find)$/.test(k) || b.getAttribute('aria-current') === 'page') return;
-  clearTimeout(peekT);
-  peekT = setTimeout(() => {
-    const h = pvBox(k);
-    if (!h) return;
-    let p = $('#navpeek');
-    if (!p) {
-      p = document.createElement('div');
-      p.id = 'navpeek';
-      document.body.appendChild(p);
-    }
-    p.dataset.k = k;
-    const r = b.getBoundingClientRect();
-    p.style.left = r.right + 10 + 'px';
-    p.style.top = Math.max(70, Math.min(r.top - 20, window.innerHeight - 440)) + 'px';
-    p.innerHTML = `<div class="pkhead">${esc(b.title || [...b.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('').trim())}<span class="sub">click to open</span></div>${h}`;
-  }, 350);
-});
-document.addEventListener('click', () => {
-  const p = $('#navpeek');
-  if (p) p.remove();
-});
 function dashAddPicker(L, removed) {
   const have = (L.extra || []).map((x) => x.k),
     list = dashScreens().filter((x) => have.indexOf(x.k) < 0);

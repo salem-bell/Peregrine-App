@@ -5165,7 +5165,7 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
   }
 }
 
-/* screen previews: inside dashboard tiles and the side-menu peek */
+/* screen previews: inside dashboard tiles */
 .pv {
   position: relative;
   height: 100%;
@@ -5210,38 +5210,6 @@ h2.mgrp { display: flex; align-items: center; justify-content: space-between; ga
 .dpv:hover .pv::after {
   background: linear-gradient(transparent, var(--soft));
 }
-#navpeek {
-  position: fixed;
-  z-index: 30;
-  width: 440px;
-  height: 420px;
-  display: flex;
-  flex-direction: column;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
-  overflow: hidden;
-  pointer-events: none;
-}
-#navpeek .pkhead {
-  flex: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
-  font: 400 0.9rem/1 var(--head);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-#navpeek .pv {
-  flex: 1;
-}
-#navpeek .pvin {
-  zoom: 0.85;
-}
-
 /* ===== The new look (Dec 2026) =====
    Only when a phone turns it on: <html data-look="new">. Shift Line: cream panel on white, navy ink, one gold marker.
    --panel, --mark and the head font are the shop's own when it has branding (applyBrand). See NL() in app.js. */
@@ -7010,5 +6978,154 @@ html.barmode[data-board] .rb-grid {
     white-space: nowrap;
     padding-left: 12px;
     padding-right: 12px;
+  }
+}
+
+/* Manager pages on a phone (3.11): the Manage screen as tiles, links to the related pages under each title, parts of a page as buttons */
+@media (max-width: 999px) {
+  [data-look='new'] .nl-mg h2 {
+    margin: 0 0 8px;
+    padding: 0;
+    font-size: 1.05rem;
+  }
+  .nl-mg section + section {
+    margin-top: 12px;
+  }
+  .nl-mg .nl-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .nl-mg .nl-tile {
+    min-height: 74px;
+    padding: 9px 10px;
+  }
+  .nl-mg .nl-tile b {
+    font: 600 0.88rem/1.2 var(--body);
+  }
+  .nl-mg .nl-ti {
+    padding-bottom: 6px;
+  }
+  [data-look='new'] .trhub > h1:first-child {
+    background: var(--panel);
+    margin: 0 -20px 16px;
+    padding: 8px 20px 18px;
+  }
+  .nl-sib {
+    display: flex;
+    gap: 22px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: -20px -20px 16px;
+    padding: 0 20px;
+  }
+  [data-look='new']:has(#navback:not([hidden])) .nl-sib,
+  [data-look='new'] main > h1:first-child + .nl-sib {
+    background: var(--panel);
+  }
+  .nl-sib button {
+    all: unset;
+    box-sizing: border-box;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    border-bottom: 4px solid transparent;
+    font: 500 0.95rem/1 var(--body);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .nl-sib button[aria-current='page'] {
+    color: var(--ink);
+    font-weight: 600;
+    border-bottom-color: var(--mark);
+  }
+  .nl-sib button:focus-visible,
+  .pgfb:focus-visible,
+  .daystrip button:focus-visible {
+    outline: 3px solid var(--mark);
+    outline-offset: -3px;
+  }
+  .nl-sn {
+    min-width: 20px;
+    height: 20px;
+    box-sizing: border-box;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: var(--paper);
+    font: 600 0.82rem/20px var(--body);
+    text-align: center;
+  }
+  [data-look='new'] .pgseg {
+    margin: 0 0 14px;
+  }
+  [data-look='new'] .pgseg button {
+    padding: 6px 4px;
+    text-align: center;
+  }
+  .pgseg + h2 {
+    margin-top: 4px;
+  }
+  .pgfb {
+    all: unset;
+    box-sizing: border-box;
+    flex: 1;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .pgfold > .row:first-child {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .daystrip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    margin: 10px 0 12px;
+  }
+  .daystrip button {
+    all: unset;
+    box-sizing: border-box;
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 8px 0;
+    border-radius: 6px;
+    border-bottom: 4px solid transparent;
+    background: var(--soft);
+    color: var(--ink);
+    font: 500 0.82rem/1.1 var(--body);
+    cursor: pointer;
+  }
+  .daystrip b {
+    font: 700 1.15rem/1.1 var(--head);
+  }
+  .daystrip small {
+    font-size: 0.82rem;
+  }
+  .daystrip .now {
+    border-bottom-color: var(--mark);
+  }
+  .daystrip button[aria-pressed='true'] {
+    background: var(--go-bg);
+    color: var(--go-fg);
+  }
+  .pubrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 8px;
+  }
+  .pubrow .btn {
+    flex: none;
+  }
+  [data-look='new'] main > .finbar:last-child {
+    margin-top: 16px;
   }
 }
