@@ -152,7 +152,7 @@ permissions checked per call. Shifts, time clock, chat, checklists, tools and cu
 **Setting it up:** new Google Sheet › Extensions › Apps Script › paste `backend/stub-roastery/appsscript.json` and `Stub.gs`
 (as `Code.gs`) › run `checkLibrary`, approve › reload the sheet › Team › Set up › Settings › *Location key* = `roastery` ›
 Deploy › New deployment › Web app (as me, anyone) › put the `/exec` address in *Server address* and in `locations.js` ›
-Team › Master admin › in the app, Master admin › Roastery & wholesale on.
+nothing to switch on: `roAuto_()` runs `roPreset_` the first time the roastery's server is used, and `RO_GONE_` keeps the café parts off there and out of Master admin (`RO_LATER_` – payroll, QuickBooks, documents – can still be turned on).
 
 ### Workers (chat-service, data-service, mcp-service)
 ```
