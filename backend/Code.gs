@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.58';
+const VERSION = '5.59';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -3339,6 +3339,44 @@ function act_(ss, me, p, touched) {
       if (kind === 'channel' && p.who !== undefined)
         sh.getRange(r, 5).setValue(/lead|manager/i.test(p.who || '') ? String(p.who) : 'Everyone');
       if (name !== old) audit('Renamed ' + kind + ' "' + old + '" to "' + name + '"');
+      return;
+    }
+    case 'delChannel': {
+      // a manager deletes a channel, or a group they're in, with everything in it
+      needMgr();
+      const sh = tab('Channels'),
+        r = findRow_(sh, p.id);
+      if (!r) return; // already gone
+      const row = sh.getRange(r, 1, 1, 5).getValues()[0],
+        id = String(row[0]),
+        kind = String(row[2] || 'channel');
+      if (kind === 'group' && String(row[3] || '').split(',').indexOf(me.id) < 0) throw new Error('Only people in this group can delete it');
+      if (kind === 'channel' && vals_(sh).filter((x) => x[0] && x[1] && String(x[2] || 'channel') === 'channel').length < 2)
+        throw new Error('This is the only channel left. Make another one first');
+      const wipe = (n, col, photos) => {
+        const t = tab(n),
+          v = vals_(t);
+        for (let i = v.length - 1; i >= 0; i--) {
+          if (String(v[i][col]) !== id) continue;
+          let a = i;
+          while (a > 0 && String(v[a - 1][col]) === id) a--; // a run of rows goes in one step
+          if (photos)
+            for (let k = a; k <= i; k++) {
+              const ph = String(v[k][6] || '');
+              if (ph && ph !== 'expired')
+                try {
+                  DriveApp.getFileById(ph).setTrashed(true);
+                } catch (e) {}
+            }
+          if (i - a + 2 >= t.getMaxRows()) t.insertRowsAfter(t.getMaxRows(), 1); // Sheets won't delete every row under the headings
+          t.deleteRows(a + 2, i - a + 1);
+          i = a;
+        }
+      };
+      sh.deleteRow(r); // first, so nothing new can be sent to it
+      wipe('Messages', 1, true);
+      wipe('Chat reads', 1);
+      audit('Deleted ' + kind + ' "' + String(row[1]) + '" and its messages');
       return;
     }
     case 'pushSub': {
@@ -8043,7 +8081,7 @@ const ACTION_FEATURE_ = {
   clockIn: 'timeclock', clockOut: 'timeclock', kioskClock: 'timeclock', savePunch: 'timeclock', deletePunch: 'timeclock',
   check: 'lists', closerFollowup: 'lists', addPrep: 'prep', donePrep: 'prep', delPrep: 'prep', readHandoff: 'handoff',
   announce: 'news', unannounce: 'news', read: 'news',
-  newChannel: 'chat', editChannel: 'chat', deleteMessage: 'chat', pinChat: 'chat',
+  newChannel: 'chat', editChannel: 'chat', delChannel: 'chat', deleteMessage: 'chat', pinChat: 'chat',
   saveRecipe: 'recipes', showRecipe: 'recipes', delRecipe: 'recipes',
   trainStart: 'training', trainCheck: 'training', trainEdit: 'training', trainFile: 'training', trainDelete: 'training',
   dialIn: 'dialin', dialAsk: 'dialin', drawerCount: 'drawer', saveCupping: 'tools', delCupping: 'tools',

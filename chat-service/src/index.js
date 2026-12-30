@@ -700,7 +700,7 @@ export class Space {
         me: me.id,
         channels: list,
         online: this.online(),
-        feat: ['edit', 'sched'],
+        feat: ['edit', 'sched', 'delch'],
         canEdit: me.active && !me.ro && me.tier >= (R.editOwn === undefined ? 2 : R.editOwn) ? 1 : 0,
       });
       list.forEach((c) => {
@@ -1016,6 +1016,24 @@ export class Space {
         }
         if (c.kind === 'channel' && msg.who !== undefined) who = Math.min(me.tier, this.whoTier(msg.who));
         this.sql.exec('UPDATE channels SET name = ?, members = ?, who = ? WHERE id = ?', name, members, who, c.id);
+        reply({ t: 'ok' });
+        this.refreshLists();
+        return;
+      }
+      case 'delch': {
+        // managers / organizers: a channel, or a group they're in, with everything in it
+        if (me.ro) return fail('This sign-in is view-only');
+        if (me.kiosk || me.tier < R.deleteAny) return fail('Only managers can delete channels');
+        const c = this.one('SELECT * FROM channels WHERE id = ?', String(msg.id));
+        if (!c) return reply({ t: 'ok' });
+        if (!this.canSee(me, c.id)) return fail("You can't see that conversation");
+        if (c.kind === 'channel' && this.one("SELECT COUNT(*) AS n FROM channels WHERE kind = 'channel'").n < 2)
+          return fail('This is the only channel left. Make another one first');
+        const photos = this.q("SELECT photo FROM messages WHERE ch = ? AND photo != '' AND photo != 'expired'", c.id).map((m) => m.photo);
+        this.sql.exec('DELETE FROM channels WHERE id = ?', c.id);
+        this.sql.exec('DELETE FROM acks WHERE mid IN (SELECT id FROM messages WHERE ch = ?)', c.id);
+        ['messages', 'reads', 'dlv', 'scheduled'].forEach((t) => this.sql.exec('DELETE FROM ' + t + ' WHERE ch = ?', c.id));
+        this.ctx.waitUntil(Promise.all(photos.map((k) => this.dropPhoto(k))));
         reply({ t: 'ok' });
         this.refreshLists();
         return;

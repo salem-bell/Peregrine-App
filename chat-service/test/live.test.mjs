@@ -387,6 +387,21 @@ try {
     .json()
     .catch(() => ({}));
   if (ap.people) ok(!ap.people.some((p) => p.id === 'pK'), 'kiosk not in the people list');
+  // deleting channels and groups
+  const anyR = (m) => m.t === 'ok' || m.t === 'err';
+  const mk = await S.ask({ t: 'newch', kind: 'channel', name: 'Doomed', who: 'Everyone' }, anyR);
+  await S.ask({ t: 'send', ch: mk.id, text: 'bye doomed', tmp: 'z1' }, (m) => m.t === 'msg' || m.t === 'sent' || m.t === 'ok' || m.t === 'err').catch(() => {});
+  ok((await B.ask({ t: 'delch', id: mk.id }, anyR)).t === 'err', 'a member cannot delete a channel');
+  ok((await S.ask({ t: 'delch', id: mk.id }, anyR)).t === 'ok', 'an organizer can delete a channel');
+  await sleep(200);
+  ok(!(await B.ask({ t: 'list' }, (m) => m.t === 'channels')).channels.some((c) => c.id === mk.id), 'the channel is gone for everyone');
+  ok(!(await S.ask({ t: 'search', q: 'bye doomed' }, (m) => m.t === 'results')).results.length, 'and so are its messages');
+  const bg = await B.ask({ t: 'newch', kind: 'group', name: 'Not Salem', members: 'pT' }, anyR);
+  ok((await S.ask({ t: 'delch', id: bg.id }, anyR)).t === 'err', "an organizer can't delete a group they aren't in");
+  await S.ask({ t: 'delch', id: 'orgs' }, anyR);
+  let left = (await S.ask({ t: 'list' }, (m) => m.t === 'channels')).channels.filter((c) => c.kind === 'channel');
+  for (const c of left.slice(1)) await S.ask({ t: 'delch', id: c.id }, anyR);
+  ok((await S.ask({ t: 'delch', id: left[0].id }, anyR)).t === 'err', 'the last channel stays');
   K.ws.close();
   [S, B, T, G].forEach((c) => c.ws.close());
 } catch (e) {

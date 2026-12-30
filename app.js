@@ -3435,6 +3435,38 @@ function canEditChat() {
   const c = curChat();
   return !!c && Number(data.version) >= 2.9 && (c.kind === 'group' || (c.kind === 'channel' && can('channels')));
 }
+/** Managers can delete a channel or a group they're in. The live chat service has to know how; an older one just doesn't offer it. */
+function canDelChat() {
+  return canEditChat() && mgr() && (LIVE ? liveFeat('delch') : Number(data.version) >= 5.59);
+}
+function delChat() {
+  const c = curChat();
+  if (!c || !canDelChat()) return;
+  const what = c.kind === 'group' ? 'group' : 'channel',
+    sched = c.kind === 'channel' && (c.id === 'schedule' || /schedule/i.test(c.name)) ? '\n\nThis is where a note is posted when the schedule goes out. Without it, that note stops.' : '';
+  if (!confirm(`Delete “${c.name}” and every message in it, for everyone?${sched}\n\nThis can’t be undone.`)) return;
+  const was = data.channels;
+  sheet = null;
+  stopChat();
+  setDraft(c.id, '');
+  data.channels = (data.channels || []).filter((x) => x.id !== c.id);
+  if (liveList) liveList = data.channels;
+  render();
+  if (LIVE)
+    LIVE.ask({ t: 'delch', id: c.id }).then(
+      () => toast(`Deleted “${c.name}”`),
+      (e) => {
+        toast(e.message);
+        LIVE.send({ t: 'list' });
+      }
+    );
+  else
+    act('delChannel', { id: c.id }).then((r) => {
+      if (r) return toast(`Deleted “${c.name}”`);
+      data.channels = was; // the server said why
+      render();
+    });
+}
 function editChatSheet() {
   const c = curChat();
   if (!c) return '';
@@ -3447,7 +3479,7 @@ function editChatSheet() {
           ? `<h2 style="margin:4px 0 0">People</h2><div class="card">${people.map((p) => `<label class="row" style="gap:10px"><input type="checkbox" name="m" value="${esc(p.id)}" ${ids.indexOf(p.id) >= 0 ? 'checked' : ''} style="width:auto;min-height:0"> ${esc(p.name)}</label>`).join('')}</div>`
           : `<label class="f">Who sees it<select name="who">${['Everyone', 'Leads and managers', 'Managers'].map((o) => `<option ${o === c.who ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
       }
-      <button class="btn go">Save</button></form></div></div>`;
+      <button class="btn go">Save</button>${canDelChat() ? `<button type="button" class="btn" data-delchat style="color:var(--warn)">Delete ${c.kind === 'group' ? 'group' : 'channel'}</button>` : ''}</form></div></div>`;
 }
 // Unsent messages are kept per conversation on this phone until sent or cleared
 function drafts() {
@@ -3511,6 +3543,13 @@ async function openChat(id, name, text, photo, opt) {
   } catch (e) {
     const m = String(e.message || e);
     if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
+    if (/can't see that conversation/.test(m) && chat.open === id) {
+      // deleted while you had it open: back to the list
+      stopChat();
+      data.channels = (data.channels || []).filter((x) => x.id !== id);
+      toast('That conversation was removed');
+      return render();
+    }
     if (text !== undefined) {
       chat.compose = text;
       setDraft(id, text);
@@ -3753,7 +3792,14 @@ function liveOn(d) {
     return;
   }
   if (d.t === 'channels') {
+    const had = chat.open && !/^dm-/.test(chat.open) && (liveList || []).some((x) => x.id === chat.open);
     setLiveList(d.channels);
+    if (had && !curChat()) {
+      // someone deleted it (or took you out of it) while you had it open
+      if (sheet && sheet.kind === 'editchat') sheet = null;
+      stopChat();
+      toast('That conversation was removed');
+    }
     paint();
     return;
   }
@@ -5663,7 +5709,7 @@ function shopOutSheet() {
   return `<div class="sheet" role="dialog" aria-label="Sign out the shop iPad"><div class="sheet-in"><h1 style="margin:0 0 4px">Sign out this iPad?</h1>
     <p class="sub" style="margin:0 0 12px">Type the iPad's 4-digit sign-in code (the one on <b>${esc(data.me.name)}</b> in Team).</p>
     <input data-shopoutcode inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" class="code" style="text-align:center;width:100%" aria-label="Sign-in code">
-    ${sheet.err ? `<p class="sub" style="color:var(--bad,#b3261e);margin:8px 0 0">${esc(sheet.err)}</p>` : ''}
+    ${sheet.err ? `<p class="sub" style="color:var(--warn);margin:8px 0 0">${esc(sheet.err)}</p>` : ''}
     <div class="btns" style="margin-top:12px"><button class="btn" data-closesheet>Cancel</button><button class="btn go" data-shopout ${sheet.busy ? 'disabled' : ''}>${sheet.busy ? 'Checking…' : 'Sign out'}</button></div></div></div>`;
 }
 document.addEventListener('click', async (e) => {
@@ -14573,6 +14619,7 @@ document.addEventListener('click', async (e) => {
     $('#ment').hidden = true;
     return;
   }
+  if (d.delchat !== undefined) return delChat();
   if (d.editchat !== undefined) {
     sheet = { kind: 'editchat' };
     render();
