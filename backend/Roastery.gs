@@ -727,19 +727,25 @@ function roPreset_(ss) {
   });
   Object.keys(RO_TABS_).forEach((n) => roTab_(ss, n));
   if (!/^roastery$/i.test(setting_(ss, 'Location key')) || PROPS_().getProperty('ROASTERY_SET')) return {};
-  const put = (l, v) => setupWriteSetting_(ss, l, v);
-  put('Require shift handoff to clock out', 'Off');
-  put('Clock-in types for staff', 'Roasting, Packing and shipping, Training, Meeting');
-  put('Clock-in types for leads', 'Roasting, Packing and shipping, Wholesale, Admin, Training, Meeting');
-  put('Clock-in types for managers', 'Roasting, Packing and shipping, Wholesale, Admin, Training, Meeting');
-  put('Positions', 'Roasting, Packing and shipping, Cupping, Wholesale, Admin, Training, Meeting');
-  put('Checklist lists', 'Roast day, Shipping day, Weekly clean and count');
-  put('Shift presets', 'Roast 08:00-14:00, Pack 10:00-15:00');
-  put('Pay period', 'Twice a month'); // Texas: anyone who earns overtime is paid at least twice a month
-  put('Tipped shift types', 'None');
+  // only settings still at the café's starting value (or empty): anything a manager has already chosen stays as it is
+  const put = (l, v, was) => {
+    const now = String(setting_(ss, l) || '').trim();
+    if (!now || now === was) setupWriteSetting_(ss, l, v);
+  };
+  put('Require shift handoff to clock out', 'Off', 'On');
+  put('Clock-in types for staff', 'Roasting, Packing and shipping, Training, Meeting', 'Barista, Training, Meeting');
+  put('Clock-in types for leads', 'Roasting, Packing and shipping, Wholesale, Admin, Training, Meeting', 'Lead, Admin, Training, Meeting');
+  put('Clock-in types for managers', 'Roasting, Packing and shipping, Wholesale, Admin, Training, Meeting', 'Manager, Admin, Training, Meeting');
+  put('Positions', 'Roasting, Packing and shipping, Cupping, Wholesale, Admin, Training, Meeting', 'Bar, Register, Lead');
+  put('Checklist lists', 'Roast day, Shipping day, Weekly clean and count', 'Opening, Mid, Closing, Side work');
+  put('Shift presets', 'Roast 08:00-14:00, Pack 10:00-15:00', 'Open 06:30-12:30, Mid 10:00-15:00, Close 12:00-18:05');
+  put('Pay period', 'Twice a month', 'Every 2 weeks'); // Texas: anyone who earns overtime is paid at least twice a month
+  put('Tipped shift types', 'None', 'Regular Shift');
   const cl = ss.getSheetByName('Checklists');
   if (cl) {
-    if (cl.getLastRow() > 1) cl.deleteRows(2, cl.getLastRow() - 1); // the café examples
+    // the café examples go; lists someone has already written stay (the tab has checkboxes to the bottom, so its "last row" isn't the last task)
+    const all = vals_(cl).filter((r) => String(r[0]).trim()),
+      own = all.filter((r) => !/^(Opening|Mid|Closing|Side work)$/i.test(String(r[0]).trim())).map((r) => Array.from({ length: 7 }, (_, i) => (r[i] == null ? '' : r[i])));
     const L = {
       'Roast day': [
         'Check green for today’s batches',
@@ -763,8 +769,9 @@ function roPreset_(ss) {
         'Count green, bags and boxes',
       ],
     };
-    const rows = [];
-    Object.keys(L).forEach((l) => L[l].forEach((t, i) => rows.push([l, t, i + 1, true, '', '', ''])));
+    const rows = own.slice();
+    if (!own.length) Object.keys(L).forEach((l) => L[l].forEach((t, i) => rows.push([l, t, i + 1, true, '', '', ''])));
+    while (rows.length < all.length) rows.push(['', '', '', false, '', '', '']); // empties what's left of the examples
     cl.getRange(2, 1, rows.length, 7).setValues(rows);
   }
   // example channels and links for a café (only while nobody has written in them)
