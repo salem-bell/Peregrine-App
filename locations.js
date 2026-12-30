@@ -26,7 +26,7 @@ window.PT_LOCATIONS = !window.PT_HOME
         // until then nobody sees it in the location list. roastery/ (its own page) takes the address from here too.
         key: 'roastery',
         name: 'Roastery',
-        api: '',
+        api: 'https://script.google.com/macros/s/AKfycbw7uRxU9EAwc_tXN-4RDyBNNcuIP6iD0p-wfMj13qD2sJBoWtxcUV8WaiW0_jKG-nvI/exec',
         ns: 'ro-',
         space: 'roastery',
         url: 'https://salem-bell.github.io/Peregrine-App/roastery/',
