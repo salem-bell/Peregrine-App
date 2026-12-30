@@ -51,6 +51,7 @@ const MAX_AGE = 20 * 60000; // data older than this is refused (the Sheet pushes
 const SPACES = {
   peregrine: 'DATA_SECRET_PEREGRINE',
   westcliffe: 'DATA_SECRET_WESTCLIFFE',
+  roastery: 'DATA_SECRET_ROASTERY',
   family: 'DATA_SECRET_FAMILY',
 };
 export default {
@@ -58,7 +59,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     if (url.pathname === '/' || url.pathname === '/health') return json({ ok: true, service: 'team-data' });
-    const m = url.pathname.match(/^\/s\/(peregrine|westcliffe|family)\/(push|state)$/);
+    const m = url.pathname.match(/^\/s\/(peregrine|westcliffe|roastery|family)\/(push|state)$/);
     if (!m || req.method !== 'POST') return json({ error: 'not found' }, 404);
     const [, space, what] = m,
       secret = env[SPACES[space]];

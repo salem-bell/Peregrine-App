@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">   <!-- the shared app files live one folder up -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Peregrine Roastery</title>
+<meta name="theme-color" content="#1E5662" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1111" media="(prefers-color-scheme: dark)">
+<script>try{var t=localStorage.getItem("ro-pt-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Roastery">
+<link rel="manifest" href="roastery/manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="stylesheet" href="fonts/web-fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <div class="bar"><span class="brand"><img src="brand/bird-gold.png" data-brand="mark" alt=""><span class="shop" id="shop">Peregrine</span></span><span class="saving" id="saving" hidden>Saving…</span><button class="icon" id="refresh" aria-label="Refresh" hidden>↻</button></div>
+  <div class="offline" id="offline" hidden>Offline – showing what was saved last</div>
+</header>
+<div id="splash" aria-live="polite"><div class="sp-in"><img src="brand/falcon.png" data-brand="logo" alt=""><div class="sp-name">Peregrine</div><div class="sp-bar"><i></i></div><div class="sp-msg">Getting today ready…</div><div class="sp-slow">Taking longer than usual – check the Wi-Fi.</div></div></div>
+<main id="main"><div class="empty">Loading…</div></main>
+<nav class="tabs" id="tabs" hidden></nav>
+<div id="overlay"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="roastery/config.js"></script>
+<script src="locations.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

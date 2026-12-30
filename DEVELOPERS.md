@@ -137,6 +137,23 @@ Settings marked secret (push/chat/data service secrets) live in **Script propert
 4. Apps Script limits to keep in mind: about 6 minutes per run, a single script lock per sheet (saves queue behind
    each other), and daily quotas for email and URL fetches.
 
+### Roastery & wholesale
+Feature switch `roastery` (off by default; Master admin). `roastery.js` holds the screens and is loaded by `roNeed()` in app.js
+only where the switch is on; app.js asks `window.RO` for its tabs, pages, Today and pop-ups through `roX()`.
+`backend/Roastery.gs` is the server: one request (`fn: 'roastery'`), its own tabs (`RO_TABS_`, made when first needed),
+permissions checked per call. Shifts, time clock, chat, checklists, tools and cuppings are the app's own.
+- **First switch-on** at a sheet whose *Location key* is `roastery` runs `roPreset_`: café parts off, clock-in types,
+  starter checklists, pay twice a month. It never runs at another location.
+- **Calendars:** the private feed (`calendar_` + `roIcs_`) for Apple; a shared Google calendar kept in step every 15 minutes
+  (`roCalSync_`). Google's Calendar service comes from the roastery's own stub, `backend/stub-roastery/`, so the shops'
+  permissions don't change.
+- **QuickBooks** is off there (`finBooks`). Expenses sit in the sheet's Expenses tab until it's wanted.
+
+**Setting it up:** new Google Sheet › Extensions › Apps Script › paste `backend/stub-roastery/appsscript.json` and `Stub.gs`
+(as `Code.gs`) › run `checkLibrary`, approve › reload the sheet › Team › Set up › Settings › *Location key* = `roastery` ›
+Deploy › New deployment › Web app (as me, anyone) › put the `/exec` address in *Server address* and in `locations.js` ›
+Team › Master admin › in the app, Master admin › Roastery & wholesale on.
+
 ### Workers (chat-service, data-service, mcp-service)
 ```
 cd chat-service && npm install && npx wrangler deploy        # needs CLOUDFLARE_API_TOKEN or `wrangler login`

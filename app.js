@@ -876,6 +876,7 @@ function manualRefresh() {
   if (refreshing) return refreshing;
   const btn = $('#refresh');
   if (btn) btn.classList.add('spin');
+  if (roX()) roX().refresh();
   refreshing = (async () => {
     try {
       await refresh(undefined, { edgeOnly: true });
@@ -1821,6 +1822,7 @@ function viewToday() {
     return under + viewHandoff();
   }
   if (SRCH.open) return viewSearch();
+  if (roX()) return roX().today();
   const d = data,
     today = shiftsOn(T()).filter(live),
     next = myNextShift();
@@ -2739,7 +2741,7 @@ function shiftSheet() {
       <label class="f">${data.typesByName ? 'Shift type' : 'Position'}<select name="position">${posOptions(s.name || '', s.position || '')}</select></label>
       <div class="hint poswarn" ${posWhy(s.name, s.position) ? '' : 'hidden'}>${posWhy(s.name, s.position) ? '⚠ ' + esc(posWhy(s.name, s.position)) + '. Pick another type, or add it to their clock-in types in Team › Edit.' : ''}</div>
       <label class="f">Notes<input name="notes" maxlength="200" value="${esc(s.notes || '')}"></label>
-      <label class="f">Date<input name="date" type="date" value="${esc(d)}"></label>
+      <label class="f">Date<input name="date" type="date" value="${esc(d)}"></label>${roX() && !s.id ? roX().repeat() : ''}
       <div class="est" id="est" aria-live="polite"></div>
       <p class="sub" style="margin:0">${!s.id || s.status === 'draft' ? 'Draft – the team sees it after you publish the week.' : s.status === 'changed' && s.was ? 'Not published – the team still sees ' + esc(s.was.name) + ' ' + t12(s.was.start) + '–' + t12(s.was.end) + ' on ' + shortDay(s.was.date) + '.' : s.status === 'removed' ? 'This shift will be removed when you publish. The team still sees it until then.' : 'Published. Changes stay hidden from the team until you publish again.'}</p>
       <div class="btns">${s.status === 'removed' ? `<button type="button" class="btn go" data-restore="${esc(s.id)}">Keep this shift</button>` : `<button class="btn go">${s.id ? 'Save' : 'Add shift'}</button>${s.id ? `<button type="button" class="btn" data-delshift="${esc(s.id)}">Delete</button>` : '<button class="btn" name="again" value="1">＋ Add &amp; add another</button>'}`}</div></form></div></div>`;
@@ -6972,7 +6974,7 @@ function toolCupLog() {
     n = Object.keys(sel).filter((k) => sel[k]).length,
     G = cupGroups();
   return `${tBack()}<h1>Cupping records</h1><p class="sub" style="margin:-4px 4px 10px">Saved score sheets, newest first (Leads and Managers only). Tick some and download them as one PDF – it's also filed in the shop's Drive folder.</p>
-    <div class="btns" style="margin-bottom:12px"><button class="btn go" data-cuppdf="sel" ${n && !TOOL.pdfBusy ? '' : 'disabled'}>${TOOL.pdfBusy ? 'Making the PDF…' : n ? `Download PDF (${n})` : 'Tick cuppings for a PDF'}</button><button class="btn" data-tool="cupping" data-cupfresh>New score sheet</button>${n ? '<button class="btn" data-cupselnone>Clear ticks</button>' : ''}</div>
+    <div class="btns" style="margin-bottom:12px"><button class="btn go" data-cuppdf="sel" ${n && !TOOL.pdfBusy ? '' : 'disabled'}>${TOOL.pdfBusy ? 'Making the PDF…' : n ? `Download PDF (${n})` : 'Tick cuppings for a PDF'}</button><button class="btn" data-tool="cupping" data-cupfresh>New score sheet</button>${n ? '<button class="btn" data-cupselnone>Clear ticks</button>' : ''}${roX() && n ? roX().saveCup(Object.keys(sel).filter((k) => sel[k])) : ''}</div>
     ${
       G.map(
         (g) => `<h2 style="display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.name)} · ${esc(shortDay(g.date))}</span><button class="btn sm" data-cupselg="${esc(g.k)}">${g.recs.every((r) => sel[r.id]) ? 'Untick all' : 'Tick all'}</button></h2>
@@ -6999,7 +7001,7 @@ function toolCupRec() {
       ${CUP_CUPS.map(([k, n]) => `<div class="row"><div class="txt">${n}</div><span style="display:flex;gap:4px">${cups(k)}</span></div>`).join('')}
       <div class="row"><div class="txt">Defects</div><b>${r.taint || r.fault ? [r.taint && r.taint + ' taint', r.fault && r.fault + ' fault'].filter(Boolean).join(', ') + ' (−' + (2 * r.taint + 4 * r.fault) + ')' : 'None'}</b></div>
       ${r.notes ? `<div class="row"><div class="txt"><b>Notes</b><div class="sub" style="white-space:pre-wrap">${esc(r.notes)}</div></div></div>` : ''}</div>
-    <div class="btns"><button class="btn go" data-cuppdf="${esc(r.id)}" ${TOOL.pdfBusy ? 'disabled' : ''}>${TOOL.pdfBusy ? 'Making the PDF…' : 'Download PDF'}</button>${cupMine(r) ? `<button class="btn" data-cupedit="${esc(r.id)}">Edit</button><button class="btn" data-cupdel="${esc(r.id)}">Delete</button>` : ''}</div>`;
+    <div class="btns"><button class="btn go" data-cuppdf="${esc(r.id)}" ${TOOL.pdfBusy ? 'disabled' : ''}>${TOOL.pdfBusy ? 'Making the PDF…' : 'Download PDF'}</button>${roX() ? roX().saveCup([r.id]) : ''}${cupMine(r) ? `<button class="btn" data-cupedit="${esc(r.id)}">Edit</button><button class="btn" data-cupdel="${esc(r.id)}">Delete</button>` : ''}</div>`;
 }
 /** The logo as a data address, so the server can put it in the PDF (it can't reach the app's own files). */
 async function logoData() {
@@ -10445,6 +10447,7 @@ function mgrGroups() {
   const pend = (data.requests || []).filter(canDecide).length,
     b = data.trBadge || {};
   return [
+    ...(roX() ? [['Roastery', roX().pages()]] : []),
     ['Schedule and time', [
       on('schedule') && mgrCan('sched') && ['sched', 'Schedule', 'schedule', can('schedEdit') ? data.unpublished || 0 : 0],
       on('timeclock') && mgrCan('time') && ['time', 'Time sheets', 'time'],
@@ -10456,7 +10459,7 @@ function mgrGroups() {
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
     ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
-    ['Shop', [cogsCan() && ['cogs', 'COGS', 'cogs'], setupCan() && ['setup', 'Shop setup', 'settings'], data.master && ['master', 'Master admin', 'master']]],
+    ['Shop', [roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], setupCan() && ['setup', 'Shop setup', 'settings'], data.master && ['master', 'Master admin', 'master']]],
   ]
     .map(([t, xs]) => [t, xs.filter(Boolean)])
     .filter((g) => g[1].length);
@@ -12887,6 +12890,9 @@ function setLook(v) {
 }
 const NL_IC = {
   today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  whole: '<path d="M4 9l1.500-5h13L20 9M5 9v11h14V9M4 9h16M10 20v-6h4v6"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2"/>',
+  proj: '<path d="M4 5h5v14H4zM10.500 5h5v9h-5zM17 5h3v6h-3z"/>',
   schedule: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   lists: '<path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M4.5 19.5h3"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>',
@@ -12925,6 +12931,7 @@ const nlIc = (k, ic) => (NX() && NL_IC[k] ? nlSvg(k, 20) : ic);
 const nlGl = (k, ch) => (NX() ? nlSvg(k, 22) : ch); // a line icon in the new look, the old symbol otherwise
 /** The phone bar: five buttons for everyone. Managers get Manage where Staff and Leads get Lists; the rest is under Find. */
 function nlTabs() {
+  if (roX()) return roX().tabs();
   return [
     ['today', 'Today'],
     on('schedule') && ['schedule', 'Schedule'],
@@ -12936,7 +12943,7 @@ function nlTabs() {
 function nlBar(badge) {
   const T5 = nlTabs(),
     own = T5.map((t) => t[0]),
-    cur = tab === 'more' && /^(hub|flight)/.test(moreView) ? 'today' : own.indexOf(tab) >= 0 ? tab : 'more', // a page without a button of its own lives under Find
+    cur = tab === 'more' && /^(hub|flight)/.test(moreView) ? 'today' : own.indexOf(tab) >= 0 ? tab : own.indexOf('more') < 0 ? (tab === 'chat' ? '' : 'mgr') : 'more', // a page without a button of its own lives under Find
     n = Object.assign({}, badge);
   if (!mgr()) n.more = (n.more || 0) + (n.mgr || 0);
   if (mgr()) n.more = (n.more || 0) + (n.lists || 0);
@@ -12948,8 +12955,8 @@ function nlBar(badge) {
 }
 /** On one of the five buttons' own screens there's nothing to go back to, so the top bar's Back steps aside. */
 const nlRoot = () =>
-  (NL() && wide() && !SRCH.open && !CK.open && !HO.open && !recSel && !recEdit && !(tab === 'chat' && chat.open) && !((tab === 'mgr') && moreView) && !(tab === 'more' && /^(push|reminders|widget|hub.*|flight)$/.test(moreView)) && !(tab === 'lists' && CLE.on)) ||
-  NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && !(tab === 'lists' && NAV.length && /^(hub|flight)/.test(NAV[NAV.length - 1].moreView)) && nlTabs().some((t) => t[0] === tab);
+  (NL() && wide() && !SRCH.open && !CK.open && !HO.open && !(moreView && /^(whole|proj)$/.test(tab)) && !recSel && !recEdit && !(tab === 'chat' && chat.open) && !((tab === 'mgr') && moreView) && !(tab === 'more' && /^(push|reminders|widget|hub.*|flight)$/.test(moreView)) && !(tab === 'lists' && CLE.on)) ||
+  NL() && !wide() && !SRCH.open && !CK.open && !HO.open && !(moreView && /^(whole|proj)$/.test(tab)) && !(tab === 'chat' && chat.open) && !((tab === 'mgr' || tab === 'more') && moreView) && !(tab === 'lists' && CLE.on) && !(tab === 'lists' && NAV.length && /^(hub|flight)/.test(NAV[NAV.length - 1].moreView)) && nlTabs().some((t) => t[0] === tab);
 const nlRow = (attrs, ic, label, extra) =>
   `<button class="nl-row" ${attrs}>${ic ? nlSvg(ic, 22) : ''}<span class="nl-t">${label}</span>${extra ? `<span class="pill warn">${extra}</span>` : ''}</button>`;
 /** Find: search on top, then every page that doesn't have its own button, grouped by what you're doing. */
@@ -12965,8 +12972,8 @@ function nlFind() {
     tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0;
   return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}Search recipes, lists, people</button></div>
     <div class="nl-find">${underL2() && train ? group('Your training', nlTrainRows()) : ''}
-    ${flightOn() ? nlRow('data-more="flight"', 'flight', flightName()) : ''}
-    ${group('On the bar', [
+    ${roX() ? group('Roastery', roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => nlRow(`data-more="${p[0]}"`, p[2], p[1])).concat(lead() && on('chat') && toTab('chat', 'Chat'))) : flightOn() ? nlRow('data-more="flight"', 'flight', flightName()) : ''}
+    ${group(roX() ? 'Coffee and checklists' : 'On the bar', [
       Number(data.version) >= 5.04 && on('recipes') && more('recipes', 'Recipes'),
       on('lists') && toTab('lists', 'Checklists', prepMine().length || ''),
       lead() && on('inventory') && toTab('inventory', 'Inventory'),
@@ -13336,7 +13343,8 @@ function nlSide(badge) {
     g = (name, xs) => ((xs = xs.filter(Boolean)), xs.length ? `${name ? `<div class="nl-sg">${name}</div>` : ''}${xs.join('')}` : ''),
     ho = (data.handoffs || []).filter((h) => !h.read).length;
   return `${g('', [btn('data-tab="today"', 'today', 'Today', tab === 'today' || (tab === 'more' && /^(hub|flight)/.test(moreView)), badge.today), t('schedule'), t('chat'), t('lists'), btn('data-more="find"', 'more', 'Find', tab === 'more' && moreView === 'find')])}
-    ${g('Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
+    ${roX() ? g('Roastery', [...roX().tabs().filter((x) => /^(whole|cal|proj)$/.test(x[0])).map((x) => btn(`data-tab="${x[0]}"`, x[0], x[1], tab === x[0])), ...roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => btn(`data-more="${p[0]}"`, p[2], p[1], moreView === p[0]))]) : ''}
+    ${g(roX() ? 'Coffee' : 'Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
     ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
     ${g(mgr() ? 'Manage' : 'Lead tools', [t('mgr'), t('numbers'), t('expense')])}
     <div class="tabspacer" aria-hidden="true"></div>${m(true, 'settings', 'Settings')}${navFoldBtn()}`;
@@ -13626,7 +13634,25 @@ document.addEventListener('click', (e) => {
 });
 
 /** The current page's HTML, without drawing it. */
+/* ---------- Roastery & wholesale (roastery.js): only at a location where a Master Admin turned it on ---------- */
+const ro = () => !!(data && data.features && data.features.roastery === true) && !shop(), // off, or an older server: false
+  roX = () => (ro() && NL() && window.RO) || null;
+let roAsked = false;
+function roNeed() {
+  if (!ro() || window.RO || roAsked) return;
+  roAsked = true;
+  const s = document.createElement('script');
+  s.src = 'roastery.js';
+  s.onerror = () => {
+    roAsked = false;
+    s.remove();
+  }; // offline the first time: the next redraw tries again
+  document.head.appendChild(s);
+}
 function viewMain() {
+  const R = roX() && !SRCH.open && !CK.open ? roX().view() : '';
+  if (R) return R;
+  if (ro() && !window.RO && /^(whole|cal|proj)$/.test(tab)) return '<div class="empty">Loading…</div>';
   return /^res:/.test(tab)
     ? viewResGroup(tab.slice(4))
     : tab === 'bar'
@@ -13655,6 +13681,7 @@ function viewMain() {
 }
 function render() {
   lookSync();
+  roNeed();
   syncBadge();
   syncWake();
   if (DIAL.list && !(tab === 'more' && moreView === 'dialin')) DIAL.list = ''; // left the dial-in page without logging: no longer from the checklist
@@ -13795,7 +13822,9 @@ function render() {
     : viewer
       ? viewViewer()
       : sheet
-        ? sheet.kind === 'shift'
+        ? /^ro-/.test(sheet.kind)
+          ? (roX() && roX().sheet()) || ''
+        : sheet.kind === 'shift'
           ? shiftSheet()
           : sheet.kind === 'publish'
             ? publishSheet()
@@ -13891,6 +13920,7 @@ function render() {
   const sf = document.querySelector('form[data-form=shift]'),
     est = $('#est');
   if (sf && est) est.innerHTML = shiftEstimate(sf);
+  if (window.RO) RO.top();
   navRecord();
 }
 
@@ -14082,7 +14112,7 @@ document.addEventListener('click', async (e) => {
     recEdit = '';
     editUser = null;
     tsPerson = '';
-    if (tab === 'more' || tab === 'mgr') moreView = '';
+    if (/^(more|mgr|whole|cal|proj)$/.test(tab)) moreView = '';
     stopChat();
     window.scrollTo(0, 0);
     /* a tab always opens on its main screen: backs out of a DM, a More page, etc. */ render();
@@ -15656,8 +15686,15 @@ document.addEventListener('submit', async (e) => {
     if (sheet) freshForm();
     render();
     if (sheet) toast('Shift added · pick the next person');
+    // Repeat (roastery): the same shift in the weeks after, as drafts too
+    const reps = p.id || !f.elements.namedItem('rep') ? 1 : Number(v('rep')) || 1;
+    for (let i = 1; i < reps; i++) {
+      const q = Object.assign({}, p, { date: plus(p.date, i * 7), cid: p.cid + 'r' + i });
+      data.shifts.push(Object.assign({}, q, { id: q.cid, status: 'draft' }));
+      act('saveShift', q);
+    }
     act('saveShift', p).then((r) => {
-      if (r) toast(p.id ? 'Shift saved' : 'Shift added');
+      if (r) toast(p.id ? 'Shift saved' : reps > 1 ? reps + ' shifts added' : 'Shift added');
     });
     return;
   }

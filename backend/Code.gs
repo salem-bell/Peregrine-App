@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.55';
+const VERSION = '5.56';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -937,6 +937,7 @@ function doPost(e) {
     if (body.fn === 'reports') return json_(reports_(body.token, body.call, body.args || {})); // Manager › Reports (Reports.gs)
     if (body.fn === 'cogs') return json_(cogs_(body.token, body.call, body.args || {})); // Manager › COGS (Cogs.gs)
     if (body.fn === 'books') return json_(books_(body.token, body.call, body.args || {})); // Manager › Financial › QuickBooks (Books.gs)
+    if (body.fn === 'roastery') return json_(roastery_(body.token, body.call, body.args || {})); // Roastery & wholesale (Roastery.gs)
     if (body.fn === 'payroll') {
       if (!feat_('payroll')) return json_({ error: 'That part of the app is turned off for this shop' });
       return json_(payroll_(body.token, body.call, body.args || {}));
@@ -5134,6 +5135,11 @@ function sendShiftReminders() {
     console.warn('recipe changes: ' + e);
   }
   try {
+    if (feat_('roastery')) roCalSync_(ss); // the shared Google calendar
+  } catch (e) {
+    console.warn('roastery calendar: ' + e);
+  }
+  try {
     releaseHeld_(ss);
   } catch (e) {
     console.warn('do not disturb: ' + e);
@@ -5664,6 +5670,7 @@ function calendar_(key) {
         'END:VEVENT'
       );
     });
+  if (feat_('roastery')) roIcs_(ss, u, tz, stamp, icsEsc, addDays_(today, -14), addDays_(today, 60)).forEach((l) => L.push(l));
   L.push('END:VCALENDAR');
   return ContentService.createTextOutput(L.filter(Boolean).join('\r\n')).setMimeType(ContentService.MimeType.ICAL);
 }
@@ -7999,6 +8006,7 @@ const FEATURES_ = [
   ['progress', 'Team progress', 'Lead and Manager training dashboard', true, 'Training'],
   ['hr', 'HR forms', 'Write-ups, Lead reports, concerns, signing', true, 'HR'],
   ['foodhandler', 'Food handler tracker', 'Certificate upload and reimbursement', true, 'HR'],
+  ['roastery', 'Roastery & wholesale', 'Prospects, wholesale accounts, projects, a shared calendar and a shift log at clock-out. For a roastery’s own location, not a café', false, 'Roastery'],
 ];
 /** This shop's switches: { key: true/false }. */
 function features_() {
@@ -8045,6 +8053,7 @@ function setFeatures_(ss, me, p) {
   Object.keys(p.features || {}).forEach((k) => {
     if (FEATURES_.some((f) => f[0] === k)) next[k] = !!p.features[k];
   });
+  if (next.roastery && !cur.roastery) Object.assign(next, roPreset_(ss)); // a roastery's own location starts with the café parts off
   PROPS_().setProperty('FEATURES', JSON.stringify(next));
   MEMO_.features = next;
   const changed = Object.keys(next).filter((k) => next[k] !== cur[k]);

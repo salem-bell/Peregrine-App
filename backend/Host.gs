@@ -19,6 +19,8 @@ const PROPS_ = () => (HOST_ ? HOST_.props() : PropertiesService.getScriptPropert
 const CACHE_ = () => (HOST_ ? HOST_.cache() : CacheService.getScriptCache());
 const LOCK_ = () => (HOST_ ? HOST_.lock() : LockService.getScriptLock());
 const APP_ = () => (HOST_ ? HOST_.app : ScriptApp);
+/** Google's Calendar service, only where the shop's own script turns it on (the roastery's stub); null everywhere else. */
+const CAL_ = () => (HOST_ && HOST_.cal ? HOST_.cal() : null);
 /** The library's own version, shown in Master admin so you can see which code every shop is running. */
 function libraryInfo() {
   return { version: VERSION, viaLibrary: !!HOST_ };

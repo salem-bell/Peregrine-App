@@ -9,7 +9,7 @@
  * person, and pushes the list of people + roles ("roster") here, signed with the same per-space secret.
  * Notifications go back out through the sheet (it knows everyone's notification settings and phones).
  */
-const SPACES = { family: 'SECRET_FAMILY', peregrine: 'SECRET_PEREGRINE', westcliffe: 'SECRET_WESTCLIFFE' };
+const SPACES = { family: 'SECRET_FAMILY', peregrine: 'SECRET_PEREGRINE', westcliffe: 'SECRET_WESTCLIFFE', roastery: 'SECRET_ROASTERY' };
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST,OPTIONS',
@@ -80,7 +80,7 @@ export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url),
-      m = url.pathname.match(/^\/s\/(family|peregrine|westcliffe)\/(ws|roster|system|photo|dlv|file)(?:\/([\w.-]+))?$/);
+      m = url.pathname.match(/^\/s\/(family|peregrine|westcliffe|roastery)\/(ws|roster|system|photo|dlv|file)(?:\/([\w.-]+))?$/);
     if (url.pathname === '/' || url.pathname === '/health') return json({ ok: true, service: 'team-chat' });
     if (!m) return json({ error: 'not found' }, 404);
     const [, space, what, arg] = m,
