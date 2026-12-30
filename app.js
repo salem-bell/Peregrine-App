@@ -12948,7 +12948,7 @@ const NL_IC = {
   today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   whole: '<path d="M4 9l1.500-5h13L20 9M5 9v11h14V9M4 9h16M10 20v-6h4v6"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2"/>',
-  proj: '<path d="M4 5h5v14H4zM10.500 5h5v9h-5zM17 5h3v6h-3z"/>',
+  proj: '<path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8.500 14l2.500 2.500 4.500-5"/>',
   schedule: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   lists: '<path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M4.5 19.5h3"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>',
