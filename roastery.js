@@ -13,7 +13,7 @@ window.RO = (() => {
     loading = false,
     draft = null, // the clock-out log being filled in
     pass = false; // the log is done: let the clock-out through
-  const S = { sub: 'pros', by: 'place', q: '', cd: '', cm: 0, ck: 'all', span: 7, open: '' };
+  const S = { sub: 'pros', by: 'place', pb: 'place', q: '', cd: '', cm: 0, ck: 'all', span: 7, open: '' };
   const E = esc,
     M = () => mgr(),
     L = () => lead(),
@@ -150,8 +150,39 @@ window.RO = (() => {
     const t = nextOf(a);
     return `<button type="button" class="ro-row" data-ro="acc" data-rk="${E(a.id)}"><span class="ro-t"><b>${E(a.name)}</b><small>${E([isLead(a) ? stageOf(a).name : a.status, a.size || a.type].filter(Boolean).join(', '))}</small>${isLead(a) ? (t ? `<small class="${late(t.due) ? 'ro-warn' : ''}">${E(t.t)}, ${when(t.due)}</small>` : a.status === 'Lead' ? '<small class="ro-warn">No next step</small>' : '') : a.why ? `<small>${E(a.why)}</small>` : ''}${quiet(a) ? `<small class="ro-warn">No contact in ${-diff(a.last)} days</small>` : ''}</span><span aria-hidden="true">›</span></button>`;
   };
+  /** How likely: each Yes counts the same. Until someone answers, an estimate if there is one. */
+  const LEVELS = ['', 'Unlikely', 'Long shot', 'Possible', 'Likely', 'Very likely'];
+  const levelOf = (a) => {
+    const qs = D.ranks || [],
+      r = a.rank || {},
+      done = qs.filter((q) => r[q]).length,
+      yes = qs.filter((q) => r[q] === 'y').length;
+    return done ? { n: Math.max(1, Math.round((5 * yes) / qs.length)), done } : a.est ? { n: a.est, est: 1, done } : { n: 0, done };
+  };
+  const byLevel = (a, b) => {
+    const x = levelOf(a),
+      y = levelOf(b);
+    return y.n - x.n || (x.est || 0) - (y.est || 0) || a.name.localeCompare(b.name);
+  };
+  const badge = (a) => {
+    const l = levelOf(a);
+    return `<span class="ro-lv l${l.n} ${l.est ? 'est' : ''}" role="img" aria-label="${l.n ? `Level ${l.n} of 5${l.est ? ', estimate' : ''}` : 'Not ranked'}">${l.n || '?'}</span>`;
+  };
+  const ranking = (a) => {
+    const l = levelOf(a),
+      qs = D.ranks || [];
+    return !qs.length
+      ? ''
+      : `<h2>How likely are they?</h2><div class="ro-rank">${badge(a)}<span class="ro-t"><b>${l.n ? 'Level ' + l.n + ', ' + LEVELS[l.n].toLowerCase() : 'Not ranked yet'}</b><small>${l.done ? `${l.done} of ${qs.length} answered` : l.est ? 'An estimate. Answer below to replace it.' : 'Answer what you know. Each Yes raises the level.'}</small></span></div>
+      ${qs
+        .map((q) => {
+          const v = (a.rank || {})[q];
+          return `<div class="ro-q"><span>${E(q)}</span><span>${chip('rank', q, 'Yes', v === 'y', `data-rk="${E(a.id)}" data-ry="y" aria-label="${E(q)}: yes"`)}${chip('rank', q, 'No', v === 'n', `data-rk="${E(a.id)}" data-ry="n" aria-label="${E(q)}: no"`)}</span></div>`;
+        })
+        .join('')}`;
+  };
   const prosRow = (a) =>
-    `<div class="ro-task"><button type="button" class="ro-row" data-ro="acc" data-rk="${E(a.id)}"><span class="ro-t"><b>${E(a.name)}</b><small>${E([a.type, a.contact].filter(Boolean).join(', ') || 'Tap to add details')}</small></span></button>${btn('activate', 'Activate', `data-rk="${E(a.id)}"`, 'sm')}</div>`;
+    `<div class="ro-task"><button type="button" class="ro-row" data-ro="acc" data-rk="${E(a.id)}">${badge(a)}<span class="ro-t"><b>${E(a.name)}</b><small>${E([a.type, a.contact].filter(Boolean).join(', ') || 'Tap to add details')}</small></span></button>${btn('activate', 'Activate', `data-rk="${E(a.id)}"`, 'sm')}</div>`;
   const pct = (p) => {
     const t = D.tasks.filter((x) => x.proj === p.id);
     return t.length ? Math.round((t.filter((x) => x.on).length / t.length) * 100) : 0;
@@ -190,7 +221,7 @@ window.RO = (() => {
         .join('')}</div>`
     )}
       <input class="ro-search" id="roq" type="search" placeholder="Search name, city, region, state" aria-label="Search by name, city, region or state" value="${E(S.q)}">
-      <div class="ro-flow">${S.sub === 'leads' ? chip('by', 'place', 'By place', S.by === 'place') + chip('by', 'stage', 'By stage', S.by === 'stage') : ''}${n.off ? chip('sub', S.sub === 'off' ? 'pros' : 'off', `Paused or lost ${n.off}`, S.sub === 'off') : ''}</div>
+      <div class="ro-flow">${S.sub === 'pros' && (D.ranks || []).length ? chip('pb', 'place', 'By place', S.pb === 'place') + chip('pb', 'level', 'Most likely first', S.pb === 'level') : ''}${S.sub === 'leads' ? chip('by', 'place', 'By place', S.by === 'place') + chip('by', 'stage', 'By stage', S.by === 'stage') : ''}${n.off ? chip('sub', S.sub === 'off' ? 'pros' : 'off', `Paused or lost ${n.off}`, S.sub === 'off') : ''}</div>
       <div id="rolist">${list()}</div>`;
   }
   function list() {
@@ -202,10 +233,16 @@ window.RO = (() => {
             st.indexOf(a.status) >= 0 &&
             (!q || [a.name, a.city, a.region, a.state, a.type, a.contact].join(' ').toLowerCase().indexOf(q) >= 0)
         )
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        .sort(S.sub === 'pros' ? byLevel : (a, b) => a.name.localeCompare(b.name)),
       row = S.sub === 'pros' ? prosRow : leadRow;
     if (!xs.length)
       return `<p class="ro-none">${q ? 'Nothing matches that search.' : { pros: 'No prospects yet. Add the first one above.', leads: 'No active leads. Activate a prospect to start.', clients: 'No clients yet. A lead becomes one at the last stage.', off: '' }[S.sub]}</p>`;
+    if (S.sub === 'pros' && S.pb === 'level')
+      return [5, 4, 3, 2, 1, 0]
+        .map((n) => [n, xs.filter((a) => levelOf(a).n === n)])
+        .filter((g) => g[1].length)
+        .map(([n, g]) => `<div class="ro-geo"><h2>${n ? n + ', ' + LEVELS[n].toLowerCase() : 'Not ranked'}</h2><span>${g.length}</span></div>${g.map(row).join('')}`)
+        .join('');
     if (S.sub === 'leads' && S.by === 'stage')
       return D.stages
         .slice(0, -1)
@@ -262,6 +299,7 @@ window.RO = (() => {
       <h2>Next steps</h2>${ts.map((t) => taskRow(t, true)).join('') || '<p class="ro-warn">Add one so this doesn’t stall.</p>'}<div class="btns ro-gap">${btn('newTask', 'Add a next step', `data-rk="${E(a.id)}"`)}${btn('book', 'Book a visit', `data-rk="${E(a.id)}"`)}</div>`
           : ''
       }
+      ${/^(Prospect|Lead)$/.test(a.status) ? ranking(a) : ''}
       ${ev.length ? `<h2>Booked</h2>${ev.map((e) => `<h3 class="ro-city">${when(e.day)}</h3>${evRow(e)}`).join('')}` : ''}
       <h2>Details</h2><p>${E(a.contact) || '<span class="sub">No contact yet</span>'}</p>${tel ? `<p>${link ? `<a href="${E(link)}">${E(tel)}</a>` : E(tel)}</p>` : ''}<p class="sub">${E([a.size || 'Volume unknown', a.owner && 'owner: ' + a.owner, a.last && 'last contact ' + when(a.last)].filter(Boolean).join(', '))}</p>${a.note ? `<div class="hint ro-pre">${E(a.note)}</div>` : ''}
       <div class="btns ro-gap">${btn('editAcc', 'Edit', `data-rk="${E(a.id)}"`)}${btn('note', 'Log a call or visit', `data-rk="${E(a.id)}"`)}${btn('save', 'Save to Google', `data-rv="account" data-rk="${E(a.id)}"`)}${on ? btn('stop', 'Pause or close', `data-rk="${E(a.id)}"`) : ''}${M() ? btn('delAcc', 'Delete', `data-rk="${E(a.id)}"`) : ''}</div>
@@ -702,6 +740,13 @@ window.RO = (() => {
     },
     sub: (d) => ((S.sub = d.rv), render()),
     by: (d) => ((S.by = d.rv), render()),
+    pb: (d) => ((S.pb = d.rv), render()),
+    rank: (d) => {
+      const a = acc(d.rk),
+        r = (a.rank = a.rank || {}),
+        v = r[d.rv] === d.ry ? '' : d.ry; // tap again to clear
+      go('rank', { id: a.id, item: d.rv, v }, () => (v ? (r[d.rv] = v) : delete r[d.rv]));
+    },
     span: (d) => ((S.span = Number(d.rv)), render()),
     more: (d) => ((S.open = d.rk), render()),
     acc: (d) => openPage('whole', 'acc:' + d.rk),
@@ -1092,6 +1137,8 @@ window.RO = (() => {
 .ro-steps{display:grid;grid-template-columns:repeat(var(--n),minmax(min-content,1fr));gap:4px;margin-top:14px;font-size:.82rem;font-weight:500}.ro-steps div{border-top:6px solid color-mix(in srgb,var(--ink) 20%,transparent);padding-top:5px}.ro-steps .y{border-color:var(--ink)}.ro-steps .now{border-color:var(--mark)}.ro-count b{display:block;font:800 1.7rem/1.2 var(--head)}
 .ro-bar{display:block;height:9px;border-radius:4px;background:color-mix(in srgb,var(--ink) 14%,transparent);overflow:hidden;margin-top:6px}.ro-bar i{display:block;height:100%;background:var(--ink)}.ro-meter{display:grid;grid-template-columns:1fr auto;margin:10px 0}.ro-meter .ro-bar{grid-column:1/-1}
 .ro-his{border-top:1px solid var(--line);padding:10px 0}.ro-his b{font-weight:500;display:block}.ro-pre{white-space:pre-wrap;overflow-wrap:anywhere}.ro-gap{margin-top:14px!important}.ro-none{padding:14px 0;color:var(--muted)}.ro-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:8px}.ro-stack{display:grid;gap:10px;margin-top:14px}
+.ro-lv{flex:none;width:34px;height:34px;box-sizing:border-box;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:1.05rem;border:2px solid var(--ink);color:var(--ink)}.ro-lv.l4,.ro-lv.l5{background:var(--ink);color:var(--card)}.ro-lv.est{border-style:dashed}.ro-lv.l0,.ro-lv.l1{border-color:var(--muted);color:var(--muted)}
+.ro-rank{display:flex;align-items:center;gap:12px;padding:6px 0 10px}.ro-q{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0}.ro-q>span:last-child{display:flex;gap:6px;flex:none}
 .ro-mon{display:flex;align-items:center;justify-content:space-between}.ro-mon h2{margin:0!important}.ro-mon .btn{min-width:48px}
 .ro-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;margin-top:6px}.ro-cal>span{font-size:.85rem;font-weight:600;color:var(--muted)}.ro-cal button{all:unset;box-sizing:border-box;cursor:pointer;min-height:48px;border:2px solid transparent;border-radius:6px;display:grid;align-content:center;justify-items:center;gap:4px;font-weight:500}.ro-cal .now{border-color:var(--mark);font-weight:700}.ro-cal [aria-pressed=true]{background:var(--go-bg);color:var(--go-fg)}
 .ro-dots{display:flex;gap:3px;height:7px}.ro-dot{flex:none;display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--mark)}.ro-dots .ro-dot{width:7px;height:7px}.ro-dot.visit{background:var(--ok)}.ro-dot.event{background:var(--warn)}[aria-pressed=true] .ro-dot{box-shadow:0 0 0 1px var(--go-fg)}

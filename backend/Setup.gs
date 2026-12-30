@@ -428,7 +428,7 @@ function setupEnsureSettings_(ss) {
   }
 }
 function setupFieldKind_(label, master) {
-  for (const g of SETUP_GROUPS_) {
+  for (const g of SETUP_GROUPS_.concat(roHome_() ? RO_GROUP_ : [])) {
     if (g.master && !master) continue;
     const f = g.fields.find((x) => x[0] === label);
     if (f) return f[1];

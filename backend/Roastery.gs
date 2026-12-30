@@ -31,6 +31,8 @@ const RO_TABS_ = {
     ['added', 'Added'],
     ['by', 'Added by'],
     ['why', 'Paused or lost because'],
+    ['rank', 'Ranking answers (do not edit)'],
+    ['est', 'Starting level, 1 to 5 (used until someone answers the questions)'],
   ],
   'Account log': [
     ['id', 'Account ID'],
@@ -114,6 +116,9 @@ const RO_STAGES_ =
   'Contacted: Spoke with the person who decides; Know what they buy now and how much; Samples or a tasting booked | Samples: Samples roasted and sent; Tasting done; Feedback written down | Quote: Price list sent; Minimums and delivery agreed; Follow-up booked | Trial order: First order invoiced; Order delivered; Checked in a week later | Client: Regular order day set; Added to the weekly roast plan; 90-day check-in booked';
 const RO_CATS_ = 'Roasting, Packing and shipping, Cupping and quality, Wholesale sales, Projects, Admin, Cleaning';
 const RO_FOR_ = 'Roastery, Wholesale, Richardson, Westcliffe';
+/** How likely a prospect is to become a client: each Yes counts the same, and five Yeses is level 5. */
+const RO_RANKS_ =
+  'Serves coffee at least once a week; Would go through 5 lb or more a week; We know the person who decides; Open to changing from what they use now; Our price and delivery work for them';
 const RO_SETTINGS_ = [
   [
     'Wholesale stages',
@@ -122,8 +127,15 @@ const RO_SETTINGS_ = [
   ],
   ['Shift log kinds of work', RO_CATS_, 'What people tap at clock-out, separated by commas.'],
   ['Shift log who it was for', RO_FOR_, 'Who the work was for, separated by commas. The first is the usual one.'],
+  ['Prospect ranking questions', RO_RANKS_, 'Yes or no questions that rank a prospect from 1 to 5, separated by semicolons. More Yeses, higher level. Changing a question clears its answers.'],
 ];
 const roSet_ = (ss, i) => setting_(ss, RO_SETTINGS_[i][0]) || RO_SETTINGS_[i][1];
+const roRanks_ = (ss) =>
+  String(roSet_(ss, 3))
+    .split(';')
+    .map((x) => x.trim())
+    .filter((x, i, l) => x && l.indexOf(x) === i)
+    .slice(0, 10);
 function roStages_(ss) {
   const out = String(roSet_(ss, 0))
     .split('|')
@@ -361,6 +373,19 @@ function roastery_(token, call, a) {
       roWrite_(ss, 'Accounts', Object.assign(f.o, { chk: JSON.stringify(c), last: on ? today : f.o.last }), f.row);
       if (on) roLog_(ss, f.o.id, me, item);
     },
+    rank: () => {
+      roLeads_(me);
+      const f = roNeed_(ss, 'Accounts', a.id, 'business'),
+        qs = roRanks_(ss),
+        q = String(a.item || '');
+      if (qs.indexOf(q) < 0) throw new Error('That question changed. Try again');
+      const c = setupJson_(f.o.rank) || {},
+        o = {};
+      qs.forEach((x) => c[x] && (o[x] = c[x])); // answers to questions that were removed go
+      if (a.v === 'y' || a.v === 'n') o[q] = a.v;
+      else delete o[q];
+      roWrite_(ss, 'Accounts', Object.assign(f.o, { rank: Object.keys(o).length ? JSON.stringify(o) : '' }), f.row);
+    },
     logContact: () => {
       roLeads_(me);
       roNeed_(ss, 'Accounts', a.id, 'business');
@@ -582,6 +607,7 @@ function roLoad_(ss, me) {
       ok: true,
       today,
       stages: roStages_(ss),
+      ranks: roRanks_(ss),
       cats: splitList_(roSet_(ss, 1)),
       fors: splitList_(roSet_(ss, 2)),
       projects: roRows_(ss, 'Projects'),
@@ -604,7 +630,7 @@ function roLoad_(ss, me) {
     };
   const accs = roRows_(ss, 'Accounts');
   if (L) {
-    out.accounts = accs.map((x) => Object.assign(x, { stage: Number(x.stage) || 0, chk: setupJson_(x.chk) || {} }));
+    out.accounts = accs.map((x) => Object.assign(x, { stage: Number(x.stage) || 0, chk: setupJson_(x.chk) || {}, rank: setupJson_(x.rank) || {}, est: Number(x.est) || 0 }));
     out.history = roRows_(ss, 'Account log', 600).reverse();
   } else {
     // staff see the name of a business only where they have a visit or task there
@@ -693,10 +719,21 @@ const RO_WORDS_ = {
   'Shop profile': ['Roastery profile', 'Address, hours and contact details.'],
   'Checklists & prep': ['Checklists', ''],
 };
+const RO_GROUP_ = {
+  name: 'Wholesale',
+  desc: 'The pipeline stages, and the questions that rank a prospect from 1 to 5.',
+  fields: [
+    ['Prospect ranking questions', 'list'],
+    ['Wholesale stages', 'list'],
+    ['Shift log kinds of work', 'list'],
+    ['Shift log who it was for', 'list'],
+  ],
+};
 function roGroups_(gs) {
   if (!roHome_()) return gs;
   const pay = feat_('payroll');
   return gs
+    .concat(RO_GROUP_)
     .filter((g) => RO_NO_GROUPS_.indexOf(g.name) < 0)
     .map((g) =>
       Object.assign({}, g, {
