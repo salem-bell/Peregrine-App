@@ -1133,6 +1133,7 @@ window.RO = (() => {
     },
     sheet: () => (D ? sheetView() : ''),
     repeat: repSel,
+    toolsHub,
     /** Tiles for the Manage screen and rows for Find: [page, name, icon]. */
     pages: () =>
       [

@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.56';
+const VERSION = '5.57';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -909,6 +909,7 @@ function doPost(e) {
   }
   MEMO_ = {};
   REQ_ = { t0: Date.now(), fn: String(body.fn || ''), call: body.call ? String(body.call) : undefined };
+  roAuto_();
   try {
     if (body.fn === 'info') return json_(info_());
     if (body.fn === 'signIn') return json_(signIn_(body.name, body.code));
@@ -1358,7 +1359,7 @@ function state_(ss, me, slim, have) {
 
   out.features = features_();
   out.master = isMaster_(me);
-  out.featureList = out.master ? FEATURES_.map((f) => ({ key: f[0], name: f[1], desc: f[2], group: f[4] })) : undefined;
+  out.featureList = out.master ? FEATURES_.filter((f) => !roHome_() || (f[0] !== 'roastery' && RO_GONE_.indexOf(f[0]) < 0)).map((f) => (roHome_() && RO_SWITCH_[f[0]] ? [f[0]].concat(RO_SWITCH_[f[0]][0], RO_SWITCH_[f[0]][1], f[3], RO_SWITCH_[f[0]][2]) : f)).map((f) => ({ key: f[0], name: f[1], desc: f[2], group: f[4] })) : undefined;
   out.v = vers;
   out.same = same;
   out.from = window_(ss, today); // the oldest day this load covers (the app asks for anything older)
@@ -5112,6 +5113,7 @@ function mail_(ss, to, subject, hello, intro, lines) {
 
 /** Runs every 15 minutes (set up by Team › 1. Set up). Night-before and hours-before emails, each sent once per shift and time. */
 function sendShiftReminders() {
+  roAuto_();
   const ss = SpreadsheetApp.getActive();
   try {
     cleanPhotos_(ss);
@@ -8017,9 +8019,14 @@ function features_() {
   } catch (e) {}
   const out = {};
   FEATURES_.forEach((f) => (out[f[0]] = f[0] in saved ? !!saved[f[0]] : f[3]));
+  // the roastery's own location: its part is always on and the café parts always off (only read there, never at a shop)
+  MEMO_.roHome = !!out.roastery && PROPS_().getProperty('ROASTERY_SET') === '1';
+  if (MEMO_.roHome) RO_GONE_.forEach((k) => (out[k] = false));
   return (MEMO_.features = out);
 }
 const feat_ = (k) => features_()[k] !== false;
+/** True only at the roastery's own location. */
+const roHome_ = () => (features_(), !!MEMO_.roHome);
 function masters_() {
   return String(PROPS_().getProperty('MASTER_ADMINS') || '')
     .split(',')
@@ -8053,6 +8060,7 @@ function setFeatures_(ss, me, p) {
   Object.keys(p.features || {}).forEach((k) => {
     if (FEATURES_.some((f) => f[0] === k)) next[k] = !!p.features[k];
   });
+  if (roHome_()) next.roastery = true;
   if (next.roastery && !cur.roastery) Object.assign(next, roPreset_(ss)); // a roastery's own location starts with the café parts off
   PROPS_().setProperty('FEATURES', JSON.stringify(next));
   MEMO_.features = next;

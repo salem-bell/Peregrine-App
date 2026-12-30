@@ -52,11 +52,8 @@ function reports_(token, call, args) {
       today,
       period: { from: pf, to: pt },
       lastPeriod: { from: lf, to: lt },
-      reports: REPORTS_.filter((x) => admin || x[3] !== 'Admin').map(([key, name, desc, group]) => ({ key, name, desc, group })),
-      tabs: !admin ? [] : ss
-        .getSheets()
-        .map((s) => s.getName())
-        .filter((n) => REPORT_HIDE_TABS_.indexOf(n) < 0),
+      reports: roReports_(REPORTS_).filter((x) => admin || x[3] !== 'Admin').map(([key, name, desc, group]) => ({ key, name, desc, group })),
+      tabs: !admin ? [] : roRawTabs_(ss.getSheets().map((s) => s.getName())).filter((n) => REPORT_HIDE_TABS_.indexOf(n) < 0),
     };
   }
   if (!admin && REPORTS_.some((x) => x[0] === String(args.key) && x[3] === 'Admin')) throw new Error('Only managers can run that report');

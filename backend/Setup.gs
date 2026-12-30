@@ -386,7 +386,7 @@ function setupLoad_(ss, me, master) {
     L = lawFor_(ss),
     lawOn = !!L.rules,
     lawName = L.place;
-  const groups = SETUP_GROUPS_.filter((g) => !g.master || master).map((g) => ({
+  const groups = roGroups_(SETUP_GROUPS_).filter((g) => !g.master || master).map((g) => ({
     name: g.name,
     desc: g.desc,
     brand: !!g.brand,
@@ -396,14 +396,14 @@ function setupLoad_(ss, me, master) {
       let v = r[1] instanceof Date ? Utilities.formatDate(r[1], ss.getSpreadsheetTimeZone(), label === 'Manual version' ? 'yyyy-MM' : 'yyyy-MM-dd') : String(r[1] == null ? '' : r[1]);
       if (secret) v = setting_(ss, label) ? '(set)' : '';
       const law = lawOn && LAW_LABELS_.indexOf(label) >= 0;
-      return { label, kind, value: v, help: (law ? 'Set by ' + lawName + ' law. ' : '') + String(r[2] || ''), locked: law };
+      return { label, kind, value: v, help: (law ? 'Set by ' + lawName + ' law. ' : '') + roHelp_(String(r[2] || '')), locked: law };
     }),
   }));
   return {
     ok: true,
     master,
     groups,
-    tabs: SETUP_TABS_.map((t) => ({ tab: t.tab, name: t.name, desc: t.desc, count: setupCount_(ss, t) })),
+    tabs: roLists_(SETUP_TABS_).map((t) => ({ tab: t.tab, name: t.name, desc: t.desc, count: setupCount_(ss, t) })),
     progress: setupProgress_(ss),
     folder: setupFolderUrl_(ss),
     newLoc: setupIsNew_(),
@@ -640,7 +640,7 @@ function setupWriteSetting_(ss, label, value) {
 }
 function setupFolders_(ss, me) {
   const root = shopRoot_(ss, true);
-  const made = SETUP_SUBFOLDERS_.map(([label, sub]) => {
+  const made = SETUP_SUBFOLDERS_.filter((x) => !roHome_() || !x[0] || (x[1] === 'Payroll' && feat_('payroll'))).map(([label, sub]) => {
     const had = label && driveId_2(setting_(ss, label));
     if (had) return sub + ': kept the folder already in Settings';
     shopFolder_(ss, label, sub);
@@ -688,6 +688,10 @@ function setupProgress_(ss) {
   }
   if (feat_('inventory')) add(s('Inventory sheet'), 'Inventory sheet', 'Link the inventory and reorder sheet', 'Drive, sheets & docs');
   if (feat_('payroll')) add(s('Payroll template'), 'Payroll template', 'Link the payroll workbook to copy each pay period', 'Drive, sheets & docs');
+  if (roHome_()) {
+    out.forEach((x) => x.go === 'Shop profile' && ((x.go = 'Roastery profile'), (x.label = x.label === 'Shop profile' ? 'Roastery profile' : x.label), (x.hint = x.hint.replace('Shop profile', 'Roastery profile'))));
+    return out;
+  }
   // the Manual and guides: tokens with nothing behind them, and other states named in the text
   const text = setupContentText_(ss),
     blank = Object.keys(SETUP_TOKENS_).filter((k) => new RegExp('\\{\\{\\s*' + k.replace(/ /g, '\\s+') + '\\s*\\}\\}', 'i').test(text) && !s(SETUP_TOKENS_[k]));

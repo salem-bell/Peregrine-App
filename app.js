@@ -1115,6 +1115,12 @@ const LEAD_PERMS = [
   ['reports', 'Reports', 'Every report except the audit log and raw tabs', 'Pay, team & reports'],
   ['cogs', 'COGS', 'Menu and prep costs', 'Pay, team & reports'],
 ];
+/** The switches this location has a use for: the roastery leaves out the café's. */
+const leadPermList = () => {
+  if (!ro()) return LEAD_PERMS;
+  const f = { prep: 'prep', train: 'training', cup: 'cupping', pay: 'payroll', cogs: 'cogs' };
+  return LEAD_PERMS.filter((x) => !f[x[0]] || on(f[x[0]]));
+};
 const LEAD_LEGACY = { schedView: 1, schedEdit: 1, news: 1, prep: 1, train: 1, cup: 1, channels: 1, labor: 1 };
 const can = (k) =>
   !!data && !!data.me && (mgr() || (data.me.role === 'Lead' && (data.me.perms ? !!data.me.perms[k] : !!LEAD_LEGACY[k])));
@@ -2238,7 +2244,7 @@ function prepPopSheet() {
 function listSeg(cl) {
   const n = prepOpen().length;
   return `<div class="seg">${cl.map((x) => `<button data-list="${esc(x.list)}" aria-pressed="${x.list === listTab}">${esc(x.list)} ${x.done}/${x.total}</button>`).join('')}${
-    tab === 'sidework' || shop() ? '' : `<button data-list="${PREP}" aria-pressed="${listTab === PREP}">Prep${n ? ' ' + n : ''}</button>`
+    tab === 'sidework' || shop() || (ro() && !on('prep')) ? '' : `<button data-list="${PREP}" aria-pressed="${listTab === PREP}">Prep${n ? ' ' + n : ''}</button>`
   }</div>`;
 }
 /* Shop iPad: the Checklists tab has Opening, Mid, Closing and Side work; the "Closing & Side Work" tab has the cleaning
@@ -4279,7 +4285,7 @@ function viewPush() {
     back = '<button class="btn sm" data-more="settings">‹ Settings</button>';
   let top;
   if (!P.ready)
-    top = `<div class="empty">Push notifications aren't set up for the shop yet.${mgr() ? ' Fill in the Push settings in the sheet.' : ' Ask a manager.'}</div>`;
+    top = `<div class="empty">Push notifications aren't set up ${ro() ? 'here' : 'for the shop'} yet.${mgr() ? ' Fill in the Push settings in the sheet.' : ' Ask a manager.'}</div>`;
   else if (pushNeedsHome())
     top = `<div class="row"><div class="txt"><b>First, add the app to your Home Screen</b><div class="sub">iPhones only send notifications to apps on the Home Screen.<br>1. Tap the Share button <b>⎋</b> at the bottom of Safari.<br>2. Tap <b>Add to Home Screen</b>, then <b>Add</b>.<br>3. Open ${esc(brand().name)} from your Home Screen and come back here.</div></div></div>`;
   else if (!pushOK())
@@ -4312,7 +4318,7 @@ function viewPush() {
         )
         .join('')}</div></div>
       ${tog('schedule', 'Schedule', "When a schedule you're on is posted or changed")}
-      ${tog('prep', 'Prep', 'When someone asks your shift to prep something')}
+      ${ro() && !on('prep') ? '' : tog('prep', 'Prep', 'When someone asks your shift to prep something')}
       ${tog('remind', 'Shift reminders', 'At the times you picked under Shift reminders')}
       ${tog('news', 'Announcements', 'New posts from managers and leads')}</div>
       <p class="sub">These apply to every device you've turned notifications on (${n} so far).</p>
@@ -6467,7 +6473,9 @@ function viewTools() {
   if (!on('tools')) return viewMoreList();
   const V = { strength: toolStrength, ratio: toolRatio, dialhelp: toolDialHelp, wheel: toolWheel, cupping: toolCupping, cuplog: toolCupLog, cuprec: toolCupRec, drawer: toolDrawer, units: toolUnits };
   if (staffOnly() && /^cup/.test(TOOL.v)) TOOL.v = ''; // cupping is for Leads and Managers
+  if (roX() && /^(drawer|dialhelp)$/.test(TOOL.v)) TOOL.v = ''; // café tools
   if (V[TOOL.v]) return V[TOOL.v]();
+  if (roX()) return back() + roX().toolsHub();
   return `${back()}<h1>Tools</h1><p class="sub" style="margin:-4px 4px 12px">Calculators and guides for the bar. ${can('cup') ? 'Only Cupping records are saved – the rest stays on this phone.' : 'Nothing here is saved or sent anywhere.'}</p>
     <div class="tlgrid">${TOOLS_LIST.filter((t) => (t[4] !== 'lead' || can('cup')) && (t[4] !== 'nostaff' || !staffOnly())).map(([k, ic, n, s]) => `<button class="tlcard" data-tool="${k}"><span class="tlic" aria-hidden="true">${ic}</span><b>${n}</b><span class="sub">${s}</span></button>`).join('')}</div>`;
 }
@@ -7387,13 +7395,14 @@ function setupField(x) {
   }
   return `<label class="f">${esc(x.label)}${inner}${x.help ? `<span class="sub" style="font-size:.76rem">${esc(x.help)}</span>` : ''}</label>`;
 }
+const suName = () => (ro() ? 'Roastery setup' : 'Shop setup');
 function viewSetup() {
   if (!setupCan()) return viewMoreList();
   if (SETUP.tab) return viewSetupTab();
   const D = SETUP.d;
   if (!D) {
     if (!SETUP.busy && !SETUP.err) setTimeout(setupLoad, 0);
-    return `${back()}<h1>Shop setup</h1><div class="card"><div class="empty">${SETUP.err ? esc(SETUP.err) : 'Loading…'}</div></div>${SETUP.err ? '<button class="btn" data-setup="reload">Try again</button>' : ''}`;
+    return `${back()}<h1>${suName()}</h1><div class="card"><div class="empty">${SETUP.err ? esc(SETUP.err) : 'Loading…'}</div></div>${SETUP.err ? '<button class="btn" data-setup="reload">Try again</button>' : ''}`;
   }
   const P = D.progress || [],
     left = P.filter((p) => !p.ok);
@@ -7406,10 +7415,10 @@ function viewSetup() {
     ).join('')}</div>`;
   const drive = `<h2>Drive</h2><div class="card">${
     D.folder
-      ? `<div class="row"><div class="txt"><b>Shop folder</b><div class="sub">Forms, trainee records and payroll file here, each in its own folder.</div></div><a class="btn sm" href="${esc(D.folder)}" target="_blank" rel="noopener">Open</a></div>`
+      ? `<div class="row"><div class="txt"><b>${ro() ? 'Roastery' : 'Shop'} folder</b><div class="sub">${ro() ? 'Saved cuppings, reports and other records go here.' : 'Forms, trainee records and payroll file here, each in its own folder.'}</div></div><a class="btn sm" href="${esc(D.folder)}" target="_blank" rel="noopener">Open</a></div>`
       : `<div class="row"><div class="txt"><b>No shop folder yet</b><div class="sub">Makes “${esc(data.name || 'Shop')} – Team app files” next to this shop's sheet, with HR records, Training records, Payroll and Documents inside.</div></div></div>`
   }<div class="stack" style="padding:0 14px 14px"><button class="btn${D.folder ? '' : ' go'}" data-setup="folders" ${SETUP.busy ? 'disabled' : ''}>${D.folder ? 'Check folders' : 'Make the Drive folders'}</button>
-    ${D.newLoc || D.master ? `<button class="btn" data-setup="docs" ${SETUP.busy ? 'disabled' : ''}>Make this shop's own documents</button><div class="sub" style="font-size:.76rem">Copies each document on the Documents list into this shop's folder and points the link at the copy. The originals are never changed.${D.newLoc ? '' : " This shop's documents count as originals, so this is for Master Admins only."}</div>` : ''}</div></div>`;
+    ${(D.newLoc || D.master) && !(ro() && !on('resources')) ? `<button class="btn" data-setup="docs" ${SETUP.busy ? 'disabled' : ''}>Make this shop's own documents</button><div class="sub" style="font-size:.76rem">Copies each document on the Documents list into this shop's folder and points the link at the copy. The originals are never changed.${D.newLoc ? '' : " This shop's documents count as originals, so this is for Master Admins only."}</div>` : ''}</div></div>`;
   const groups = (D.groups || [])
     .map((g, i) => {
       const open = SETUP.open === g.name;
@@ -7417,7 +7426,7 @@ function viewSetup() {
       ${open ? `<form class="stack" data-form="setup-${i}" onsubmit="return false">${g.brand ? setupBrandBox() : ''}${g.fields.map(setupField).join('')}<button class="btn go" data-setup="saveg" data-g="${esc(g.name)}" ${SETUP.busy ? 'disabled' : ''}>Save ${esc(g.name.toLowerCase())}</button></form>` : ''}</div>`;
     })
     .join('');
-  const content = `<h2>Manual, SOPs & lists</h2><div class="card">${(D.tabs || [])
+  const content = `<h2>${ro() ? 'Lists' : 'Manual, SOPs & lists'}</h2><div class="card">${(D.tabs || [])
     .map((t) => rowBtn(`data-setup="tab" data-t="${esc(t.tab)}"`, `<div class="txt"><b>${esc(t.name)}</b><div class="sub">${esc(t.desc)}</div></div><span class="pill mute" style="margin-right:8px">${t.count}</span><span>›</span>`))
     .join('')}
     ${on('recipes') ? rowBtn('data-more="recipes"', '<div class="txt"><b>Recipes</b><div class="sub">Drinks and prep – edit them in the recipe book.</div></div><span>›</span>') : ''}
@@ -7425,15 +7434,15 @@ function viewSetup() {
   if (phm()) {
     const SP = [left.length && ['todo', 'To do', left.length], ['settings', 'Settings'], ['content', 'Lists'], ['drive', 'Drive']].filter(Boolean),
       at = pgAt('setup', SP);
-    return `${back()}<h1>Shop setup</h1>${pgSeg('setup', SP)}${at === 'todo' ? `<div class="card">${left.map((p) => rowBtn(`data-setup="go" data-go="${esc(p.go)}"`, `<div class="txt"><b>${esc(p.label)}</b><div class="sub">${esc(p.hint)}</div></div><span>›</span>`)).join('')}</div><p class="sub">${P.length - left.length} of ${P.length} parts of setup are done.</p>` : at === 'settings' ? groups : at === 'content' ? content : drive}`;
+    return `${back()}<h1>${suName()}</h1>${pgSeg('setup', SP)}${at === 'todo' ? `<div class="card">${left.map((p) => rowBtn(`data-setup="go" data-go="${esc(p.go)}"`, `<div class="txt"><b>${esc(p.label)}</b><div class="sub">${esc(p.hint)}</div></div><span>›</span>`)).join('')}</div><p class="sub">${P.length - left.length} of ${P.length} parts of setup are done.</p>` : at === 'settings' ? groups : at === 'content' ? content : drive}`;
   }
-  return `${back()}<h1>Shop setup</h1><p class="sub" style="margin:-4px 4px 10px">Everything here is written into ${esc(data.name || 'this shop')}'s sheet. Changes reach the team within a few minutes.</p>
+  return `${back()}<h1>${suName()}</h1><p class="sub" style="margin:-4px 4px 10px">Everything here is written into ${esc(data.name || 'this shop')}'s sheet. Changes reach the team within a few minutes.</p>
     ${prog}${drive}<h2>Settings</h2>${groups}${content}`;
 }
 /** A content tab (Manual, Checklists…): rows grouped by their first column, then one row's edit form. */
 function viewSetupTab() {
   const T = SETUP.tab;
-  if (!T.rows) return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button><h1>${esc(T.name)}</h1><div class="card"><div class="empty">Loading…</div></div>`;
+  if (!T.rows) return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ ${suName()}</button><h1>${esc(T.name)}</h1><div class="card"><div class="empty">Loading…</div></div>`;
   if (SETUP.edit) return T.md && docCan() ? viewDocSection() : viewSetupRow();
   if (T.md && docCan()) return viewDocTab();
   const q = SETUP.q.trim().toLowerCase(),
@@ -7449,7 +7458,7 @@ function viewSetupTab() {
         .filter(Boolean)[0];
     return rowBtn(`data-setup="row" data-r="${r.r}"`, `<div class="txt"><b>${esc(title)}</b>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${off ? '<span class="pill mute" style="margin-right:8px">Off</span>' : ''}<span>›</span>`);
   };
-  return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button><h1>${esc(T.name)}</h1><p class="sub" style="margin:-4px 4px 10px">${esc(T.desc)}</p>
+  return `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ ${suName()}</button><h1>${esc(T.name)}</h1><p class="sub" style="margin:-4px 4px 10px">${esc(T.desc)}</p>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;padding:0 0 10px"><input type="search" data-setupq placeholder="Search ${esc(T.name.toLowerCase())}" value="${esc(SETUP.q)}"><button class="btn go" data-setup="row" data-r="new">Add</button></div>
     ${
       rows.length
@@ -8271,7 +8280,7 @@ function viewDocTab() {
     G = docGroups(T),
     word = docWord(T),
     M = T.tab === 'Manual';
-  const toSetup = `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ Shop setup</button>`;
+  const toSetup = `<button class="btn sm" data-setup="tabs" style="margin-bottom:6px">‹ ${suName()}</button>`;
   const arrows = (op, i, n, extra) =>
     `<button class="btn sm" data-doc="${op}up" data-i="${i}" ${extra || ''} ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-doc="${op}down" data-i="${i}" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down" style="margin-left:6px">↓</button>`;
   if (DOC.ch == null) {
@@ -8702,8 +8711,8 @@ function viewMaster() {
   const L = data.featureList || [],
     groups = [...new Set(L.map((f) => f.group))];
   const note = {
-    'Manager tab': 'What shows in the Manager tab. Payroll and Sales vs labor are under Time &amp; pay.',
-    'Financial tab': on('financial') ? 'Which blocks show on Manager › Financial. Turn off what this shop doesn’t use.' : 'Financial is off (Manager tab above), so none of these show until it’s back on.',
+    'Manager tab': ro() ? '' : 'What shows in the Manager tab. Payroll and Sales vs labor are under Time &amp; pay.',
+    'Financial tab': ro() ? '' : on('financial') ? 'Which blocks show on Manager › Financial. Turn off what this shop doesn’t use.' : 'Financial is off (Manager tab above), so none of these show until it’s back on.',
   };
   return `${back()}<h1>Master admin</h1><p class="sub" style="margin:-4px 4px 10px">Turn parts of the app on or off for ${esc(data.name || 'this shop')}. Changes reach everyone within a minute. Sign-in, Today, Team and Settings are always on.</p>
     ${L.some((f) => f.group === 'Financial tab') ? '' : '<div class="hint">Update the server to 5.43 for the Manager tab and Financial tab switches.</div>'}
@@ -10319,13 +10328,14 @@ function ctExtraField(u) {
 let permOpen = '';
 function permCard(u) {
   const P = u.perms || {},
-    groups = [...new Set(LEAD_PERMS.map((x) => x[3]))];
+    list = leadPermList(),
+    groups = [...new Set(list.map((x) => x[3]))];
   const sw = ([k, name, sub]) => {
     const dep = (k === 'schedEdit' && !P.schedView) || (k === 'punches' && !P.timeView);
     return `<div class="row"><div class="txt"><b>${esc(name)}</b>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${dep ? `<div class="sub">Turns on “${k === 'schedEdit' ? 'See the full schedule' : 'See time sheets'}” too</div>` : ''}</div><button class="tgl" data-perm="${esc(u.id)}" data-key="${k}" aria-pressed="${!!P[k]}" aria-label="${esc(name)} for ${esc(first(u.name))}"><i></i></button></div>`;
   };
   return `<div class="permcard"><p class="sub" style="margin:10px 0 4px">What ${esc(first(u.name))} can do as a Lead. Changes apply on their next refresh (within about a minute).</p>
-    ${groups.map((g) => `<h3>${esc(g)}</h3>${LEAD_PERMS.filter((x) => x[3] === g).map(sw).join('')}`).join('')}
+    ${groups.map((g) => `<h3>${esc(g)}</h3>${list.filter((x) => x[3] === g).map(sw).join('')}`).join('')}
     <div class="btns" style="margin-top:8px"><button class="btn sm" data-permall="${esc(u.id)}" data-to="1">Turn all on</button><button class="btn sm" data-permall="${esc(u.id)}" data-to="0">Turn all off</button></div></div>`;
 }
 function savePerms(u, P) {
@@ -10358,7 +10368,7 @@ function viewTeam() {
         : '';
   const form = (u) => `<form class="stack" data-form="user" ${u ? `data-id="${esc(u.id)}"` : ''}>
       <label class="f">Name<input name="name" maxlength="60" value="${esc(u ? u.name : '')}" placeholder="First and last name"></label>
-      <label class="f">Role<select name="role">${(mgr() ? ['Staff', 'Lead', 'Manager', 'Shop'] : ['Staff', 'Lead']).map((r) => `<option value="${r}" ${u && u.role === r ? 'selected' : ''}>${r === 'Shop' ? 'Shop iPad (shared device)' : r}</option>`).join('')}</select></label>
+      <label class="f">Role<select name="role">${(mgr() ? ['Staff', 'Lead', 'Manager'].concat(ro() && !(u && u.role === 'Shop') ? [] : 'Shop') : ['Staff', 'Lead']).map((r) => `<option value="${r}" ${u && u.role === r ? 'selected' : ''}>${r === 'Shop' ? 'Shop iPad (shared device)' : r}</option>`).join('')}</select></label>
       <div class="two"><label class="f">Phone${u ? '' : ' (optional)'}<input name="phone" type="tel" maxlength="40" value="${esc(u ? u.phone : '')}"></label><label class="f">Email${u ? '' : ' (optional)'}<input name="email" type="email" maxlength="120" value="${esc(u ? u.email : '')}"></label></div>
       ${u ? '' : '<p class="sub" style="margin:0">Leave these blank and they\'ll add them from their invite link. Their code is always the last 4 digits of their phone.</p>'}
       ${u && data.clockSets && u.role !== 'Shop' ? ctExtraField(u) : ''}
@@ -10459,7 +10469,7 @@ function mgrGroups() {
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
     ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
-    ['Shop', [roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], setupCan() && ['setup', 'Shop setup', 'settings'], data.master && ['master', 'Master admin', 'master']]],
+    [roX() ? 'Roastery setup' : 'Shop', [roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], setupCan() && ['setup', suName(), 'settings'], data.master && ['master', 'Master admin', 'master']]],
   ]
     .map(([t, xs]) => [t, xs.filter(Boolean)])
     .filter((g) => g[1].length);
@@ -10532,7 +10542,7 @@ function viewMgrHub() {
     (repOn() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
-  const shopRows = (setupCan() ? item('setup', 'Shop setup', 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
+  const shopRows = (setupCan() ? item('setup', suName(), ro() ? 'Profile, wages, schedule, checklists and Drive' : 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
   const hoN = (data.handoffs || []).filter((h) => !h.read).length;
   const leadRows = M
     ? ''
@@ -10544,14 +10554,14 @@ function viewMgrHub() {
   if (NL()) {
     // a computer has the room: the groups side by side
     const sec = (t, xs) => (xs ? `<section><h2>${t}</h2><div class="card">${xs}</div></section>` : '');
-    if (wide()) return `<h1>${M ? 'Manager pages' : 'Lead tools'}</h1><div class="nl-hub">${sec('On shift', leadRows)}${sec('Time & scheduling', sched)}${sec('People & pay', people)}${sec('Numbers', numbers)}${sec('Shop', shopRows)}</div>${M ? '' : '<p class="sub">Need something else here? Ask a manager to open it up for you.</p>'}`;
+    if (wide()) return `<h1>${M ? 'Manager pages' : 'Lead tools'}</h1><div class="nl-hub">${sec('On shift', leadRows)}${sec('Time & scheduling', sched)}${sec('People & pay', people)}${sec('Numbers', numbers)}${sec(ro() ? 'Setup' : 'Shop', shopRows)}</div>${M ? '' : '<p class="sub">Need something else here? Ask a manager to open it up for you.</p>'}`;
   }
   return `<h1>${tabName()}</h1>
     ${leadRows ? `<h2>On shift</h2><div class="card">${leadRows}</div>` : ''}
     ${sched ? `<h2>Time & scheduling</h2><div class="card">${sched}</div>` : ''}
     ${people ? `<h2>People & pay</h2><div class="card">${people}</div>` : ''}
     ${numbers ? `<h2>Numbers</h2><div class="card">${numbers}</div>` : ''}
-    ${shopRows ? `<h2>Shop</h2><div class="card">${shopRows}</div>` : ''}
+    ${shopRows ? `<h2>${ro() ? 'Setup' : 'Shop'}</h2><div class="card">${shopRows}</div>` : ''}
     ${M ? '' : '<p class="sub" style="margin:4px 4px 12px">Need something else here? Ask a manager to open it up for you.</p>'}`;
 }
 
@@ -12970,7 +12980,7 @@ function nlFind() {
     L = leadOnly(),
     train = trainAny(),
     tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0;
-  return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}Search recipes, lists, people</button></div>
+  return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}${ro() ? 'Search lists, people, pages' : 'Search recipes, lists, people'}</button></div>
     <div class="nl-find">${underL2() && train ? group('Your training', nlTrainRows()) : ''}
     ${roX() ? group('Roastery', roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => nlRow(`data-more="${p[0]}"`, p[2], p[1])).concat(lead() && on('chat') && toTab('chat', 'Chat'))) : flightOn() ? nlRow('data-more="flight"', 'flight', flightName()) : ''}
     ${group(roX() ? 'Coffee and checklists' : 'On the bar', [
@@ -13001,7 +13011,7 @@ function nlFind() {
       repOn() && nlRow('data-more="reports"', 'numbers', 'Reports'),
       cogsCan() && nlRow('data-more="cogs"', 'numbers', 'COGS'),
     ])}
-    ${group('The shop', [
+    ${group(roX() ? 'News and settings' : 'The shop', [
       on('news') && more('news', 'Announcements', news ? news + ' new' : ''),
       hoCan() && more('handoffs', 'Shift handoffs', ho || ''),
       train && toTab('tests', 'Training and manual', tr || ''),

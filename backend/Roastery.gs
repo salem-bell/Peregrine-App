@@ -638,8 +638,86 @@ const RO_OFF_ = [
   'progress',
   'hr',
   'foodhandler',
+  'resources',
 ];
-/** Runs when a Master Admin turns the switch on. Only a sheet whose Location key is "roastery", and only the first time. */
+/** Café parts that don't exist at the roastery: always off there, and not listed in Master admin. Payroll, QuickBooks and Documents
+    start off too, but stay in the list for when they're wanted. */
+const RO_LATER_ = ['payroll', 'finBooks', 'resources'];
+const RO_GONE_ = RO_OFF_.filter((k) => RO_LATER_.indexOf(k) < 0).concat(['finTiles', 'finSales', 'finLabor', 'finDow', 'finHours', 'finMix', 'finItems', 'finDisc', 'finTax']);
+/** The roastery starts as a roastery: the first time its server is used, the preset runs by itself. Only the roastery's own script
+    passes the Calendar service (HOST_.cal), so at the shops this stops at the first line. */
+function roAuto_() {
+  if (!HOST_ || !HOST_.cal || PROPS_().getProperty('ROASTERY_SET')) return;
+  const lock = LOCK_();
+  try {
+    const ss = SpreadsheetApp.getActive();
+    if (!/^roastery$/i.test(setting_(ss, 'Location key')) || !lock.tryLock(8000)) return;
+    if (!PROPS_().getProperty('ROASTERY_SET')) {
+      const next = Object.assign({}, features_(), roPreset_(ss), { roastery: true });
+      PROPS_().setProperty('FEATURES', JSON.stringify(next));
+      setupAudit_(ss, { name: 'The app' }, 'Set up as a roastery: café parts removed');
+    }
+    MEMO_ = {};
+    lock.releaseLock();
+  } catch (e) {
+    console.warn('Roastery start: ' + e); // the app still opens; it tries again next time
+  }
+}
+/** How the switches that stay are worded there: name, what it is, group. */
+const RO_SWITCH_ = {
+  payroll: ['Payroll', 'Hours and pay for each pay period', 'Time & pay'],
+  finBooks: ['QuickBooks', 'For later: not connected yet', 'Manager tab'],
+  reports: ['Reports', 'Time cards, labor, requests and checklists for any dates, as CSV or PDF', 'Manager tab'],
+  lists: ['Checklists', 'Roast day, shipping day and weekly lists', 'Shift'],
+  tools: ['Coffee tools', 'Coffee strength, ratios, flavor wheel, cupping guide, unit converter', 'Shift'],
+  resources: ['Documents', 'Links and files from the Links tab', 'Team'],
+};
+/** A setting's help line without the sentences about the Manual and recipes. */
+const roHelp_ = (h) =>
+  !roHome_()
+    ? h
+    : h
+        .replace(/\{\{[^}]*\}\} in the Manual\.?/g, '')
+        .replace(/[^.]*(\{\{|\bManual\b)[^.]*\.?/g, '')
+        .replace('on recipe cards and printouts', 'on printouts')
+        .replace('minimum wage, tipped wage, overtime', 'minimum wage, overtime')
+        .replace('HR records, Training records, Payroll and Documents are made', 'Record folders are made')
+        .replace(/Shop setup/g, 'Roastery setup')
+        .replace(/\b(the|this) shop\b/gi, '$1 roastery')
+        .trim();
+/** Shop setup and Reports without the café lines. */
+const RO_NO_GROUPS_ = ['Food handler & training', 'Espresso dial-in'];
+const RO_NO_FIELDS_ = ['Tipped minimum wage ($/hr)', 'Drawer starting cash', 'Guest Wi-Fi network', 'Guest Wi-Fi password', 'Require shift handoff to clock out', 'Closer follow-up task', 'Prep options (not recipes)', 'HR folder', 'Training records folder', 'Inventory sheet', 'Inventory tabs', 'Menu COGS sheet', 'Prep COGS sheet', 'Drink Build Menu doc', 'Test portal', 'Test results sheet', 'Sales report search', 'Training service secret'];
+const RO_PAY_FIELDS_ = ['Shift types', 'Clock-in types for payroll', 'Payroll folder', 'Payroll template'];
+const RO_WORDS_ = {
+  'Shop profile': ['Roastery profile', 'Address, hours and contact details.'],
+  'Checklists & prep': ['Checklists', ''],
+};
+function roGroups_(gs) {
+  if (!roHome_()) return gs;
+  const pay = feat_('payroll');
+  return gs
+    .filter((g) => RO_NO_GROUPS_.indexOf(g.name) < 0)
+    .map((g) =>
+      Object.assign({}, g, {
+        name: (RO_WORDS_[g.name] || [g.name])[0],
+        desc: RO_WORDS_[g.name] ? RO_WORDS_[g.name][1] : g.desc,
+        fields: g.fields.filter((f) => RO_NO_FIELDS_.indexOf(f[0]) < 0 && (pay || RO_PAY_FIELDS_.indexOf(f[0]) < 0)),
+      })
+    );
+}
+function roLists_(ts) {
+  if (!roHome_()) return ts;
+  return ts
+    .filter((t) => t.tab === 'Checklists' || (t.tab === 'Links' && feat_('resources')))
+    .map((t) => (t.tab === 'Checklists' ? Object.assign({}, t, { name: 'Checklists', desc: 'Roast day, shipping and weekly tasks. Days: blank = every day, or e.g. Mon, Thu.' }) : t));
+}
+const RO_REPORTS_ = ['timecards', 'labor', 'schedvact', 'requests', 'checklists', 'audit', 'raw'];
+const roReports_ = (rs) => (roHome_() ? rs.filter((r) => RO_REPORTS_.indexOf(r[0]) >= 0 || (r[0] === 'payroll' && feat_('payroll'))) : rs);
+const RO_KEEP_TABS_ = ['Settings', 'Users', 'Checklists', 'Checklist suggestions', 'Checklist log', 'Announcements', 'Reads', 'Shifts', 'Availability', 'Time clock', 'Channels', 'Messages', 'Requests', 'Cuppings', 'Audit'];
+const roRawTabs_ = (ns) => (roHome_() ? ns.filter((n) => RO_KEEP_TABS_.indexOf(n) >= 0 || RO_TABS_[n]) : ns);
+
+/** Runs when a Master Admin turns the switch on, or by itself at the roastery (roAuto_). Only a sheet whose Location key is "roastery", and only the first time. */
 function roPreset_(ss) {
   RO_SETTINGS_.forEach(([l, d, h]) => {
     if (!rv_(ss, 'Settings').some((r) => String(r[0]).trim() === l)) {
@@ -689,6 +767,14 @@ function roPreset_(ss) {
     Object.keys(L).forEach((l) => L[l].forEach((t, i) => rows.push([l, t, i + 1, true, '', '', ''])));
     cl.getRange(2, 1, rows.length, 7).setValues(rows);
   }
+  // example channels and links for a café (only while nobody has written in them)
+  const drop = (tab, bad) => {
+    const t = ss.getSheetByName(tab);
+    if (t) for (let i = t.getLastRow(); i > 1; i--) if (bad(t.getRange(i, 1, 1, 6).getValues()[0])) t.deleteRow(i);
+  };
+  const used = vals_(ss.getSheetByName('Messages')).map((r) => r.join('|')).join('\n');
+  drop('Channels', (r) => /^(training|inventory)$/.test(r[0]) && r[5] === 'Setup' && used.indexOf(r[0]) < 0);
+  drop('Links', (r) => /^https:\/\/drive\.google\.com\/?$/.test(r[1]));
   // the two example shifts that Set up adds (only while nobody has clocked in yet)
   const sh = ss.getSheetByName('Shifts');
   if (sh && sh.getLastRow() > 1 && sh.getLastRow() <= 3 && !vals_(ss.getSheetByName('Time clock')).some((r) => r[0]))
