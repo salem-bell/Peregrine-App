@@ -9234,6 +9234,8 @@ function forYouCard() {
     code = L ? L.code : '';
   const add = (attrs, title, sub, tone) => items.push(rowBtn(attrs, `<span class="fydot ${tone || ''}" aria-hidden="true"></span><div class="txt"><b>${title}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div><span>›</span>`));
   if (b.sign) add('data-tab="tests" data-trsub="forms"', 'A document to sign', 'Training › Forms', 'warn');
+  (b.pages || []).forEach((t) => add(`data-tr="doc" data-id="${esc(pgIdOf(t))}"`, 'Read and sign the ' + esc(t), 'Training › Resources', 'warn'));
+  if (b.cosign) add('data-tab="tests" data-trsub="dash"', b.cosign + ' signed document' + (b.cosign > 1 ? 's' : '') + ' waiting on your signature', 'Training › Progress', 'warn');
   if (b.manual && !fw) add('data-tab="tests" data-trsub="manual"', 'Read and sign the Employee Manual', 'It unlocks the tests', 'warn');
   if (b.food && !fw) add('data-tab="tests" data-trsub="forms"', /overdue/.test(b.food) ? 'Food handler certificate is overdue' : 'Upload your food handler certificate', /overdue/.test(b.food) ? 'Upload it in Training › Forms' : 'Due ' + esc(b.food.replace(/^due /, '')), /overdue/.test(b.food) ? 'warn' : '');
   if (b.recipes) add('data-tab="tests" data-trsub="skills"', b.recipes + ' recipe change' + (b.recipes > 1 ? 's' : '') + ' to read', 'Before your next shift', '');
@@ -9410,7 +9412,7 @@ function trPillsHtml() {
     .concat(can('train') ? [['dash', 'Progress', 'progress']] : [])
     .filter(([k, , f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)));
   const H = TRN.home || {},
-    n = { skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
+    n = { res: ((data.trBadge || {}).pages || []).length, skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
   return `<div class="seg trseg">${subs.map(([k, l]) => `<button data-trsub="${k}" aria-pressed="${TRN.sub === k}">${l}${n[k] ? ' ' + n[k] : ''}</button>`).join('')}</div>`;
 }
 function trDiff(a, b) {
@@ -9572,6 +9574,7 @@ async function trLoadRes() {
   TRN.busy = 'res';
   try {
     TRN.res = await trCall('resources');
+    TRN.resAt = Date.now();
     stashPut('trres', TRN.res);
     if (SRCH.open && $('#gshits')) {
       findIdx = null;
@@ -9594,6 +9597,73 @@ function trSecEditor(i) {
     <div class="btns" style="margin-top:10px"><button class="btn go" data-tr="secsave">Save</button><button class="btn sm" data-tr="seccancel">Cancel</button>${i === 'new' ? '' : '<button class="btn sm trhide" data-tr="sechide">Hide section</button>'}</div>
   </div></div>`;
 }
+/* Pages people sign (backend 5.61+, Sign.gs): read every section, tick it, then sign. Managers set it up on the page itself. */
+const pgRead = (r) => {
+  try {
+    return JSON.parse(load('pt-pgread-' + r.id + '-' + r.sign.textId) || '{}');
+  } catch (e) {
+    return {};
+  }
+};
+const pgMustRead = (r) => !!(r.sign && r.sign.need && !r.sign.mine);
+function pgTop(r) {
+  const S = r.sign;
+  if (!S) return '';
+  if (!S.on) return `<div class="hint">Draft: only managers can see this page. When the wording is right, tap <b>Start signing</b> at the bottom.</div>`;
+  if (!S.need) return '';
+  if (!S.mine) {
+    const n = r.sections.filter((_, i) => pgRead(r)[i]).length;
+    return `<div class="card"><div class="row"><div class="txt"><b>Read each section, then sign at the bottom</b><div class="sub" id="pgcount">${n} of ${r.sections.length} read</div></div><span class="pill warn">To sign</span></div></div>`;
+  }
+  const m = S.mine;
+  return `<div class="card"><div class="row"><div class="txt"><b>You signed this ${trEsc(m.at)}</b><div class="sub">${S.cosign ? (m.mgr ? trEsc(m.mgr) + ' signed ' + trEsc(m.mgrAt) : 'Waiting for a manager to sign') : 'A copy is in your HR folder'}</div></div><span class="pill ok">Signed</span></div>
+    ${S.area && m.area ? `<div class="row"><div class="txt"><div class="sub">${trEsc(S.area)}</div><b>${trEsc(m.area)}</b></div></div>` : ''}</div>`;
+}
+const pgTick = (r, i) => (pgMustRead(r) ? `<label class="trcheck pgtick"><input type="checkbox" data-pgread="${i}" ${pgRead(r)[i] ? 'checked' : ''}> I've read this section</label>` : '');
+function pgBottom(r) {
+  const S = r.sign;
+  let h = '';
+  if (pgMustRead(r)) {
+    const all = r.sections.every((_, i) => pgRead(r)[i]);
+    h += `<h2>Sign</h2><div class="card"><div class="row" id="pgnot" ${all ? 'hidden' : ''}><div class="txt"><div class="sub">Tick every section above first.</div></div></div>
+      <form class="stack" id="pgform" onsubmit="return false" ${all ? '' : 'hidden'}><label class="trcheck"><input type="checkbox" id="pgok"> I have read the ${trEsc(r.title)} and agree to follow it.</label>
+      <label class="f">Type your full name to sign<input id="pgname" placeholder="${trEsc(data.me.name)}" autocomplete="off"></label><button class="btn go" data-tr="pgsign">Sign</button></form></div>`;
+  }
+  if (!mgr() || !(Number(data.version) >= 5.61)) return h;
+  if (TRN.pgset) {
+    const s = S || { who: 'Leads and managers', cosign: false, skip: [], area: '' };
+    return h + `<h2>Signing setup</h2><div class="card"><form class="stack" onsubmit="return false">
+      <label class="f">Who signs it<select id="pgwho">${['Leads', 'Leads and managers', 'Everyone'].map((w) => `<option ${w === s.who ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
+      <label class="trcheck"><input type="checkbox" id="pgco" ${s.cosign ? 'checked' : ''}> A manager signs after them</label>
+      <label class="f">Leave out (full names, separated by commas)<input id="pgskip" value="${trEsc((s.skip || []).join(', '))}" autocomplete="off"></label>
+      <label class="f">Something to assign each person (optional)<input id="pgarea" value="${trEsc(s.area)}" placeholder="Area of specialty" autocomplete="off"></label>
+      <div class="btns"><button class="btn go" data-tr="pgsave">Save</button><button class="btn sm" data-tr="pgcancel">Cancel</button></div></form></div>`;
+  }
+  if (!S) return h + '<div class="btns" style="margin-top:8px"><button class="btn sm" data-tr="pgset">Ask people to sign this page</button></div>';
+  const P = S.people || [];
+  h += `<h2>Signatures</h2><div class="card">${S.on && S.edited ? '<div class="row"><div class="txt"><div class="sub">The wording changed after some people signed. If the change matters, ask everyone to sign again.</div></div></div>' : ''}${
+    P.map((p) => {
+      const wait = p.id && S.cosign && !p.mgr && p.name !== data.me.name;
+      return `<div class="row"><div class="txt"><b>${trEsc(p.name)}</b><div class="sub">${p.id ? 'Signed ' + trEsc(p.at) + (p.mgr ? ' · ' + trEsc(first(p.mgr)) + ' signed ' + trEsc(p.mgrAt) : '') : S.on ? 'Not signed yet' : 'Will be asked to sign'}${S.area && p.id ? '<br>' + trEsc(S.area) + ': ' + (p.area ? trEsc(p.area) : 'not assigned') : ''}</div></div>
+        ${S.area && p.id ? `<button class="btn sm" data-tr="pgarea" data-id="${trEsc(p.id)}" data-was="${trEsc(p.area)}">${p.area ? 'Change' : 'Assign'}</button>` : ''}${wait ? `<button class="btn sm go" data-tr="pgco" data-id="${trEsc(p.id)}">Sign</button>` : p.id ? '<span class="pill ok">Done</span>' : ''}</div>
+        ${wait && TRN.pgco === p.id ? `<form class="stack" onsubmit="return false"><div class="sub">Your signature confirms you went over this with ${trEsc(first(p.name))}.</div><label class="f">Type your full name to sign<input id="pgconame" placeholder="${trEsc(data.me.name)}" autocomplete="off"></label><button class="btn go" data-tr="pgcosign" data-id="${trEsc(p.id)}">Sign as manager</button></form>` : ''}`;
+    }).join('') || '<div class="empty">Nobody needs to sign this yet.</div>'
+  }</div><div class="btns" style="margin-top:8px">${S.on ? '<button class="btn sm" data-tr="pgresign">Ask everyone to sign again</button>' : '<button class="btn go" data-tr="pgstart">Start signing</button>'}<button class="btn sm" data-tr="pgset">Signing setup</button></div>`;
+  return h;
+}
+/** After any signing change: the fresh pages, and the counts on Today and the tab bar without waiting for a reload. */
+function pgGot(res) {
+  TRN.res = res;
+  stashPut('trres', res);
+  TRN.idx = null;
+  TRN.dash = null;
+  if (!data.trBadge) return;
+  const S = res.resources.filter((x) => x.sign && x.sign.on);
+  data.trBadge.pages = S.filter(pgMustRead).map((x) => x.title);
+  if (mgr()) data.trBadge.cosign = S.filter((x) => x.sign.cosign).reduce((n, x) => n + (x.sign.people || []).filter((p) => p.id && !p.mgr && p.name !== data.me.name).length, 0);
+}
+const pgDue = (b) => ((b && b.pages) || []).length + (Number(b && b.cosign) || 0);
+const pgIdOf = (t) => 'pg-' + String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-');
 function trResView() {
   if (!TRN.res) {
     trLoadRes();
@@ -9602,14 +9672,14 @@ function trResView() {
   if (TRN.doc) {
     const r = TRN.res.resources.find((x) => x.id === TRN.doc.id);
     if (r && r.sections)
-      return `<div class="btns" style="margin-bottom:4px"><button class="btn sm" data-tr="resback">‹ Resources</button></div><h2>${trEsc(r.title)}</h2>
-        ${r.sections.map((s, i) => (trCanEdit(r) && TRN.edit && TRN.edit.i === i ? trSecEditor(i) : `<div class="card trdoc" id="trsec${i}"><div class="trbody">${r.sections.length > 1 || trCanEdit(r) ? `<div class="trtitle${trCanEdit(r) ? ' trtrow' : ''}"><span>${trEsc(s.title)}</span>${trCanEdit(r) && !TRN.edit ? `<button class="lnk trsecedit" data-tr="secedit" data-i="${i}">Edit</button>` : ''}</div>` : ''}${s.b.map((b) => (typeof b === 'string' ? b : b.live === 'list' ? `<div class="btns" style="margin:12px 0"><button class="btn go" data-golist="${trEsc(b.list)}">Open the ${trEsc(b.list)} checklist ›</button></div>` : `<div data-trlive="${trEsc(b.live)}"></div>`)).join('')}</div></div>`)).join('')}
-        ${trCanEdit(r) ? (TRN.edit && TRN.edit.i === 'new' ? trSecEditor('new') : TRN.edit ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm" data-tr="secadd">+ Add a section</button></div>`) : ''}`;
+      return `<div class="btns" style="margin-bottom:4px"><button class="btn sm" data-tr="resback">‹ Resources</button></div><h2>${trEsc(r.title)}</h2>${pgTop(r)}
+        ${r.sections.map((s, i) => (trCanEdit(r) && TRN.edit && TRN.edit.i === i ? trSecEditor(i) : `<div class="card trdoc" id="trsec${i}"><div class="trbody">${r.sections.length > 1 || trCanEdit(r) ? `<div class="trtitle${trCanEdit(r) ? ' trtrow' : ''}"><span>${trEsc(s.title)}</span>${trCanEdit(r) && !TRN.edit ? `<button class="lnk trsecedit" data-tr="secedit" data-i="${i}">Edit</button>` : ''}</div>` : ''}${s.b.map((b) => (typeof b === 'string' ? b : b.live === 'list' ? `<div class="btns" style="margin:12px 0"><button class="btn go" data-golist="${trEsc(b.list)}">Open the ${trEsc(b.list)} checklist ›</button></div>` : `<div data-trlive="${trEsc(b.live)}"></div>`)).join('')}${pgTick(r, i)}</div></div>`)).join('')}
+        ${trCanEdit(r) ? (TRN.edit && TRN.edit.i === 'new' ? trSecEditor('new') : TRN.edit ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm" data-tr="secadd">+ Add a section</button></div>`) : ''}${pgBottom(r)}`;
   }
   const item = (attrs, ic, t, sub, hue) => rowBtn(attrs, `<span class="tric" style="--hue:${hue}" aria-hidden="true">${ic}︎</span><div class="txt"><b>${t}</b><div class="sub">${sub}</div></div><span>›</span>`);
   return `<input class="search" id="trq" type="search" placeholder="Search a drink, a policy, a cleaning step…" value="${trEsc(TRN.q)}" autocomplete="off" aria-label="Search resources"><div id="trhits"></div>
     <div id="trgrid"><h2>Library</h2><div class="card">${item('data-trsub="manual"', '❏', 'Employee Manual', TRN.home && TRN.home.manual && TRN.home.manual.acked ? 'Signed' : 'Read and sign it', 188)}
-    ${TRN.res.resources.map((r, i) => item(r.more ? `data-more="${r.more}"` : r.golist ? `data-golist="${trEsc(r.golist)}"` : r.tab ? `data-tab="${r.tab}"` : `data-tr="doc" data-id="${trEsc(r.id)}"`, trEsc(r.icon), trEsc(r.title) + (r.who === 'lead' ? ' <span class="pill mute">Leads</span>' : ''), trEsc(r.blurb), [28, 340, 150, 210, 260, 100, 188, 36][i % 8])).join('')}</div>
+    ${TRN.res.resources.map((r, i) => item(r.more ? `data-more="${r.more}"` : r.golist ? `data-golist="${trEsc(r.golist)}"` : r.tab ? `data-tab="${r.tab}"` : `data-tr="doc" data-id="${trEsc(r.id)}"`, trEsc(r.icon), trEsc(r.title) + (r.who === 'lead' ? ' <span class="pill mute">Leads</span>' : '') + (r.sign && !r.sign.on ? ' <span class="pill mute">Draft</span>' : pgMustRead(r) ? ' <span class="pill warn">Sign</span>' : ''), trEsc(r.blurb), [28, 340, 150, 210, 260, 100, 188, 36][i % 8])).join('')}</div>
     ${(data.links || []).length ? `<h2>Documents</h2><div class="card">${(data.links || []).map(resRow).join('')}</div>` : ''}</div>`;
 }
 const trStrip = (h) => {
@@ -9803,6 +9873,8 @@ function trDashView() {
       })
       .join('') || '<div class="empty">Nobody here.</div>'
   }</div>`;
+  if ((D.pages || []).length)
+    h += `<h2>Documents to sign</h2><div class="card">${D.pages.map((p) => rowBtn(`data-tr="doc" data-id="${trEsc(pgIdOf(p.title))}"`, `<div class="txt"><b>${trEsc(p.title)}</b><div class="sub">${p.signed} of ${p.total} signed${p.missing.length ? ' · waiting on ' + p.missing.map((n) => trEsc(first(n))).join(', ') : ''}${p.cosign.length ? '<br>Needs your signature: ' + p.cosign.map((n) => trEsc(first(n))).join(', ') : ''}</div></div>${p.cosign.length ? '<span class="pill warn">Sign</span>' : p.signed === p.total ? '<span class="pill ok">Done</span>' : ''}<span>›</span>`)).join('')}</div>`;
   // Recipe change history stays in the sheet (Recipe changes tab), not in the app.
   if (D.manager) {
     h += `<h2>HR records</h2><div class="card">${D.hrFolder ? `<a class="row rb" href="${trEsc(D.hrFolder)}" target="_blank" rel="noopener" style="text-decoration:none"><div class="txt"><b>Open the HR folder</b><div class="sub">Every PDF, filed by person</div></div><span>↗</span></a>` : ''}${
@@ -9847,6 +9919,17 @@ document.addEventListener('change', (e) => {
     TRN.at = Number(e.target.value) || 0;
     render();
     window.scrollTo(0, 0);
+  }
+  if (e.target.matches && e.target.matches('[data-pgread]') && TRN.doc && TRN.res) {
+    const r = TRN.res.resources.find((x) => x.id === TRN.doc.id),
+      st = pgRead(r);
+    st[e.target.dataset.pgread] = e.target.checked;
+    save('pt-pgread-' + r.id + '-' + r.sign.textId, JSON.stringify(st));
+    const n = r.sections.filter((_, i) => st[i]).length,
+      all = n === r.sections.length;
+    if ($('#pgcount')) $('#pgcount').textContent = n + ' of ' + r.sections.length + ' read';
+    if ($('#pgform')) $('#pgform').hidden = !all;
+    if ($('#pgnot')) $('#pgnot').hidden = all;
   }
   if (e.target.id === 'trcm') {
     $('#trcmnote').hidden = !e.target.checked;
@@ -9925,14 +10008,62 @@ document.addEventListener('click', async (e) => {
     } else if (a === 'doc') {
       TRN.doc = { id: d.id };
       TRN.edit = null;
+      TRN.pgset = false;
+      TRN.pgco = '';
       TRN.sub = 'res';
       if (tab !== 'tests') tab = 'tests'; // opened from Search on another tab
       TRN.jump = d.i ? Number(d.i) : null;
+      if (TRN.res && Date.now() - (TRN.resAt || 0) > 60000) trLoadRes(); // the wording being signed has to be the latest
       window.scrollTo(0, 0);
     } else if (a === 'doclink') {
       const l = (data.links || []).find((x) => x.id === d.id);
       if (l) l.file ? openPdf(l.id) : window.open(l.url, '_blank', 'noopener');
       return;
+    } else if (a === 'pgset') {
+      TRN.pgset = true;
+      render();
+      const el = $('#pgwho');
+      if (el) el.scrollIntoView({ block: 'center' });
+      return;
+    } else if (a === 'pgcancel') {
+      TRN.pgset = false;
+    } else if (a === 'pgco') {
+      TRN.pgco = TRN.pgco === d.id ? '' : d.id;
+    } else if (/^pg(sign|save|start|resign|cosign|area)$/.test(a)) {
+      const r = TRN.res.resources.find((x) => x.id === TRN.doc.id),
+        S = r.sign;
+      let call = 'pageSetup',
+        args = { page: r.title, mode: a.slice(2) },
+        said = 'Saved';
+      if (a === 'pgsign') {
+        if (!$('#pgok').checked) return toast('Check the box to agree');
+        if (!trv('pgname').trim()) return toast('Type your full name to sign');
+        call = 'pageSign';
+        args = { page: r.title, version: S.version, textId: S.textId, agree: true, signature: trv('pgname') };
+        said = 'Signed. Thank you!';
+      } else if (a === 'pgcosign') {
+        if (!trv('pgconame').trim()) return toast('Type your full name to sign');
+        call = 'pageCosign';
+        args = { id: d.id, signature: trv('pgconame') };
+        said = 'Signed';
+      } else if (a === 'pgarea') {
+        const v = prompt(S.area + ' (for example: ordering, training, checklists)', d.was || '');
+        if (v === null) return;
+        call = 'pageArea';
+        args = { id: d.id, area: v };
+      } else if (a === 'pgsave') Object.assign(args, { who: trv('pgwho'), cosign: $('#pgco').checked ? '1' : '', skip: trv('pgskip'), area: trv('pgarea') });
+      else if (a === 'pgstart') {
+        if (!confirm('Start signing? ' + (S.people || []).length + ' people will see “' + r.title + '” and be asked to sign it.')) return;
+        said = 'Open for signing';
+      } else if (a === 'pgresign') {
+        if (!confirm('Ask everyone to read and sign “' + r.title + '” again? Earlier signatures stay on file.')) return;
+        said = 'Everyone will be asked to sign again';
+      }
+      b.disabled = true;
+      pgGot(await trCall(call, args));
+      TRN.pgset = false;
+      TRN.pgco = '';
+      toast(said);
     } else if (a === 'resback') {
       TRN.doc = null;
       TRN.edit = null;
@@ -9956,6 +10087,7 @@ document.addEventListener('click', async (e) => {
       TRN.res = await trCall('resEdit', { mode: a === 'sechide' ? 'hide' : s ? 'save' : 'add', page: r.title, row: s && s.row, section: s && s.title, title: e.title, text: e.text });
       TRN.idx = null;
       TRN.edit = null;
+      stashPut('trres', TRN.res);
       toast(a === 'sechide' ? 'Section hidden' : 'Saved');
     } else if (a === 'jump') {
       const s = $('#trsec' + d.i);
@@ -10018,6 +10150,7 @@ document.addEventListener('click', async (e) => {
   } catch (err) {
     b.disabled = false;
     if (a === 'food') b.textContent = 'Upload';
+    if (a === 'pgsign') trLoadRes(); // most likely the page changed: show the new wording
     toast(err.message);
     return;
   }
@@ -13025,7 +13158,7 @@ function nlFind() {
     ho = (data.handoffs || []).filter((h) => !h.read).length,
     L = leadOnly(),
     train = trainAny(),
-    tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0;
+    tr = data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) + pgDue(data.trBadge) : 0;
   return `<div class="nl-panel"><h1>Find</h1><button class="nl-search" data-gsopen>${nlSvg('more', 22)}${ro() ? 'Search lists, people, pages' : 'Search recipes, lists, people'}</button></div>
     <div class="nl-find">${underL2() && train ? group('Your training', nlTrainRows()) : ''}
     ${roX() ? group('Roastery', roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => nlRow(`data-more="${p[0]}"`, p[2], p[1])).concat(lead() && on('chat') && toTab('chat', 'Chat'))) : flightOn() ? nlRow('data-more="flight"', 'flight', flightName()) : ''}
@@ -13124,7 +13257,7 @@ function viewFlight() {
     xs = [
       Number(data.version) >= 5.04 && on('recipes') && ['data-more="recipes"', 'recipes', 'Recipes', 0, 'Drinks and prep'],
       on('dialin') && ['data-more="dialin"', 'dialin', 'Dial-in', 0, x ? `Grind ${esc(x.grind)} at ${timeOf(x.at)}` : 'Not dialed in yet'],
-      trainAny() && ['data-tab="tests"', 'tests', 'Training', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0), underL2() ? (L && L.code === 'L1' ? 'Next up: Level II' : 'Next up: Level I') : 'Guides, tests, manual'],
+      trainAny() && ['data-tab="tests"', 'tests', 'Training', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0) + pgDue(b), underL2() ? (L && L.code === 'L1' ? 'Next up: Level II' : 'Next up: Level I') : 'Guides, tests, manual'],
       on('lists') && ['data-tab="lists"', 'lists', 'Checklists', 0, cl.length ? `${esc(cl[0].list)}, ${cl[0].done} of ${cl[0].total}` : 'All done'],
       lead() && on('inventory') && ['data-tab="inventory"', 'inventory', 'Inventory', 0, 'Count stock'],
       !lead() && on('requests') && ['data-more="requests"', 'requests', 'Time off', 0, 'Swaps and covers'],
@@ -13798,7 +13931,7 @@ function render() {
     more:
       (!mgrOwns('requests') ? (data.requests || []).filter(canDecide).length : 0) +
       (data.announcements || []).filter((a) => !a.read).length,
-    tests: data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) : 0,
+    tests: data.trBadge ? (data.trBadge.manual || 0) + (data.trBadge.recipes || 0) + (data.trBadge.sign || 0) + pgDue(data.trBadge) : 0,
   };
   $('#tabs').hidden = false;
   if (shop()) shopPing(chatN);

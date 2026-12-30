@@ -137,6 +137,11 @@ Settings marked secret (push/chat/data service secrets) live in **Script propert
 4. Apps Script limits to keep in mind: about 6 minutes per run, a single script lock per sheet (saves queue behind
    each other), and daily quotas for email and URL fetches.
 
+### Pages people sign
+`backend/Sign.gs` + the `pg…` functions next to `trResView()` in app.js. Any Resource page can ask for signatures (tabs *Page signing*,
+*Page signatures*, *Page versions*). Draft pages show to managers only. The app sends a fingerprint of the wording it showed, and the
+server refuses a signature for any other wording. Signed copies are PDFs in the person's HR folder.
+
 ### Roastery & wholesale
 Feature switch `roastery` (off by default; Master admin). `roastery.js` holds the screens and is loaded by `roNeed()` in app.js
 only where the switch is on; app.js asks `window.RO` for its tabs, pages, Today and pop-ups through `roX()`.

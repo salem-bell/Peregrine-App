@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.60';
+const VERSION = '5.61';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -178,6 +178,10 @@ const TABS = {
   'Drawer counts': ['ID', 'When', 'Counted by', 'Counted ($)', 'Deposit ($)', 'POS expected ($)', 'Over / short ($)', 'Note', 'Bills (do not edit)'],
   Handoffs: ['ID', 'Date', 'Name', 'Punch ID', 'Ran out or running low', 'Prepped', 'Equipment or issues', 'Note', 'Read by', 'Left at', 'For (next shift)'],
   'Manual acks': ['Name', 'Manual version', 'Signed as', 'Acknowledged'],
+  // Resource pages people sign (Sign.gs). Managers set these up from the page in the app.
+  'Page signing': ['Page', 'Who signs', 'Manager signs too', 'Version', 'Status (Draft, On or Off)', 'Leave out (names, separated by commas)', 'Area to assign (blank = none)'],
+  'Page signatures': ['ID', 'Page', 'Version', 'Name', 'Signed as', 'Signed', 'Manager', 'Manager signed', 'PDF', 'Wording ID', 'Assigned area'],
+  'Page versions': ['Page', 'Version', 'Wording ID', 'Wording when signed (do not edit)', 'Saved'],
   Proficiency: ['Name', 'Acknowledged by', 'Date', 'Note'],
   'HR log': ['ID', 'Filed', 'Type', 'About', 'Filed by', 'Status', 'PDF'],
   'Food handler': ['Name', 'Uploaded', 'Certificate expires', 'Course cost', 'Reimbursed', 'Pay period starts', 'Certificate', 'Receipt'],
@@ -1249,7 +1253,7 @@ const SECTIONS_ = {
   reqs: ['Requests'],
   links: ['Links'],
   recipes: ['Recipes'],
-  team: ['Users', 'Settings'],
+  team: ['Users', 'Settings', 'Page signing', 'Page signatures'],
   train: ['Training items', 'Trainees', 'Training log'],
   dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],

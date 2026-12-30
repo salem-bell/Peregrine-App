@@ -4545,6 +4545,8 @@ button.row.later .sub {
 .viewer .vbar a.btn { text-decoration: none; }
 
 /* Managers: edit a resource page section in place */
+.pgtick{border-top:1px solid var(--soft);margin-top:14px;padding-top:14px;min-height:44px}
+#pgform[hidden],#pgnot[hidden]{display:none}
 .trtitle.trtrow { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .trtitle .trsecedit { flex: none; font-size: 14px; font-weight: 600; }
 .tredit .trhide { color: #b5462b; border-color: #b5462b; margin-left: auto; }

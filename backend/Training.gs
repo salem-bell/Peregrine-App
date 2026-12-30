@@ -39,7 +39,7 @@ function hr_(token, call, a) {
     me = who_(ss, token);
   a = a || {};
   if (me.role === 'Shop') throw new Error('Open Training on your own phone');
-  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
+  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
   const needLead = () => {
     if (!trLead_(me)) throw new Error('Only leads and managers can do that');
   };
@@ -60,6 +60,17 @@ function hr_(token, call, a) {
     case 'resEdit':
       needMgr();
       return trResEdit_(ss, me, a);
+    case 'pageSign':
+      return pgSign_(ss, me, a);
+    case 'pageCosign':
+      needMgr();
+      return pgCosign_(ss, me, a);
+    case 'pageArea':
+      needMgr();
+      return pgArea_(ss, me, a);
+    case 'pageSetup':
+      needMgr();
+      return pgSetup_(ss, me, a);
     case 'recipeAck':
       return trRecipeAck_(ss, me, a.ids || []);
     case 'sign':
@@ -112,7 +123,8 @@ function trBadge_(ss, me) {
     if (me.role === 'Shop') return null;
     const m = feat_('manual') ? trManualStatus_(ss, me, trManualVersion_(ss)) : { acked: 'n/a' };
     const f = feat_('foodhandler') ? trMyFood_(ss, me) : { onFile: true };
-    return { manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
+    const g = pgBadge_(ss, me);
+    return { pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
   } catch (e) {
     return null;
   }
@@ -360,7 +372,7 @@ function trPdf_(ss, folder, name, title, sub, fields, extra) {
   const html =
     '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt;color:#222;margin:28px}h1{font-size:18pt;margin:0;color:#1e5662}' +
     '.sub{color:#666;margin:4px 0 18px}.brand{font-size:9pt;letter-spacing:2px;color:#1e5662}table{width:100%;border-collapse:collapse}' +
-    'td{border:1px solid #ccc;padding:7px 9px;vertical-align:top}td.k{width:32%;background:#f3f0ea;font-weight:bold}.sig{margin-top:22px;padding:10px;border:1px solid #ccc}' +
+    'td{border:1px solid #ccc;padding:7px 9px;vertical-align:top}th{border:1px solid #ccc;padding:7px 9px;text-align:left;background:#f3f0ea}td.k{width:32%;background:#f3f0ea;font-weight:bold}.sig{margin-top:22px;padding:10px;border:1px solid #ccc}' +
     '.foot{margin-top:24px;font-size:8.5pt;color:#777}</style></head><body><div class="brand">' +
     e((setting_(ss, 'Shop name') || 'Team').toUpperCase()) +
     '</div><h1>' +
@@ -768,6 +780,7 @@ function trDash_(ss, me) {
       .reverse()
       .map((r) => ({ id: String(r[0]), name: String(r[1]), type: String(r[2]), amount: Number(r[3]) || 0, period: ymd_(r[4], tz), status: String(r[6]), link: String(r[7] || '') }));
     out.hrFolder = setting_(ss, 'HR folder');
+    out.pages = feat_('library') ? pgDash_(ss) : [];
   }
   return out;
 }
@@ -986,7 +999,7 @@ function trManualLive_() {
 function trResPayload_(me) {
   return {
     ok: true,
-    resources: trResourcesLive_(me.role === 'Manager').filter((r) => r.who !== 'lead' || trLead_(me)),
+    resources: pgAttach_(SpreadsheetApp.getActive(), me, trResourcesLive_(me.role === 'Manager').filter((r) => r.who !== 'lead' || trLead_(me))),
     manual: trManualLive_().map((c) => ({ title: c.title, sections: c.sections })),
   };
 }
