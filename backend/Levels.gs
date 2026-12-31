@@ -20,7 +20,8 @@ function lvCfg_() {
   try {
     c = JSON.parse(PROPS_().getProperty('LEVELS') || '{}');
   } catch (e) {}
-  return { on: !!c.on, base: Number(c.base) || 0 };
+  // the starting wage comes from Levels › Setup, or a "Starting wage ($/hr)" row on the Settings tab until it's saved there
+  return { on: !!c.on, base: Number(c.base) || Number(String(setting_(SpreadsheetApp.getActive(), 'Starting wage ($/hr)')).replace(/[$,\s]/g, '')) || 0 };
 }
 /** name → index of the highest level awarded (0 Superior, 1 Genius, 2 Specialist). */
 function lvAwards_(ss, live) {
@@ -99,9 +100,25 @@ function lvState_(ss, only) {
       return prAdd_(ss, out, next, { l2, results: R.filter((r) => r.who === p.name), lastWriteUp: wu, steps, levels });
     });
 }
-/** The ladder as everyone reads it. */
-function lvLadder_() {
+/** The ladder as everyone reads it. With a starting wage on file, each level also says what its raise adds up to. */
+function lvLadder_(base) {
   const money = (n) => '+$' + n.toFixed(2) + '/hr';
+  let sum = base || 0;
+  const l2 = sum + LV_L2_RAISE_,
+    top = l2 + LV_.reduce((a, L) => a + L.raise, 0),
+    lead = LV_LEAD_RAISE_;
+  return lvRungs_(money).map((x) => {
+    if (!base) return x;
+    if (x.name === 'Lead') x.pay = x.raise + ' ($' + (l2 + lead).toFixed(2) + ' total from Level II, up to $' + (top + lead).toFixed(2) + ' from Specialist)';
+    else if (x.name === 'Level I') x.pay = 'Starting wage: $' + base.toFixed(2) + '/hr';
+    else if (/^\+/.test(x.raise)) {
+      sum += Number(x.raise.replace(/[^\d.]/g, ''));
+      x.pay = x.raise + ' ($' + sum.toFixed(2) + ' total)';
+    }
+    return x;
+  });
+}
+function lvRungs_(money) {
   return [
     { name: 'Level I', sub: '', raise: '', needs: ['Pass the Level I test'] },
     { name: 'Level II', sub: '', raise: money(LV_L2_RAISE_), needs: ['Pass the Level II and Coffee Knowledge tests', 'A Lead or manager signs off your proficiency on shift'] },
@@ -124,7 +141,7 @@ function lvPath_(ss, me) {
   const cfg = lvCfg_(),
     mgr = me.role === 'Manager';
   if (!cfg.on && !mgr) return { ok: true, on: false };
-  const out = { ok: true, on: cfg.on, ladder: lvLadder_(), standard: '“At standard” means a monthly evaluation of 4.00 or higher, with no item averaging under 3, from at least two evaluators.' };
+  const out = { ok: true, on: cfg.on, ladder: lvLadder_(cfg.base), standard: '“At standard” means a monthly evaluation of 4.00 or higher, with no item averaging under 3, from at least two evaluators.' };
   if (!mgr) {
     const p = lvState_(ss, me.name)[0] || null;
     // their own place only: no answer keys, dates we can't promise, or setup notes

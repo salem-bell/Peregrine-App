@@ -559,7 +559,7 @@ function studyL2_() {
 <ul><li>You can <b>open and close alone</b> and count the drawer alone.</li>
 <li>You'll be paired with Level I baristas, who can't open, close or count the drawer alone. When you work with one, you verify their drawer count.</li>
 <li>The Level II test is taken and graded automatically here in the portal. Nobody signs it.</li>
-<li>The Level II raise ($0.50/hr) comes only when all three are true: you've passed the <b>Level II test</b>, you've passed the <b>Coffee Knowledge test</b>, and a <b>Lead or Manager acknowledges</b> you're proficient on shift.</li>
+<li>The Level II raise, +$0.50/hr ($10.50 total), comes only when all three are true: you've passed the <b>Level II test</b>, you've passed the <b>Coffee Knowledge test</b>, and a <b>Lead or Manager acknowledges</b> you're proficient on shift.</li>
 <li>A Lead or Manager can retest you in person or watch you on shift to decide whether you're ready, even after you pass online.</li></ul>
 <h3>Greeting: 5ft/10ft</h3>
 <p>Within 10 feet: eye contact, or give them the grace to look around, and let them know you'll be right with them. Within 5 feet: smile, say hello and invite them in.</p>
