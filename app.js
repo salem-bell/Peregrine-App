@@ -611,7 +611,134 @@ const SECTION_FIELDS = {
 const haveNow = () => (data && data.v && data.me ? data.v : undefined);
 let HIST = { key: '', from: '', shifts: [], punches: [], tips: {} },
   histBusy = '';
+/* ---------- ticks shared between the iPad and phones (server 5.75) ----------
+   Checklist ticks and finished prep come back with every quick save, and the app asks for just those every few seconds
+   while a list is showing. The newest copy is laid over whatever a full load brings, because a Cloudflare copy can be a
+   minute or more behind and would make someone else's tick disappear again. */
+/** The opener's note to the closers, until the server has it. */
+let CFOUT = (() => {
+  try {
+    return JSON.parse(load('pt-cfout') || 'null');
+  } catch (_) {
+    return null;
+  }
+})();
+let TICKS = null,
+  ticksBusy = false,
+  ticksAt = 0;
+const ticksOn = () => !!(data && Number(data.version) >= 5.75 && (on('lists') || on('prep')));
+function gotTicks(t) {
+  if (!t || !t.at || (TICKS && TICKS.at >= t.at)) return false;
+  TICKS = t;
+  return true;
+}
+/** Lay the newest ticks over the app's data. Returns true when something on the lists changed. */
+function applyTicks(d) {
+  if (!d) return false;
+  let ch = false;
+  if (TICKS && TICKS.day === (d.today || T())) {
+    const by = {};
+    TICKS.list.forEach((x) => (by[x[0] + '|' + x[1]] = x));
+    (d.checklists || []).forEach((c) => {
+        (c.items || []).forEach((i) => {
+          const x = by[c.list + '|' + i.task],
+            who = x ? x[2] : '',
+            at = x ? x[3] : '';
+          if ((i.by || '') !== who || (x && i.at !== at)) {
+            i.by = who;
+            i.at = at;
+            ch = true;
+          }
+        });
+        c.done = (c.items || []).filter((i) => i.by).length;
+      });
+    const pd = {};
+    TICKS.prep.forEach((x) => (pd[x[0]] = x));
+    (d.prep || []).forEach((p) => {
+      if (/^tmp/.test(p.id)) return;
+      const x = pd[p.id],
+        at = x ? x[2] : '';
+      if (!!p.doneAt !== !!at || (at && p.doneBy !== x[1])) {
+        p.doneAt = at;
+        p.doneBy = x ? x[1] : '';
+        ch = true;
+      }
+    });
+  }
+  // a closing note still on its way counts as answered
+  if (CFOUT)
+    (d.checklists || []).forEach((c) => {
+      const i = c.list === CFOUT.list && (c.items || []).find((x) => x.task === CFOUT.task);
+      if (i && !i.by) {
+        i.by = CFOUT.who;
+        i.at = new Date(CFOUT.at).toISOString();
+        c.done = c.items.filter((x) => x.by).length;
+        ch = true;
+      }
+    });
+  return ch;
+}
+async function pullTicks() {
+  if (!TOKEN || !ticksOn() || ticksBusy || pending || document.hidden) return;
+  ticksBusy = true;
+  ticksAt = Date.now();
+  const tok = TOKEN,
+    ctl = new AbortController(),
+    to = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await (await fetch(API, { method: 'POST', body: JSON.stringify({ fn: 'ticks', token: TOKEN }), signal: ctl.signal, redirect: 'follow' })).json();
+    // a tick made here while this was on its way is newer than the answer: leave it for the next one
+    if (r && r.ticks && tok === TOKEN && !pending && data && gotTicks(r.ticks) && applyTicks(data)) {
+      save('pt-cache', JSON.stringify(data));
+      if (!typing() && !sheet && !viewer) render();
+    }
+  } catch (_) {
+    // offline or a busy Sheet: the next one catches up
+  } finally {
+    clearTimeout(to);
+    ticksBusy = false;
+  }
+}
+const listsShowing = () => tab === 'lists' || tab === 'sidework' || tab === 'prep' || CK.open;
+setInterval(() => {
+  if (!TOKEN || !data || document.hidden || asleep || chat.open) return;
+  const every = listsShowing() ? 10000 : tab === 'today' ? 45000 : 0;
+  if (every && Date.now() - ticksAt >= every) pullTicks();
+}, 2000);
+/* Ticks that haven't reached the Sheet yet are kept on the device and sent again: a busy Sheet or bad wifi used to drop them. */
+const RETRY_ACTS = /^(check|donePrep)$/,
+  RETRY_MAX = 12;
+let unsentT = 0,
+  lostAct = false; // something other than a tick failed alongside: check with the Sheet once the ticks are through
+function keepUnsent(batch) {
+  const xs = (batch || []).concat(queue).filter((b) => b.p.action === 'check');
+  save('pt-unsent', xs.length && data && data.me ? JSON.stringify({ me: data.me.id, day: T(), at: Date.now(), ps: xs.map((b) => b.p) }) : null);
+}
+/** After reopening the app: send ticks that were still waiting (same person, same day, last two hours). */
+function sendUnsent() {
+  const raw = load('pt-unsent');
+  if (!raw || !data || !data.me || pending) return;
+  save('pt-unsent', null);
+  try {
+    const u = JSON.parse(raw);
+    if (u.me !== data.me.id || u.day !== T() || Date.now() - u.at > 2 * 36e5) return;
+    u.ps.forEach((p) => {
+      busy['c|' + p.list + '|' + p.task] = p.done === '1';
+      act('check', { list: p.list, task: p.task, done: p.done, ...(p.as ? { as: p.as } : {}) });
+    });
+  } catch (_) {}
+}
 function mergeGot(keep, got) {
+  const o = mergeGot0(keep, got);
+  if (o && o.ticks) {
+    gotTicks(o.ticks);
+    delete o.ticks;
+  }
+  // only over data read before the ticks were
+  if (got.partial || !got.updated || (TICKS && TICKS.at > got.updated) || CFOUT) applyTicks(o);
+  return o;
+}
+function mergeGot0(keep, got) {
   if (got.partial && keep) {
     const o = Object.assign({}, keep, got);
     delete o.results;
@@ -701,6 +828,7 @@ async function flush() {
       return a;
     });
   flying = true;
+  keepUnsent(batch);
   let got = null,
     err = null;
   const tS = Date.now(),
@@ -709,7 +837,7 @@ async function flush() {
     got = await post({
       fn: 'api',
       token: TOKEN,
-      p: { actions, slim: actions.every((a) => SLIM.test(a.action)), have: haveNow() },
+      p: { actions, slim: actions.every((a) => SLIM.test(a.action)), have: haveNow(), ticks: 1 },
     });
     loadLog({ src: 'Save', ms: Date.now() - tS, server: typeof got.ms === 'number' ? got.ms : null, why: what });
   } catch (e) {
@@ -719,8 +847,24 @@ async function flush() {
   flying = false;
   pending -= batch.length;
   if (err) {
-    const m = String(err.message || err);
-    batch.forEach((b) => b.res(null));
+    const m = String(err.message || err),
+      again = /^signin/.test(m) ? [] : batch.filter((b) => RETRY_ACTS.test(b.p.action) && (b.tries = (b.tries || 0) + 1) <= RETRY_MAX);
+    batch.forEach((b) => again.indexOf(b) < 0 && b.res(null));
+    if (again.length) {
+      // ticks are safe to send twice, so keep them showing and try again (3 s, 6 s, 12 s… up to 30 s)
+      queue = again.concat(queue);
+      pending += again.length;
+      saving();
+      keepUnsent();
+      const n = again[0].tries;
+      if (n === 1) toast('Not saved yet – trying again');
+      clearTimeout(unsentT);
+      unsentT = setTimeout(flush, Math.min(30000, 3000 * Math.pow(2, n - 1)));
+      if (again.length < batch.length) lostAct = true;
+      if (again.length < batch.length && !(m === 'timeout' || /fetch|network|load/i.test(m))) toast(m);
+      return;
+    }
+    keepUnsent();
     if (/^signin/.test(m)) {
       queue = [];
       pending = 0;
@@ -751,6 +895,7 @@ async function flush() {
     return;
   }
   wrote(got);
+  keepUnsent();
   const res = got.results || [];
   actions.forEach((a, i) => {
     if (a.cid && res[i] && res[i].id) idMap[a.cid] = res[i].id;
@@ -781,6 +926,10 @@ async function flush() {
   batch.forEach((b, i) => b.res(res[i] && res[i].error ? null : Object.assign({}, data, { result: res[i] })));
   saving();
   if (queue.length) flush();
+  else if (lostAct) {
+    lostAct = false;
+    refresh(undefined, { fresh: true });
+  }
 }
 /* One plain load at a time: opening the app, coming back to it, the 90-second timer and "back online" can all ask
    within a second of each other, and each one used to become its own request to the Sheet (three at once, each slower
@@ -857,6 +1006,8 @@ async function refreshNow(p, o) {
   liveSync();
   save('pt-cache', JSON.stringify(data));
   render();
+  sendUnsent();
+  cfSend();
   pushCheck();
   if (pendingGo) {
     const g = pendingGo;
@@ -984,6 +1135,10 @@ function signOut(msg) {
   data = null;
   save('pt-token', null);
   save('pt-cache', null);
+  save('pt-unsent', null);
+  save('pt-cfout', null);
+  TICKS = null;
+  CFOUT = null;
   stashClear();
   save('pt-drafts', null);
   render();
@@ -13173,6 +13328,55 @@ const closerFuDone = () => {
   return !it || !!it.by;
 };
 let cfSnooze = 0;
+let cfBusy = false,
+  cfT = 0;
+/** Send the waiting closing note. No answer: try again (the server posts each note once, however often it's sent). */
+async function cfSend() {
+  const x = CFOUT;
+  if (!x || cfBusy || !TOKEN || !data || !data.me) return;
+  if (x.uid !== data.me.id || Date.now() - x.at > 12 * 36e5) {
+    CFOUT = null;
+    save('pt-cfout', null);
+    return;
+  }
+  cfBusy = true;
+  clearTimeout(cfT);
+  try {
+    const got = await post({
+      fn: 'api',
+      token: TOKEN,
+      p: Object.assign({ action: 'closerFollowup', ticks: 1, cid: x.cid, text: x.text, nothing: x.nothing ? '1' : '', have: haveNow() }, shop() ? { as: x.who } : {}),
+    });
+    if (CFOUT !== x) return;
+    CFOUT = null;
+    save('pt-cfout', null);
+    wrote(got); // a fast-loading copy older than this save is ignored
+    if (data && !pending) {
+      data = mergeGot(data, got);
+      save('pt-cache', JSON.stringify(data));
+      if (!typing() && !sheet && !viewer) render();
+    } else gotTicks(got.ticks);
+    if (!x.nothing) toast('Sent to ' + x.to);
+  } catch (e) {
+    const m = String(e.message || e);
+    if (CFOUT !== x) return;
+    if (/^signin/.test(m)) return signOut(m.replace(/^signin:\s*/, ''));
+    if (/^(That task changed|Pick who|Say what|That part of the app|The shop iPad)/.test(m)) {
+      // the server said no: put the note back in front of them, nothing lost
+      CFOUT = null;
+      save('pt-cfout', null);
+      sheet = { kind: 'closerfu', auto: false, text: x.text, who: x.who, err: m, busy: false };
+      refresh(undefined, { fresh: true });
+      return render();
+    }
+    x.tries++;
+    save('pt-cfout', JSON.stringify(x));
+    if (x.tries === 1) toast(x.nothing ? 'Not saved yet – trying again' : 'Your note hasn’t sent yet – trying again');
+    cfT = setTimeout(cfSend, Math.min(60000, 4000 * Math.pow(2, x.tries - 1)));
+  } finally {
+    cfBusy = false;
+  }
+}
 /** Shop iPad: an hour after the opening shift starts, ask until someone answers (or snoozes it for 15 minutes). */
 const closerFuDue = () =>
   shop() && on('lists') && data && data.closerFU && data.closerFU.due && Date.now() >= Date.parse(data.closerFU.due) && Date.now() >= cfSnooze && !closerFuDone();
@@ -13242,24 +13446,25 @@ document.addEventListener(
     const fu = closerFUInfo() || { list: '', task: '', closers: [] },
       who = sheet.who;
     if (shop()) setWho(who);
-    sheet.busy = true;
-    sheet.err = '';
+    // shown as done straight away; the note is kept on the device and sent in the background until the server has it
+    CFOUT = {
+      cid: 'cf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      list: fu.list,
+      task: fu.task,
+      text: nothing ? '' : text,
+      nothing,
+      who: shop() ? who : data.me.name,
+      uid: data.me.id,
+      to: (fu.closers.length ? fu.closers.map(first).join(', ') + ', ' : '') + 'leads and managers',
+      at: Date.now(),
+      tries: 0,
+    };
+    save('pt-cfout', JSON.stringify(CFOUT));
+    applyTicks(data);
+    sheet = null;
     render();
-    post({ fn: 'api', token: TOKEN, p: Object.assign({ action: 'closerFollowup', text: nothing ? '' : text, nothing: nothing ? '1' : '' }, shop() ? { as: who } : {}) })
-      .then((got) => {
-        wrote(got); // a fast-loading copy older than this save is ignored
-        busy['c|' + fu.list + '|' + fu.task] = true;
-        sheet = null;
-        render();
-        toast(nothing ? 'Ticked off · nothing to flag' : 'Sent to ' + (fu.closers.length ? fu.closers.map(first).join(', ') + ', ' : '') + 'leads and managers');
-        refresh();
-      })
-      .catch((err) => {
-        if (!sheet || sheet.kind !== 'closerfu') return;
-        sheet.busy = false;
-        sheet.err = String(err.message || err);
-        render();
-      });
+    toast(nothing ? 'Ticked off · nothing to flag' : 'Sending to ' + CFOUT.to);
+    cfSend();
   },
   true
 );
@@ -17402,6 +17607,8 @@ document.addEventListener('visibilitychange', () => {
   if (LIVE && chat.open && tab === 'chat' && document.hidden) LIVE.send({ t: 'close' });
   if (document.hidden || !TOKEN) return;
   unstick();
+  pullTicks();
+  cfSend();
   if (chat.open && tab === 'chat') openChat(chat.open);
   else if (!pending && !typing() && !sheet) refresh();
 });
@@ -17410,6 +17617,8 @@ setInterval(() => {
 }, 90000);
 window.addEventListener('online', () => {
   unstick();
+  if (queue.length) flush();
+  cfSend();
   if (TOKEN) refresh();
 });
 window.addEventListener('pageshow', (e) => {

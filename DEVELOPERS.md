@@ -147,6 +147,9 @@ server refuses a signature for any other wording. Signed copies are PDFs in the 
 grade, places to improve and the manager's note. Never add item scores, evaluators or unshared results to it. Leads are scored on `EV_LEAD_ITEMS_` (ids start with `L`) by managers only, and one evaluator is enough for them. A row on *Evaluation results* with 0 evaluators is a month a manager credited from before evaluations began: it counts for levels, and nobody is shown a score for it. Leads get only their
 own scores; managers get everything. Off until a manager taps Start (Script property `EVALS`).
 
+### Shared ticks
+**Shared ticks (server 5.75+):** `ticks_()` returns only today's checklist ticks and finished prep. Quick saves carry it back when the app sends `ticks: 1`, and the app asks for it every 10 s while a list is showing (`pullTicks()`), then lays it over any older full load (`applyTicks()`). Ticks and the opener's closing note (`cfSend()`) are kept on the device and re-sent until the server has them; `cid` makes sure a note posts once.
+
 ### Barista levels
 `backend/Levels.gs` + the `lv…` functions in app.js (`viewPath()`). Titles (server 5.74+): Trainee, Junior Barista (Level I), Barista (II), Senior Barista (III), Mentor Barista (IV), Coffee Specialist (V). The last three are awards on the *Level awards* tab;
 Coffee Master is worked out (Lead + Coffee Specialist). Rows saved under the old titles still count (`was` in `LV_`). Tests keep their Level names. Leads get level raises too, capped at `lvMax_()` (Levels › Setup, or the *Lead maximum ($/hr)* row in Settings). The path is hidden from the team until a manager shows it

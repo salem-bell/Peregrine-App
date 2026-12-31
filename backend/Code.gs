@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.74';
+const VERSION = '5.75';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -926,6 +926,11 @@ function doPost(e) {
     if (body.fn === 'joinInfo') return json_(joinInfo_(body.invite));
     if (body.fn === 'join') return json_(join_(body.invite, body.phone, body.email));
     if (body.fn === 'api') return json_(api_(body.token, body.p || {}));
+    if (body.fn === 'ticks') {
+      const ss = SpreadsheetApp.getActive();
+      who_(ss, body.token);
+      return json_({ ok: true, ticks: ticks_(ss) });
+    }
     const fnFeature = { chatTicket: 'chat', chat: 'chat', chatSearch: 'chat', photo: 'chat', inventory: 'inventory', recipeCosts: 'recipes', tests: 'tests' }[body.fn];
     if (fnFeature && !feat_(fnFeature)) return json_({ error: 'That part of the app is turned off for this shop' });
     if (body.fn === 'chatTicket') return json_(chatTicket_(body.token));
@@ -1170,7 +1175,44 @@ function activeMap_(ss, users, me) {
   return out;
 }
 
-const QUICK_ACTIONS_ = ['read', 'readHandoff', 'donePrep', 'pinChat'];
+const QUICK_ACTIONS_ = ['read', 'readHandoff', 'donePrep', 'pinChat'],
+  QUICK_TICKS_ = ['check', 'closerFollowup']; // also quick for apps that ask for "ticks" with the reply (5.75)
+/** Work an action leaves for after the save lock is released (e.g. posting to the chat service), so nobody else's save waits on it. */
+let AFTER_ = [];
+/**
+ * Today's checklist ticks and finished prep, and nothing else (5.75): small and quick, so the iPad and phones can ask
+ * every few seconds and show each other's ticks without a full load. at = when it was read, so a device can tell which
+ * of two copies is newer.
+ */
+function ticks_(ss) {
+  const tz = ss.getSpreadsheetTimeZone(),
+    now = new Date(),
+    day = Utilities.formatDate(now, tz, 'yyyy-MM-dd'),
+    c = CACHE_(),
+    key = 'TK' + VERSION + ':' + day + ':' + gen_('Checklist log') + ':' + gen_('Prep') + ':' + gen_('*');
+  let got = null;
+  try {
+    got = JSON.parse(c.get(key) || 'null');
+  } catch (e) {}
+  if (!got) {
+    got = {
+      list: feat_('lists')
+        ? tail_(ss.getSheetByName('Checklist log'), 800)
+            .filter((r) => ymd_(r[0], tz) === day)
+            .map((r) => [String(r[1]), String(r[2]), String(r[3] || ''), toIso_(r[4])])
+        : [],
+      prep: feat_('prep')
+        ? tail_(ss.getSheetByName('Prep'), 200)
+            .filter((r) => r[0] && r[9])
+            .map((r) => [String(r[0]), String(r[8] || ''), toIso_(r[9])])
+        : [],
+    };
+    try {
+      c.put(key, JSON.stringify(got), 120);
+    } catch (e) {}
+  }
+  return { day, at: now.toISOString(), list: got.list, prep: got.prep };
+}
 function api_(token, p) {
   const t0 = Date.now(),
     ss = SpreadsheetApp.getActive(),
@@ -1189,6 +1231,7 @@ function api_(token, p) {
     const touched = [],
       ids = {},
       results = [];
+    AFTER_ = [];
     try {
       list.forEach((a0) => {
         const a = Object.assign({}, a0);
@@ -1208,11 +1251,13 @@ function api_(token, p) {
       lock.releaseLock();
     }
     if (REQ_) REQ_.write = Date.now() - t0;
+    AFTER_.splice(0).forEach((f) => f());
     // Taps the app has already shown (read an announcement or handoff, tick prep, pin a chat) don't wait for the whole
     // data rebuild: the reply just confirms them, and the fresh data comes from the fast-loading copy within a minute.
-    if (list.every((a) => QUICK_ACTIONS_.indexOf(String(a.action)) >= 0) && !results.some((r) => r && r.error)) {
+    // With p.ticks (5.75 apps) checklist ticks and the closing follow-up are quick too: the reply carries today's ticks.
+    if (list.every((a) => QUICK_ACTIONS_.indexOf(String(a.action)) >= 0 || (p.ticks && QUICK_TICKS_.indexOf(String(a.action)) >= 0)) && !results.some((r) => r && r.error)) {
       if (REQ_) REQ_.quick = true;
-      return { ok: true, version: VERSION, partial: true, updated: new Date().toISOString(), edge: dataLive_(ss) ? setting_(ss, 'Data service address').replace(/\/+$/, '') : '', results, ms: Date.now() - t0 };
+      return { ok: true, version: VERSION, partial: true, updated: new Date().toISOString(), edge: dataLive_(ss) ? setting_(ss, 'Data service address').replace(/\/+$/, '') : '', results, ticks: p.ticks ? ticks_(ss) : undefined, ms: Date.now() - t0 };
     }
     const ts = Date.now(),
       out = state_(ss, who_(ss, token), batch && p.slim, p.have);
@@ -1956,13 +2001,14 @@ function act_(ss, me, p, touched) {
       );
       if (!exists) throw new Error('That task changed – pull down to refresh');
       const sh = tab('Checklist log'),
-        v = vals_(sh);
+        v = tail_(sh, 800), // today's ticks are at the end; the log grows forever
+        top = sh.getLastRow() - v.length + 1;
       const i = v.findIndex((r) => ymd_(r[0], tz) === today && String(r[1]) === list && String(r[2]) === task);
       if (p.done === '1') {
         if (i < 0) sh.appendRow([today, list, task, asWho(), new Date()]);
       } else if (i >= 0) {
         if (String(v[i][3]) !== me.name && !isLead && !isShop) throw new Error(v[i][3] + ' checked that one');
-        sh.deleteRow(i + 2);
+        sh.deleteRow(top + i);
       }
       return;
     }
@@ -4877,12 +4923,30 @@ function closerFollowup_(ss, me, p, tab, who, tz, today) {
     text = clean_(p.text, 1500),
     nothing = !!p.nothing && !text;
   if (!nothing && !text) throw new Error("Say what wasn't finished, or tap Nothing to flag");
+  // the app sends the same note again when it got no answer: cid makes sure it's posted once
+  const cid = clean_(p.cid, 40).replace(/[^\w-]/g, ''),
+    once = cid ? 'cfu_' + cid : '';
   const lsh = tab('Checklist log'),
-    lv = vals_(lsh);
+    lv = tail_(lsh, 800);
   if (!lv.some((r) => ymd_(r[0], tz) === today && String(r[1]) === list && String(r[2]) === task))
     lsh.appendRow([today, list, task, who, new Date()]);
   if (nothing) return { ok: true, sent: [] };
-
+  if (once) {
+    if (CACHE_().get(once)) return { ok: true, again: true };
+    CACHE_().put(once, '1', 21600);
+  }
+  // posted once the save lock is released: other people's saves don't wait for the chat service
+  AFTER_.push(() => {
+    try {
+      closerSend_(ss, me, who, text, tz, today);
+    } catch (e) {
+      if (once) CACHE_().remove(once); // not posted: let the app's next try send it
+      throw e;
+    }
+  });
+  return { ok: true };
+}
+function closerSend_(ss, me, who, text, tz, today) {
   const tasks = rv_(ss, 'Checklists')
       .filter((r) => r[0] && r[1] && truthy_(r[3]))
       .map((r) => ({ list: String(r[0]).trim(), task: String(r[1]).trim(), order: Number(r[2]) || 0, days: dayset_(r[5]) })),
@@ -4900,13 +4964,17 @@ function closerFollowup_(ss, me, p, tab, who, tz, today) {
   let how = 'push';
   if (chatLive_(ss)) {
     const name = ('Close follow-up' + (closersTxt ? ' · ' + closersTxt : '')).slice(0, 40);
-    const r = chatSystem_(ss, {
-      group: { name, members: ids, by: who },
-      uid: whoU ? String(whoU[6]) : me.id,
-      name: who,
-      text: msg,
-    });
-    if (r && r.ok) how = 'chat';
+    try {
+      const r = chatSystem_(ss, {
+        group: { name, members: ids, by: who },
+        uid: whoU ? String(whoU[6]) : me.id,
+        name: who,
+        text: msg,
+      });
+      if (r && r.ok) how = 'chat';
+    } catch (e) {
+      console.warn('Closing follow-up: ' + e.message + ' – sent as notifications instead');
+    }
   }
   if (how === 'push')
     try {
@@ -4919,9 +4987,9 @@ function closerFollowup_(ss, me, p, tab, who, tz, today) {
       );
     } catch (e) {}
   try {
-    tab('Audit').appendRow([new Date(), who, 'Closing follow-up (' + how + ') to ' + picked.map((u) => String(u[0]).trim()).join(', ')]);
+    ss.getSheetByName('Audit').appendRow([new Date(), who, 'Closing follow-up (' + how + ') to ' + picked.map((u) => String(u[0]).trim()).join(', ')]);
+    dirty_('Audit');
   } catch (e) {}
-  return { ok: true, sent: picked.map((u) => String(u[0]).trim()), how };
 }
 /** The espressos on the Dial-in helper (Settings › Espresso 1/2 …; Manager › Setup › Espresso dial-in). Built-in until those rows exist. */
 function espressoProfiles_(ss) {
