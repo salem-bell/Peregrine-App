@@ -10206,7 +10206,9 @@ document.addEventListener('click', async (e) => {
 const EV = { d: null, at: 0, busy: false, err: '', who: '', s: {}, well: '', improve: '', month: '', person: '', focus: null, note: '', edit: '', part: '' };
 const evCan = () => !!data && !shop() && Number(data.version) >= 5.62 && on('evals') && (mgr() || !!((data.trBadge || {}).evals || {}).on);
 const evB = () => (data && data.trBadge && data.trBadge.evals) || {};
-const evN = () => (lead() ? (evB().todo || 0) + (evB().review || 0) : evB().fresh ? 1 : 0);
+const evN = () => (lead() ? (evB().todo || 0) + (evB().review || 0) : 0) + (evB().fresh ? 1 : 0);
+/** The list of items for the person being scored: Leads have their own (server 5.72+). */
+const evIt = () => (((EV.d.list || []).find((x) => x.name === EV.who) || {}).lead ? EV.d.leadItems : EV.d.items);
 const evMonth = (m, short) => new Date(m + '-15T12:00:00').toLocaleDateString(undefined, short ? { month: 'short' } : { month: 'long', year: 'numeric' });
 const evDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const evGrade = (n) => ((EV.d.grades || []).find((g) => n >= g[0]) || ['', ''])[1];
@@ -10243,9 +10245,10 @@ function viewEvals() {
   if (EV.person && mgr()) return evPerson();
   if (EV.edit && mgr()) return evItemForm();
   if (!lead()) return top + evMineView();
-  const tabs = [D.now && D.scorer && ['score', 'To score', (D.list || []).filter((x) => !x.done && !x.locked).length], mgr() && ['results', 'Results', evB().review || 0], mgr() && ['setup', 'Setup'], ['how', 'How it works']].filter(Boolean);
+  if (!mgr() && evB().fresh && !EV.saw) EV.part = 'mine';
+  const tabs = [D.now && D.scorer && ['score', 'To score', (D.list || []).filter((x) => !x.done && !x.locked).length], mgr() && ['results', 'Results', evB().review || 0], mgr() && ['setup', 'Setup'], !mgr() && D.leadItems && ['mine', 'Mine', evB().fresh ? 1 : 0], ['how', 'How it works']].filter(Boolean);
   if (!tabs.some((t) => t[0] === EV.part)) EV.part = mgr() && !D.start ? 'setup' : tabs[0][0];
-  const body = { score: evListView, results: evResultsView, setup: evSetupView, how: evHowView }[EV.part]();
+  const body = { score: evListView, results: evResultsView, setup: evSetupView, mine: evMineView, how: evHowView }[EV.part]();
   return top + (D.start || mgr() ? `<div class="seg pgseg">${tabs.map(([k, n, c]) => `<button type="button" data-ev="part" data-k="${k}" aria-pressed="${EV.part === k}">${n}${c ? ' ' + c : ''}</button>`).join('')}</div>` : '') + body;
 }
 function evListView() {
@@ -10254,14 +10257,14 @@ function evListView() {
     left = L.filter((x) => !x.done && !x.locked).length;
   return `<div class="card"><div class="row"><div class="txt"><b>${evMonth(D.now.month)}</b><div class="sub">${left ? left + ' of ' + L.length + ' left · ' : 'All done · '}due ${evDay(D.now.due)}</div><div class="progress" style="margin-top:8px"><i style="width:${L.length ? Math.round(((L.length - left) / L.length) * 100) : 0}%"></i></div></div>${D.now.late && left ? '<span class="pill warn">Late</span>' : ''}</div></div>
     <div class="card">${L.map((x) => {
-      const inner = `<div class="txt"><b>${esc(x.name)}</b><div class="sub">${x.none ? "Didn't work with them enough" : x.done ? 'Your score: ' + x.avg.toFixed(2) : x.locked ? 'Already shared' : 'Not scored yet'}</div></div>${x.done ? '<span class="pill ok">Done</span>' : ''}`;
+      const inner = `<div class="txt"><b>${esc(x.name)}</b>${x.lead ? ' <span class="pill">Lead</span>' : ''}<div class="sub">${x.none ? "Didn't work with them enough" : x.done ? 'Your score: ' + x.avg.toFixed(2) : x.locked ? 'Already shared' : 'Not scored yet'}</div></div>${x.done ? '<span class="pill ok">Done</span>' : ''}`;
       return x.locked ? `<div class="row">${inner}</div>` : rowBtn(`data-ev="open" data-who="${esc(x.name)}"`, inner + '<span>›</span>');
-    }).join('') || '<div class="empty">No baristas clocked in this month.</div>'}</div>
-    <p class="sub">Score what you saw this month, not who you like. Your scores go to the manager. Baristas never see them, or who gave them.</p>`;
+    }).join('') || '<div class="empty">Nobody to score clocked in this month.</div>'}</div>
+    <p class="sub">Score what you saw this month, not who you like. Your scores go to the manager. Baristas never see them, or who gave them.${mgr() && D.leadItems ? ' Leads have their own list of items, and only managers score them.' : ''}</p>`;
 }
 function evForm() {
   const D = EV.d,
-    I = D.items,
+    I = evIt(),
     n = I.filter((x) => EV.s[x.id]).length;
   let cat = '';
   return `<button class="btn sm" data-ev="close" style="margin-bottom:6px">‹ Evaluations</button><h1>${esc(EV.who)}</h1>
@@ -10295,15 +10298,17 @@ function evMineView() {
     ${c.note ? `<h2>From your manager</h2><div class="card"><div class="row"><div class="txt">${esc(c.note).replace(/\n/g, '<br>')}</div></div></div>` : ''}
     ${M.length > 1 ? `<h2>Earlier months</h2><div class="card">${M.slice(1).map((x) => `<div class="row"><div class="txt"><b>${evMonth(x.month)}</b><div class="sub">${esc(x.grade)} · worked on: ${x.focus.map((f) => esc(f.name)).join(', ')}</div></div><b>${x.score.toFixed(2)}</b></div>`).join('')}</div>` : ''}`
       : '<div class="card"><div class="empty">Your first evaluation shows here once your manager shares it.</div></div>'
-  }${evHowView()}`;
+  }${evHowView(lead())}`;
 }
-function evHowView() {
+/** forLead: how a Lead is scored, instead of how baristas are. */
+function evHowView(forLead) {
   const D = EV.d,
+    I = forLead ? D.leadItems : D.items,
     G = D.grades;
   let cat = '';
-  return `<h2>How it works</h2><div class="card"><div class="row"><div class="txt">Every month, Leads and managers score each barista from 1 to 5 on the ${D.items.length} items below. Everyone's scores count equally and are averaged into one number. The manager shares that number and what to work on next.</div></div>
+  return `<h2>How it works</h2><div class="card"><div class="row"><div class="txt">${forLead ? `Every month, managers score each Lead from 1 to 5 on the ${I.length} items below, which come from the Lead Expectations. You get one overall number and what to work on next. Other Leads don't see it.` : `Every month, Leads and managers score each barista from 1 to 5 on the ${I.length} items below. Everyone's scores count equally and are averaged into one number. The manager shares that number and what to work on next.`}</div></div>
     ${G.map((g, i) => `<div class="row"><div class="txt"><b>${esc(g[1])}</b></div><span class="sub">${i ? (g[0] || 1).toFixed(2) + ' – ' + (G[i - 1][0] - 0.01).toFixed(2) : g[0].toFixed(2) + ' – 5.00'}</span></div>`).join('')}</div>
-    ${D.items.map((x) => `${x.cat !== cat ? `<h2>${esc((cat = x.cat))}</h2>` : ''}<div class="card evitem"><b>${esc(x.name)}</b>${evRubric(x)}</div>`).join('')}`;
+    ${I.map((x) => `${x.cat !== cat ? `<h2>${esc((cat = x.cat))}</h2>` : ''}<div class="card evitem"><b>${esc(x.name)}</b>${evRubric(x)}</div>`).join('')}`;
 }
 function evResultsView() {
   const D = EV.d,
@@ -10312,8 +10317,8 @@ function evResultsView() {
   if (!m) return '<div class="card"><div class="empty">Results show here once someone has been scored.</div></div>';
   EV.month = m.month;
   return `${ms.length > 1 ? `<div class="card"><form class="stack" onsubmit="return false"><label class="f">Month<select data-evmonth>${ms.map((x) => `<option value="${x.month}" ${x.month === m.month ? 'selected' : ''}>${evMonth(x.month)}</option>`).join('')}</select></label></form></div>` : `<h2>${evMonth(m.month)}</h2>`}
-    <div class="card">${m.people.map((p) => rowBtn(`data-ev="person" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b><div class="sub">${p.n ? esc(evGrade(p.score)) + ' · ' + p.n + ' evaluation' + (p.n > 1 ? 's' : '') : 'Not scored yet'}${p.waiting.length ? ' · waiting on ' + p.waiting.map((w) => esc(first(w))).join(', ') : ''}</div></div>${p.n ? `<b>${p.score.toFixed(2)}</b>` : ''}${p.shared ? '<span class="pill ok">Shared</span>' : p.n && !p.waiting.length ? '<span class="pill warn">Review</span>' : ''}<span>›</span>`)).join('') || '<div class="empty">Nobody yet.</div>'}</div>
-    <p class="sub">Only managers see this page. Baristas see nothing until you share.</p>`;
+    <div class="card">${m.people.map((p) => rowBtn(`data-ev="person" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b>${p.lead ? ' <span class="pill">Lead</span>' : ''}<div class="sub">${p.n ? esc(evGrade(p.score)) + ' · ' + p.n + ' evaluation' + (p.n > 1 ? 's' : '') : 'Not scored yet'}${p.waiting.length ? ' · waiting on ' + p.waiting.map((w) => esc(first(w))).join(', ') : ''}</div></div>${p.n ? `<b>${p.score.toFixed(2)}</b>` : ''}${p.shared ? '<span class="pill ok">Shared</span>' : p.n && !p.waiting.length ? '<span class="pill warn">Review</span>' : ''}<span>›</span>`)).join('') || '<div class="empty">Nobody yet.</div>'}</div>
+    <p class="sub">Only managers see this page. Nobody sees their own result until you share it.</p>`;
 }
 function evPerson() {
   const D = EV.d,
@@ -10324,13 +10329,13 @@ function evPerson() {
   if (!EV.focus) EV.focus = p.shared ? p.shared.focus : ids.slice(0, 2);
   const hist = D.months.map((x) => [x.month, x.people.find((y) => y.name === p.name)]).filter((x) => x[1] && x[1].n);
   return `<button class="btn sm" data-ev="unperson" style="margin-bottom:6px">‹ Results</button><h1>${esc(p.name)}</h1>
-    <div class="card evscore"><div class="sub">${evMonth(m.month)}</div>${p.n ? `<div class="evbig">${p.score.toFixed(2)}<small> of 5</small></div><b>${esc(evGrade(p.score))}</b><div class="sub">${p.std ? 'Meets the badge standard' : 'Below the badge standard (4.00 overall, no item under 3, two evaluators)'}</div>` : '<b>Not scored yet</b>'}${p.waiting.length ? `<div class="sub">Waiting on ${p.waiting.map(esc).join(', ')}</div>` : ''}</div>
+    <div class="card evscore"><div class="sub">${evMonth(m.month)}</div>${p.n ? `<div class="evbig">${p.score.toFixed(2)}<small> of 5</small></div><b>${esc(evGrade(p.score))}</b><div class="sub">${p.std ? 'Meets the badge standard' : 'Below the badge standard (4.00 overall, no item under 3' + (p.lead ? ')' : ', two evaluators)')}</div>` : '<b>Not scored yet</b>'}${p.waiting.length ? `<div class="sub">Waiting on ${p.waiting.map(esc).join(', ')}</div>` : ''}</div>
     ${p.n ? `<h2>Item averages</h2><div class="card">${ids.map((k) => `<div class="row"><div class="txt"><b>${esc(D.names[k] || k)}</b><div class="sub">${p.evals.map((e) => esc(first(e.by)) + ' ' + (e.s[k] || '–')).join(' · ')}</div></div><b>${p.items[k].toFixed(2)}</b></div>`).join('')}</div>
     <h2>Notes</h2><div class="card">${p.evals.map((e) => `<div class="row"><div class="txt"><b>${esc(e.by)} · ${e.avg.toFixed(2)}</b><div class="sub">Improve: ${esc(e.improve)}${e.well ? '<br>Doing well: ' + esc(e.well) : ''}</div></div></div>`).join('')}</div>` : ''}
     ${p.shared
       ? `<h2>What ${esc(first(p.name))} sees</h2><div class="card"><div class="row"><div class="txt"><b>${p.shared.score.toFixed(2)} · ${esc(evGrade(p.shared.score))}</b><div class="sub">Improve: ${p.shared.focus.map((k) => esc(D.names[k] || k)).join(', ')}${p.shared.note ? '<br>' + esc(p.shared.note) : ''}</div><div class="sub">Shared by ${esc(first(p.shared.by))} ${esc(p.shared.at)}${p.shared.seen ? ' · seen' : ' · not opened yet'}</div></div></div></div>`
       : p.n
-        ? `<h2>Share with ${esc(first(p.name))}</h2><div class="card"><form class="stack" onsubmit="return false">${p.n === 1 ? '<div class="hint" style="margin:0">Only one person has scored them, so this score is really that person\'s. Two or more is fairer.</div>' : ''}
+        ? `<h2>Share with ${esc(first(p.name))}</h2><div class="card"><form class="stack" onsubmit="return false">${p.n === 1 && !p.lead ? '<div class="hint" style="margin:0">Only one person has scored them, so this score is really that person\'s. Two or more is fairer.</div>' : ''}
       <div class="sub">They'll see ${p.score.toFixed(2)}, the grade, the places you tick and your note. Nothing else.</div>
       <div class="f"><span>Where to improve (up to 4, lowest first)</span>${ids.map((k) => `<label class="trcheck" style="margin:6px 0"><input type="checkbox" data-evfocus="${esc(k)}" ${EV.focus.indexOf(k) >= 0 ? 'checked' : ''}> ${esc(D.names[k] || k)}</label>`).join('')}</div>
       <label class="f">Note to ${esc(first(p.name))} (optional)<textarea id="evnote" rows="4" maxlength="1500" placeholder="In your own words, so it doesn't point to who said what">${esc(EV.note)}</textarea></label>
@@ -10345,18 +10350,23 @@ function evSetupView() {
     cur = t.slice(0, 7),
     next = new Date(Date.UTC(+cur.slice(0, 4), +cur.slice(5, 7), 1)).toISOString().slice(0, 7),
     tick = (k, l) => l.map((p) => `<label class="trcheck row" style="cursor:pointer"><input type="checkbox" data-evwho="${k}" value="${esc(p.name)}" ${p.on ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') || '<div class="empty">Nobody yet.</div>';
-  let cat = '';
+  const list = (I) => {
+    let cat = '';
+    return I.map((x) => `${x.cat !== cat ? `<h2>${esc((cat = x.cat))}</h2>` : ''}<div class="card evitem"><div style="display:flex;justify-content:space-between;gap:12px"><b>${esc(x.name)}</b><button class="lnk" data-ev="edit" data-id="${esc(x.id)}">Edit</button></div>${evRubric(x)}</div>`).join('');
+  };
+  if (!D.leadItems || !EV.set) EV.set = 'staff';
   return `${D.start ? `<div class="card"><div class="row"><div class="txt"><b>Running since ${evMonth(D.start)}</b><div class="sub">Opens on the ${D.openDay}th, due the ${D.dueDay}th of the next month. Leads and managers get a notification each time.</div></div><button class="btn sm" data-ev="stop">Stop</button></div></div>`
     : `<div class="card"><div class="row"><div class="txt"><b>Not started</b><div class="sub">Only managers can see this. Check the items and names below, then pick the first month. Scoring opens on the ${D.openDay}th and is due the ${D.dueDay}th.</div></div></div><form class="stack" onsubmit="return false"><div class="btns">${[cur, next].map((m) => `<button class="btn ${m === next ? 'go' : ''}" data-ev="start" data-m="${m}">Start with ${evMonth(m, true)}</button>`).join('')}</div></form></div>`}
     <h2>Who scores</h2><div class="card">${tick('noEval', S.evaluators)}</div>
-    <h2>Who gets scored</h2><div class="card">${tick('noScore', S.baristas)}</div><p class="sub">Anyone who didn't clock in that month is skipped automatically.</p>
-    ${D.items.map((x) => `${x.cat !== cat ? `<h2>${esc((cat = x.cat))}</h2>` : ''}<div class="card evitem"><div style="display:flex;justify-content:space-between;gap:12px"><b>${esc(x.name)}</b><button class="lnk" data-ev="edit" data-id="${esc(x.id)}">Edit</button></div>${evRubric(x)}</div>`).join('')}
+    <h2>Who gets scored</h2><div class="card">${tick('noScore', S.baristas)}</div>${S.leads ? `<h2>Leads who get scored</h2><div class="card">${tick('noScore', S.leads)}</div>` : ''}<p class="sub">Anyone who didn't clock in that month is skipped automatically.</p>
+    ${D.leadItems ? `<h2>What they're scored on</h2><div class="seg pgseg">${[['staff', 'Baristas'], ['lead', 'Leads']].map(([k, n]) => `<button type="button" data-ev="set" data-k="${k}" aria-pressed="${EV.set === k}">${n}</button>`).join('')}</div>` : ''}
+    ${list(EV.set === 'lead' ? D.leadItems : D.items)}
     <div class="btns"><button class="btn sm" data-ev="edit" data-id="new">+ Add an item</button></div>`;
 }
 function evItemForm() {
-  const x = EV.d.items.find((i) => i.id === EV.edit) || { cat: '', name: '', five: '', three: '', one: '' },
+  const x = EV.d.items.concat(EV.d.leadItems || []).find((i) => i.id === EV.edit) || { cat: '', name: '', five: '', three: '', one: '' },
     f = (id, l, v, rows) => `<label class="f">${l}${rows ? `<textarea id="${id}" rows="3" maxlength="300">${esc(v)}</textarea>` : `<input id="${id}" maxlength="80" value="${esc(v)}">`}</label>`;
-  return `<button class="btn sm" data-ev="unedit" style="margin-bottom:6px">‹ Setup</button><h1>${EV.edit === 'new' ? 'New item' : 'Edit item'}</h1><div class="card"><form class="stack" onsubmit="return false">${f('evcat', 'Category', x.cat)}${f('evname', 'Item', x.name)}${f('ev5', 'What a 5 looks like', x.five, 1)}${f('ev3', 'What a 3 looks like', x.three, 1)}${f('ev1', 'What a 1 looks like', x.one, 1)}
+  return `<button class="btn sm" data-ev="unedit" style="margin-bottom:6px">‹ Setup</button><h1>${EV.edit === 'new' ? 'New item' : 'Edit item'}${EV.set === 'lead' ? ' for Leads' : ''}</h1><div class="card"><form class="stack" onsubmit="return false">${f('evcat', 'Category', x.cat)}${f('evname', 'Item', x.name)}${f('ev5', 'What a 5 looks like', x.five, 1)}${f('ev3', 'What a 3 looks like', x.three, 1)}${f('ev1', 'What a 1 looks like', x.one, 1)}
     <div class="btns"><button class="btn go" data-ev="saveitem">Save</button>${EV.edit === 'new' ? '' : '<button class="btn sm" data-ev="hideitem">Remove</button>'}</div></form></div>`;
 }
 /** What's typed so far stays on the phone until it's saved, so a call or a rush doesn't lose it. */
@@ -10407,10 +10417,11 @@ document.addEventListener('click', async (e) => {
   if (a === 'rate') {
     EV.s[d.id] = Number(d.n);
     b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
-    $('#evn').textContent = D.items.filter((x) => EV.s[x.id]).length + ' of ' + D.items.length + ' scored';
+    $('#evn').textContent = evIt().filter((x) => EV.s[x.id]).length + ' of ' + evIt().length + ' scored';
     return evDraft();
   }
   if (a === 'part') return (EV.part = d.k), go();
+  if (a === 'set') return (EV.set = d.k), render();
   if (a === 'open') {
     const x = D.list.find((p) => p.name === d.who);
     let k = null;
@@ -10432,7 +10443,7 @@ document.addEventListener('click', async (e) => {
   if (a === 'save' || a === 'none') {
     evDraft();
     if (a === 'save') {
-      const miss = D.items.find((x) => !EV.s[x.id]);
+      const miss = evIt().find((x) => !EV.s[x.id]);
       if (miss) {
         toast('Still to score: ' + miss.name);
         const el = document.querySelector(`[data-ev="rate"][data-id="${miss.id}"]`);
@@ -10449,7 +10460,7 @@ document.addEventListener('click', async (e) => {
     args = { month: EV.month, who: EV.person, focus: EV.focus, note: EV.note };
     said = 'Shared';
   } else if (a === 'start') {
-    if (!confirm('Start with ' + evMonth(d.m) + '? Leads will see Evaluations, and baristas will see how they’re scored.')) return;
+    if (!confirm('Start with ' + evMonth(d.m) + '? Leads will see Evaluations, and everyone will see how they’re scored.')) return;
     call = 'setup';
     args = { start: d.m };
     said = 'Started';
@@ -10461,7 +10472,7 @@ document.addEventListener('click', async (e) => {
   } else if (a === 'saveitem' || a === 'hideitem') {
     if (a === 'hideitem' && !confirm('Remove this item from new evaluations?')) return;
     call = 'item';
-    args = { mode: a === 'hideitem' ? 'hide' : 'save', id: EV.edit === 'new' ? '' : EV.edit, cat: trv('evcat'), name: trv('evname'), five: trv('ev5'), three: trv('ev3'), one: trv('ev1') };
+    args = { mode: a === 'hideitem' ? 'hide' : 'save', lead: EV.set === 'lead' ? '1' : '', id: EV.edit === 'new' ? '' : EV.edit, cat: trv('evcat'), name: trv('evname'), five: trv('ev5'), three: trv('ev3'), one: trv('ev1') };
   } else return;
   b.disabled = true;
   try {
@@ -10536,7 +10547,7 @@ function viewPath() {
 /* The promotion tracker (server 5.67+, Promo.gs): who's coming up, what a manager still has to set up, and each step's plan and result. */
 const lvStatus = (p) =>
   p.status === 'ready' ? '<span class="pill ok">Ready</span>' : p.status === 'confirm' ? '<span class="pill warn">Needs you</span>' : p.status === 'soon' ? '<span class="pill">Coming up</span>' : '';
-const lvTracked = (p) => p.role === 'Staff' && p.next && p.status && !/^(T|L1|L2P)$/.test(p.level.code);
+const lvTracked = (p) => p.next && p.status && (p.role === 'Staff' ? !/^(T|L1|L2P)$/.test(p.level.code) : p.track);
 const lvWhen = (p) => (p.status === 'ready' ? 'Everything is met' : p.status === 'confirm' ? 'Only your part is left' : p.when ? 'Earliest ' + evDay(p.when) + (p.when.slice(0, 4) !== LVP.d.today.slice(0, 4) ? ', ' + p.when.slice(0, 4) : '') : 'No date yet');
 /** One dot per monthly evaluation: filled = at standard. */
 const lvDots = (p) =>
@@ -10601,7 +10612,7 @@ function lvAwardView() {
     left = p.checks.filter((c) => !c.ok).length;
   if (LVP.raise === null) LVP.raise = !above && p.wage > 0;
   return `<button class="btn sm" data-lv="close" style="margin-bottom:6px">‹ Levels</button><h1>${esc(L.name)} · ${f}</h1>
-    ${p.status && p.role === 'Staff' ? `<p class="sub" style="margin:0 4px 8px">${lvWhen(p)}${p.block.length && p.status !== 'confirm' ? ' · waiting on: ' + esc(p.block.join(', ')) : ''}</p>` : ''}
+    ${p.status && (p.role === 'Staff' || p.track) ? `<p class="sub" style="margin:0 4px 8px">${lvWhen(p)}${p.block.length && p.status !== 'confirm' ? ' · waiting on: ' + esc(p.block.join(', ')) : ''}</p>` : ''}
     <div class="card">${lvChecks(p)}${p.recent && p.size ? `<div class="row"><div class="txt"><div class="sub">Monthly evaluations (filled = at standard)</div>${lvDots(p)}</div></div>` : ''}</div>
     ${p.manual.length ? `<h2>Your part</h2>${p.manual.map((m) => (m.how ? lvStepCard(p, m) : `<div class="card"><label class="trcheck row" style="cursor:pointer"><input type="checkbox" data-lvtick="${esc(m.id)}" ${LVP.ticks[m.id] ? 'checked' : ''}> ${esc(m.label)}</label></div>`)).join('')}` : ''}
     <h2>Award</h2><div class="card"><form class="stack" onsubmit="return false">

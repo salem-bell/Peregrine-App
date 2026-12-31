@@ -11,7 +11,7 @@ const LV_ = [
   { code: 'SP', name: 'Specialist', sub: 'Barista V', raise: 0.75, months: 0, evals: null, manual: [['art', 'Passed the latte art test at 90%'], ['teach', 'Passed the tasting and teaching test at 90%']] },
 ];
 const LV_L2_RAISE_ = 0.5,
-  LV_LEAD_RAISE_ = 1,
+  LV_LEAD_RAISE_ = 1.5,
   LV_CK_ = 90, // Coffee Knowledge score for Superior, percent
   LV_CLEAN_DAYS_ = 90; // days without a write-up, unless the level sets its own months (clean)
 const lvCleanText_ = (L) => 'No write-ups in the last ' + (L.clean ? L.clean + ' months' : LV_CLEAN_DAYS_ + ' days');
@@ -167,7 +167,7 @@ function lvPath_(ss, me) {
   const cfg = lvCfg_(),
     mgr = me.role === 'Manager';
   if (!cfg.on && !mgr) return { ok: true, on: false };
-  const out = { ok: true, on: cfg.on, ladder: lvLadder_(cfg.base), standard: '“At standard” means a monthly evaluation of 4.00 or higher, with no item averaging under 3, from at least two evaluators.' };
+  const out = { ok: true, on: cfg.on, ladder: lvLadder_(cfg.base), standard: '“At standard” means a monthly evaluation of 4.00 or higher, with no item averaging under 3, from at least two evaluators. Leads are evaluated by managers, so one is enough.' };
   if (!mgr) {
     const p = lvState_(ss, me.name)[0] || null;
     // their own place only: no answer keys, dates we can't promise, or setup notes

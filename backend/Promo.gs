@@ -66,6 +66,7 @@ function prAdd_(ss, p, L, x) {
   const when = dates.filter((d) => d > today).sort().pop() || '';
   p.when = when; // '' = nothing left that only needs time
   p.block = block;
+  p.track = p.role === 'Lead' && !!x.l2 && x.results.length > 0; // Leads join the tracker once they've been evaluated
   p.recent = x.results.slice().sort((a, b) => (a.month < b.month ? -1 : 1)).slice(-(L.evals ? L.evals[1] : 6)).map((r) => ({ month: r.month, score: r.score, std: r.std }));
   p.size = L.evals ? L.evals[1] : 0;
   p.manual.forEach((m) => {
@@ -95,8 +96,8 @@ function prAdd_(ss, p, L, x) {
   return p;
 }
 const prAddDays_ = (ymd, n) => new Date(Date.parse(ymd + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-/** Baristas the tracker follows: Level II and up, with a level still to earn. */
-const prTracked_ = (p) => p.role === 'Staff' && !!p.next && !/^(T|L1|L2P)$/.test(p.level.code);
+/** Who the tracker follows: Level II and up with a level still to earn, and Leads who've been evaluated. */
+const prTracked_ = (p) => !!p.next && (p.role === 'Staff' ? !/^(T|L1|L2P)$/.test(p.level.code) : !!p.track);
 
 /** Plan a step, record a result, or start it over. */
 function prStep_(ss, me, a) {

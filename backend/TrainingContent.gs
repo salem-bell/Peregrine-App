@@ -307,7 +307,7 @@ function trResources_() {
         { title: 'Policy 10 · Level raises', b: [`<table><tr><th>Level</th><th>Raise</th><th>When</th></tr>
 <tr><td>Level I</td><td>$0</td><td></td></tr>
 <tr><td>Level II</td><td>$0.50/hr</td><td>Only when the barista has passed the Level II test <b>and</b> the Coffee Knowledge test, <b>and</b> a Lead or Manager acknowledges their proficiency</td></tr>
-<tr><td>Lead</td><td>$1.00/hr</td><td>On promotion</td></tr></table>
+<tr><td>Lead</td><td>$1.50/hr</td><td>On promotion</td></tr></table>
 <p>Training shifts 1–4 are untipped, so they must be paid at least the full minimum wage ({{minimum wage}}/hr in {{state}}) even where a tip credit is otherwise used.</p>`] },
         { title: 'Policy 11 · House tabs', b: [`<p>If the shop keeps house tabs, open tickets on them are not voided at close. The closer writes each ticket's amount on a separate dated sheet labeled with the tab's name and includes it with the deposit. All other open tickets are voided with the closest reason.</p>`] },
         { title: 'Policy 12 · Guest reviews', b: [`<ul><li>When a guest has had a great experience, team members may invite them to leave a review.</li>

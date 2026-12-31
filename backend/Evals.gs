@@ -1,9 +1,10 @@
 /**
+ * Leads are evaluated too (5.72+), on their own list (EV_LEAD_ITEMS_), by managers only; other Leads never see that they were.
  * Monthly evaluations (5.62+). Leads and managers score each barista 1–5 on a set list of items; a manager reviews the
  * averages and shares the result. The barista gets one overall score, where to improve and a note – never an item score,
  * a single evaluator's score, or a name. That rule is kept here, on the server: evMine_ is all a barista is ever sent.
  *  - Opens on the 25th, due the 5th of the next month, stays open (late) until the next one opens.
- *  - Only baristas (Staff) who clocked in at least once that month are on the list.
+ *  - Only baristas and Leads who clocked in at least once that month are on the list.
  *  - Nothing starts until a manager taps Start (Script property EVALS: { start, noEval, noScore }).
  * Tabs: Evaluation items, Evaluations, Evaluation results.
  */
@@ -25,6 +26,22 @@ const EV_ITEMS_ = [
   ['time', 'Reliability', 'Attendance and punctuality', 'On time and ready for every shift. Gives plenty of notice when something comes up.', 'On time for nearly every shift. Rarely late, and lets us know.', 'Late more than once, a no-show, or last-minute call-outs without good reason.'],
   ['team', 'Reliability', 'Teamwork and communication', 'Teammates count on them. Communicates clearly, leaves a real handoff and lifts the shift.', 'Works well with others and passes on what matters most of the time.', 'Creates friction, or leaves teammates without information they need.'],
 ];
+/** What Leads are scored on, by managers only. Lead item ids start with a capital L, which is how a saved evaluation says which list it used. */
+const EV_LEAD_ITEMS_ = [
+  ['L_shift', 'Leadership', 'Running the shift', 'The shift runs smoothly from open to handoff. Everyone knows their role, breaks are covered, and problems are handled before they grow.', 'The shift runs fine most days. Sometimes slow to redirect people or get ahead of a rush.', 'The shift drifts. People are unsure what to do, or the Lead works around problems.'],
+  ['L_example', 'Leadership', 'Example and fairness', 'Models every standard and holds everyone to the same one, friends included.', 'Follows the standards and is mostly even-handed, with an occasional blind spot.', 'Breaks the rules they enforce, or plays favorites with coaching, breaks or stations.'],
+  ['L_train', 'Developing people', 'Training new baristas', 'Trainees get a clear plan every shift, the checklist and notes are current, and they reach Level II ready.', 'Trains well and follows the guide. Notes or follow-up are sometimes late.', 'Trainees are left to figure it out, or are signed off before they are ready.'],
+  ['L_coach', 'Developing people', 'Coaching and evaluations', 'Coaches in the moment, privately and specifically, and people improve. Evaluations are honest, thoughtful and on time.', 'Gives useful feedback when asked or when it matters. Evaluations are done, but brief.', 'Avoids hard conversations, corrects people in front of guests, or skips evaluations.'],
+  ['L_quality', 'Quality and guests', 'Quality control', 'Tastes and checks all shift. Dial-ins are logged, and drinks that miss spec never reach a guest.', 'Checks quality regularly, with an occasional miss in a rush.', 'Lets off-spec drinks go out, or only checks at open.'],
+  ['L_guest', 'Quality and guests', 'Hospitality and guest recovery', 'Sets the tone for hospitality. Turns a bad moment into a good one, within Policy 2.', 'Friendly and steady with guests. Handles most problems well.', 'Avoids upset guests, or gives away too much or too little.'],
+  ['L_ops', 'Operations', 'Checklists and handoffs', 'Every list is finished or explained, and the next shift walks into a ready shop with a clear handoff.', 'Lists and handoffs get done, with an occasional gap.', 'Lists are skipped, or the next shift finds surprises.'],
+  ['L_cash', 'Operations', 'Cash and policies', 'Counts are right, discrepancies are reported the same day, and decisions match the Policy Booklet.', 'Follows policy with an occasional question or late report.', 'Discrepancies go unreported, or policies are ignored.'],
+  ['L_safety', 'Operations', 'Clean shop and food safety', 'The shop stays clean all shift, and food safety problems are fixed on the spot.', 'Clean and safe most of the time, with a nudge at times.', 'Messes or food safety problems are walked past.'],
+  ['L_area', 'Ownership', 'Area of specialty', 'Their area runs without reminders, its documents are current, and they bring improvements.', 'Keeps their area going, with some reminders.', 'Their area slips, or the manager has to run it.'],
+  ['L_comm', 'Ownership', 'Judgment and communication', 'The manager hears it from them first. Knows what to handle, what to pass up, and what to keep private.', 'Usually flags the right things in time.', 'The manager finds out late or from someone else, or private matters get shared.'],
+  ['L_rely', 'Ownership', 'Reliability and follow-through', 'On time and ready every shift. Does what they said they would, by when they said.', 'Dependable, with a rare late arrival or slipped task.', 'Late, hard to reach, or leaves things unfinished.'],
+];
+const evLeadId_ = (id) => /^L/.test(id);
 const EV_GRADES_ = [
   [4.5, 'Outstanding'],
   [4, 'Strong'],
@@ -59,13 +76,16 @@ function evNow_(ss, cfg) {
   const due = evAddM_(month, 1) + '-0' + EV_DUE_;
   return { month, due, late: t > due };
 }
-/** Items in order. all: hidden ones too (old months still need their names). */
+/** Items in order, baristas' then Leads' (lead: true). all: hidden ones too (old months still need their names). */
 function evItems_(ss, all) {
   const v = evRows_(ss, 'Evaluation items').filter((r) => String(r[0]).trim() && String(r[2]).trim());
+  const def = (x, i) => ({ id: x[0], cat: x[1], name: x[2], five: x[3], three: x[4], one: x[5], order: (i + 1) * 10, on: true });
   const list = v.length
     ? v.map((r) => ({ id: String(r[0]).trim(), cat: String(r[1]).trim(), name: String(r[2]).trim(), five: String(r[3] || ''), three: String(r[4] || ''), one: String(r[5] || ''), order: Number(r[6]) || 0, on: trOn_(r[7]) }))
-    : EV_ITEMS_.map((x, i) => ({ id: x[0], cat: x[1], name: x[2], five: x[3], three: x[4], one: x[5], order: (i + 1) * 10, on: true }));
-  return list.filter((x) => all || x.on).sort((a, b) => a.order - b.order);
+    : EV_ITEMS_.map(def);
+  if (!list.some((x) => evLeadId_(x.id))) EV_LEAD_ITEMS_.forEach((x, i) => list.push(def(x, i))); // a list saved before Leads had one
+  list.forEach((x) => (x.lead = evLeadId_(x.id)));
+  return list.filter((x) => all || x.on).sort((a, b) => a.lead - b.lead || a.order - b.order);
 }
 function evPeople_(ss) {
   return rv_(ss, 'Users')
@@ -73,8 +93,8 @@ function evPeople_(ss) {
     .map((r) => ({ name: String(r[0]).trim(), role: role_(r[1]), id: String(r[6]) }));
 }
 const evCanScore_ = (cfg, p) => (p.role === 'Lead' || p.role === 'Manager') && cfg.noEval.indexOf(p.name) < 0;
-/** Baristas to score for a month: on the team now, and clocked in at least once that month. */
-function evBaristas_(ss, cfg, month) {
+/** Who gets scored for a month: on the team now, and clocked in at least once that month. Managers score baristas and Leads; Leads score baristas. */
+function evList_(ss, cfg, month, by) {
   const tz = ss.getSpreadsheetTimeZone(),
     worked = {};
   evRows_(ss, 'Time clock').forEach((r) => {
@@ -82,10 +102,12 @@ function evBaristas_(ss, cfg, month) {
     if (d === month) worked[String(r[1]).trim()] = true;
   });
   return evPeople_(ss)
-    .filter((p) => p.role === 'Staff' && worked[p.name] && cfg.noScore.indexOf(p.name) < 0)
-    .map((p) => p.name)
-    .sort();
+    .filter((p) => (p.role === 'Staff' || (p.role === 'Lead' && by === 'Manager')) && worked[p.name] && cfg.noScore.indexOf(p.name) < 0)
+    .sort((a, b) => (a.role === 'Lead') - (b.role === 'Lead') || a.name.localeCompare(b.name))
+    .map((p) => ({ name: p.name, lead: p.role === 'Lead' }));
 }
+/** Who is expected to score someone. */
+const evScorers_ = (P, cfg, lead) => P.filter((p) => evCanScore_(cfg, p) && (!lead || p.role === 'Manager')).map((p) => p.name);
 function evAll_(ss, live) {
   return evRows_(ss, 'Evaluations', live)
     .map((r, i) => {
@@ -108,8 +130,9 @@ function evSum_(list) {
     items = {};
   E.forEach((e) => Object.keys(e.s).forEach((k) => (items[k] = items[k] || []).push(Number(e.s[k]))));
   Object.keys(items).forEach((k) => (items[k] = evR2_(evMean_(items[k]))));
-  const score = evR2_(evMean_(E.map((e) => evMean_(Object.keys(e.s).map((k) => Number(e.s[k]))))));
-  return { n: E.length, score, items, std: E.length >= 2 && score >= EV_STANDARD_ && Object.keys(items).every((k) => items[k] >= 3) };
+  const lead = Object.keys(items).some(evLeadId_), // Leads are scored by managers only, so one is enough
+    score = evR2_(evMean_(E.map((e) => evMean_(Object.keys(e.s).map((k) => Number(e.s[k]))))));
+  return { n: E.length, score, items, lead, std: E.length >= (lead ? 1 : 2) && score >= EV_STANDARD_ && Object.keys(items).every((k) => items[k] >= 3) };
 }
 /** Everything a barista is ever sent about their own evaluations. No item scores, no evaluators, nothing unshared. */
 function evMine_(ss, me) {
@@ -127,8 +150,10 @@ function evMine_(ss, me) {
       seen: r.seen,
     }));
 }
-function evTodo_(ss, cfg, now, name, all) {
-  const mine = {};
+/** Names still waiting on this person. */
+function evTodo_(ss, cfg, now, p, all) {
+  const name = p.name,
+    mine = {};
   all.forEach((e) => {
     if (e.month === now.month && e.by === name) mine[e.who] = true;
   });
@@ -136,7 +161,7 @@ function evTodo_(ss, cfg, now, name, all) {
   evResults_(ss).forEach((r) => {
     if (r.month === now.month) shared[r.who] = true;
   });
-  return evBaristas_(ss, cfg, now.month).filter((b) => !mine[b] && !shared[b]);
+  return evList_(ss, cfg, now.month, p.role).map((b) => b.name).filter((b) => !mine[b] && !shared[b]);
 }
 function evHome_(ss, me) {
   const cfg = evCfg_(),
@@ -144,38 +169,44 @@ function evHome_(ss, me) {
     mgr = me.role === 'Manager',
     lead = trLead_(me),
     pub = (x) => ({ id: x.id, cat: x.cat, name: x.name, five: x.five, three: x.three, one: x.one }),
-    out = { ok: true, start: cfg.start, now, grades: EV_GRADES_, items: cfg.start || mgr ? evItems_(ss).map(pub) : [], openDay: EV_OPEN_, dueDay: EV_DUE_ };
+    I = cfg.start || mgr ? evItems_(ss) : [],
+    out = { ok: true, start: cfg.start, now, grades: EV_GRADES_, items: I.filter((x) => !x.lead).map(pub), openDay: EV_OPEN_, dueDay: EV_DUE_ };
   if (!mgr) out.mine = evMine_(ss, me);
   if (!lead) return out;
+  out.leadItems = I.filter((x) => x.lead).map(pub);
   const all = evAll_(ss);
   out.scorer = evCanScore_(cfg, me);
   if (now && out.scorer) {
     const R = evResults_(ss);
-    out.list = evBaristas_(ss, cfg, now.month).map((b) => {
-      const e = all.filter((x) => x.month === now.month && x.who === b && x.by === me.name).pop();
-      return { name: b, done: !!e, none: !!e && e.none, locked: R.some((r) => r.month === now.month && r.who === b), s: e ? e.s : {}, avg: e ? evR2_(e.avg) : 0, well: e ? e.well : '', improve: e ? e.improve : '' }; // only this person's own scores
+    out.list = evList_(ss, cfg, now.month, me.role).map((p) => {
+      const b = p.name,
+        e = all.filter((x) => x.month === now.month && x.who === b && x.by === me.name).pop();
+      return { name: b, lead: p.lead, done: !!e, none: !!e && e.none, locked: R.some((r) => r.month === now.month && r.who === b), s: e ? e.s : {}, avg: e ? evR2_(e.avg) : 0, well: e ? e.well : '', improve: e ? e.improve : '' }; // only this person's own scores
     });
   }
   if (!mgr) return out;
   // managers only from here
   const P = evPeople_(ss);
-  out.setup = { evaluators: P.filter((p) => trLead_(p)).map((p) => ({ name: p.name, on: cfg.noEval.indexOf(p.name) < 0 })), baristas: P.filter((p) => p.role === 'Staff').map((p) => ({ name: p.name, on: cfg.noScore.indexOf(p.name) < 0 })) };
+  out.setup = { evaluators: P.filter((p) => trLead_(p)).map((p) => ({ name: p.name, on: cfg.noEval.indexOf(p.name) < 0 })), baristas: P.filter((p) => p.role === 'Staff').map((p) => ({ name: p.name, on: cfg.noScore.indexOf(p.name) < 0 })), leads: P.filter((p) => p.role === 'Lead').map((p) => ({ name: p.name, on: cfg.noScore.indexOf(p.name) < 0 })) };
   const R = evResults_(ss),
     months = [...new Set(all.map((e) => e.month).concat(now ? [now.month] : []))].sort().reverse().slice(0, 12),
     names = {};
   evItems_(ss, true).forEach((x) => (names[x.id] = x.name));
   out.names = names;
   out.months = months.map((m) => {
-    const who = [...new Set(all.filter((e) => e.month === m).map((e) => e.who).concat(now && m === now.month ? evBaristas_(ss, cfg, m) : []))].sort(),
-      scorers = now && m === now.month ? P.filter((p) => evCanScore_(cfg, p)).map((p) => p.name) : [];
+    const cur = now && m === now.month ? evList_(ss, cfg, m, 'Manager') : [],
+      who = [...new Set(all.filter((e) => e.month === m).map((e) => e.who).concat(cur.map((p) => p.name)))].sort();
     return {
       month: m,
       people: who.map((b) => {
         const L = all.filter((e) => e.month === m && e.who === b),
-          r = R.find((x) => x.month === m && x.who === b);
-        return Object.assign({ name: b }, evSum_(L), {
+          r = R.find((x) => x.month === m && x.who === b),
+          c = cur.find((x) => x.name === b),
+          S = evSum_(L);
+        if (c && !S.n) S.lead = c.lead;
+        return Object.assign({ name: b }, S, {
           evals: L.filter((e) => !e.none).map((e) => ({ by: e.by, avg: evR2_(e.avg), s: e.s, well: e.well, improve: e.improve })),
-          waiting: r ? [] : scorers.filter((n) => !L.some((e) => e.by === n)),
+          waiting: r || !c ? [] : evScorers_(P, cfg, c.lead).filter((n) => !L.some((e) => e.by === n)),
           shared: r ? { score: r.score, focus: r.focus, note: r.note, by: r.by, at: r.at instanceof Date ? trDay_(ss, r.at) : '', seen: r.seen } : null,
         });
       }),
@@ -196,15 +227,16 @@ function evBadge_(ss, me) {
   }
   if (now && trLead_(me)) {
     const all = evAll_(ss);
-    if (evCanScore_(cfg, me)) out.todo = evTodo_(ss, cfg, now, me.name, all).length;
+    if (evCanScore_(cfg, me)) out.todo = evTodo_(ss, cfg, now, me, all).length;
     if (me.role === 'Manager') {
       const R = evResults_(ss),
-        S = evPeople_(ss).filter((p) => evCanScore_(cfg, p)).map((p) => p.name);
+        P = evPeople_(ss);
       // ready to share: everyone has scored them, or the due date has passed and at least one person has
-      out.review = evBaristas_(ss, cfg, now.month).filter((b) => {
+      out.review = evList_(ss, cfg, now.month, 'Manager').filter((p) => {
+        const b = p.name;
         if (R.some((r) => r.month === now.month && r.who === b)) return false;
         const L = all.filter((e) => e.month === now.month && e.who === b);
-        return L.some((e) => !e.none) && (now.late || S.every((n) => L.some((e) => e.by === n)));
+        return L.some((e) => !e.none) && (now.late || evScorers_(P, cfg, p.lead).every((n) => L.some((e) => e.by === n)));
       }).length;
     }
   }
@@ -264,10 +296,11 @@ function evSave_(ss, me, a) {
   if (!now) throw new Error("Evaluations aren't open right now");
   if (String(a.month) !== now.month) throw new Error('That month is closed. Go back and open the new one.');
   const who = String(a.who || '').trim();
-  if (evBaristas_(ss, cfg, now.month).indexOf(who) < 0) throw new Error(who + " isn't on this month's list");
+  const on = evList_(ss, cfg, now.month, me.role).find((x) => x.name === who);
+  if (!on) throw new Error(who + " isn't on this month's list");
   const s = {},
     none = a.none === '1' || a.none === true,
-    items = evItems_(ss);
+    items = evItems_(ss).filter((x) => x.lead === on.lead);
   if (!none) {
     items.forEach((x) => {
       const n = Number((a.s || {})[x.id]);
@@ -331,18 +364,19 @@ function evItem_(ss, me, a) {
   evLocked_(() => {
     const sh = trTab_(ss, 'Evaluation items');
     if (!vals_(sh).some((r) => String(r[0]).trim())) sh.getRange(2, 1, EV_ITEMS_.length, 8).setValues(EV_ITEMS_.map((x, i) => x.concat([(i + 1) * 10, true])));
+    if (!vals_(sh).some((r) => evLeadId_(String(r[0]).trim()))) sh.getRange(sh.getLastRow() + 1, 1, EV_LEAD_ITEMS_.length, 8).setValues(EV_LEAD_ITEMS_.map((x, i) => x.concat([(i + 1) * 10, true])));
     const v = vals_(sh),
       i = v.findIndex((r) => String(r[0]).trim() === String(a.id || ''));
     if (a.mode === 'hide') {
       if (i < 0) throw new Error('That item is gone. Reload and try again.');
-      if (v.filter((r) => String(r[0]).trim() && trOn_(r[7])).length <= 1) throw new Error('Keep at least one item');
+      if (v.filter((r) => String(r[0]).trim() && evLeadId_(String(r[0]).trim()) === evLeadId_(String(a.id)) && trOn_(r[7])).length <= 1) throw new Error('Keep at least one item');
       sh.getRange(i + 2, 8).setValue(false);
       return;
     }
     const t = [clean_(a.cat, 40), clean_(a.name, 80), clean_(a.five, 300), clean_(a.three, 300), clean_(a.one, 300)];
     if (!t[0] || !t[1]) throw new Error('Give it a category and a name');
     if (i >= 0) sh.getRange(i + 2, 2, 1, 5).setValues([t]);
-    else sh.appendRow(['i' + newId_(6)].concat(t, [Math.max.apply(null, v.map((r) => Number(r[6]) || 0)) + 10, true]));
+    else sh.appendRow([(a.lead ? 'L_' : 'i') + newId_(6)].concat(t, [Math.max.apply(null, v.map((r) => Number(r[6]) || 0)) + 10, true]));
   });
   dirty_('Evaluation items');
 }
@@ -365,8 +399,8 @@ function evTick_(ss) {
     ss,
     evPeople_(ss)
       .filter((p) => evCanScore_(cfg, p))
-      .map((p) => ({ p, n: evTodo_(ss, cfg, now, p.name, all).length }))
+      .map((p) => ({ p, n: evTodo_(ss, cfg, now, p, all).length }))
       .filter((x) => x.n)
-      .map((x) => ({ uid: x.p.id, kind: 'news', title: kind === 'due' ? 'Evaluations are due in 2 days' : 'Monthly evaluations are open', body: x.n + ' barista' + (x.n > 1 ? 's' : '') + ' to score by ' + trDay_(ss, new Date(now.due + 'T18:00:00Z')) + '.', url: '?go=more:evals', tag: 'evals' }))
+      .map((x) => ({ uid: x.p.id, kind: 'news', title: kind === 'due' ? 'Evaluations are due in 2 days' : 'Monthly evaluations are open', body: x.n + (x.p.role === 'Manager' ? (x.n > 1 ? ' people' : ' person') : ' barista' + (x.n > 1 ? 's' : '')) + ' to score by ' + trDay_(ss, new Date(now.due + 'T18:00:00Z')) + '.', url: '?go=more:evals', tag: 'evals' }))
   );
 }
