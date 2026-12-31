@@ -7,13 +7,14 @@
  */
 const LV_ = [
   { code: 'SU', name: 'Superior', sub: 'Barista III', raise: 0.25, months: 3, evals: [3, 3], manual: [['taste', 'Identified 3 of 4 of our coffees blind']] },
-  { code: 'GE', name: 'Genius', sub: 'Barista IV', raise: 0.5, months: 12, evals: [10, 12], manual: [['coach', 'Coached a newer barista to Level II'], ['session', 'Led a coffee session for the team']] },
+  { code: 'GE', name: 'Genius', sub: 'Barista IV', raise: 0.5, months: 6, evals: [5, 6], clean: 6, manual: [['coach', 'Coached a newer barista to Level II']] },
   { code: 'SP', name: 'Specialist', sub: 'Barista V', raise: 0.75, months: 0, evals: null, manual: [['art', 'Passed the latte art test at 90%'], ['teach', 'Passed the tasting and teaching test at 90%']] },
 ];
 const LV_L2_RAISE_ = 0.5,
   LV_LEAD_RAISE_ = 1,
   LV_CK_ = 90, // Coffee Knowledge score for Superior, percent
-  LV_CLEAN_DAYS_ = 90; // days without a write-up
+  LV_CLEAN_DAYS_ = 90; // days without a write-up, unless the level sets its own months (clean)
+const lvCleanText_ = (L) => 'No write-ups in the last ' + (L.clean ? L.clean + ' months' : LV_CLEAN_DAYS_ + ' days');
 function lvCfg_() {
   let c = {};
   try {
@@ -55,8 +56,7 @@ function lvState_(ss, only) {
     aw = lvAwards_(ss),
     ck = lvTestName_(ss, /[?&]level=coffee\b/),
     t5 = lvTestName_(ss, /[?&]level=4\b/),
-    since = {},
-    clean = new Date(Date.now() - LV_CLEAN_DAYS_ * 864e5);
+    since = {};
   let T = null;
   try {
     T = testTeam_(ss);
@@ -66,7 +66,7 @@ function lvState_(ss, only) {
     if (n && r[2] instanceof Date && !since[n]) since[n] = r[2];
   });
   const R = evResults_(ss),
-    hr = trRows_(ss, 'HR log').filter((r) => /^corrective action/i.test(String(r[2])) && r[1] instanceof Date && r[1] > clean);
+    hr = trRows_(ss, 'HR log').filter((r) => /^corrective action/i.test(String(r[2])) && r[1] instanceof Date);
   return evPeople_(ss)
     .filter((p) => p.role !== 'Manager' && (!only || p.name === only))
     .map((p) => {
@@ -91,7 +91,8 @@ function lvState_(ss, only) {
         add(next.evals[0] === next.evals[1] ? 'Last ' + next.evals[1] + ' monthly evaluations at standard' : next.evals[0] + ' of the last ' + next.evals[1] + ' monthly evaluations at standard', n >= next.evals[0], n + ' so far');
       }
       if (next.code === 'SP') add('Passed the coffee knowledge test at 90%', !!(tp && t5 && tp.r[t5] && tp.r[t5].s === 'pass'));
-      add('No write-ups in the last ' + LV_CLEAN_DAYS_ + ' days', !hr.some((r) => String(r[3]).trim() === p.name));
+      const clean = next.clean ? lvAddMonths_(new Date(), -next.clean) : new Date(Date.now() - LV_CLEAN_DAYS_ * 864e5);
+      add(lvCleanText_(next), !hr.some((r) => String(r[3]).trim() === p.name && r[1] > clean));
       out.manual = next.manual.map((m) => ({ id: m[0], label: m[1] }));
       return out;
     });
@@ -108,7 +109,7 @@ function lvLadder_() {
       sub: L.sub,
       raise: money(L.raise),
       needs: [i ? LV_[i - 1].name : '', L.months ? 'At least ' + L.months + ' months since Level II' : '', L.code === 'SU' ? LV_CK_ + '% or higher on Coffee Knowledge' : '', L.evals ? (L.evals[0] === L.evals[1] ? 'Your last ' + L.evals[1] + ' monthly evaluations at standard' : L.evals[0] + ' of your last ' + L.evals[1] + ' monthly evaluations at standard') : '', L.code === 'SP' ? 'Pass the coffee knowledge test at 90%' : '']
-        .concat(L.manual.map((m) => m[1].replace(/^Identified/, 'Identify').replace(/^Coached/, 'Coach').replace(/^Led/, 'Lead').replace(/^Passed/, 'Pass')), 'No write-ups in the last ' + LV_CLEAN_DAYS_ + ' days')
+        .concat(L.manual.map((m) => m[1].replace(/^Identified/, 'Identify').replace(/^Coached/, 'Coach').replace(/^Passed/, 'Pass')), lvCleanText_(L))
         .filter(Boolean),
     })),
     [
