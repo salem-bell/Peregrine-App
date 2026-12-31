@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.73';
+const VERSION = '5.74';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -188,7 +188,7 @@ const TABS = {
   'Page versions': ['Page', 'Version', 'Wording ID', 'Wording when signed (do not edit)', 'Saved'],
   Proficiency: ['Name', 'Acknowledged by', 'Date', 'Note'],
   'Level steps': ['ID', 'Name', 'Level', 'Step', 'Date', 'Setup (do not edit)', 'Result', 'Done', 'By', 'Updated'], // tasting, coaching and practicals (Promo.gs). Managers only
-  'Level awards': ['ID', 'Name', 'Level', 'Awarded by', 'Awarded', 'Raise', 'Note'], // Superior, Genius, Specialist (Levels.gs)
+  'Level awards': ['ID', 'Name', 'Level', 'Awarded by', 'Awarded', 'Raise', 'Note'], // Senior Barista, Mentor Barista, Coffee Specialist (Levels.gs)
   'HR log': ['ID', 'Filed', 'Type', 'About', 'Filed by', 'Status', 'PDF'],
   'Food handler': ['Name', 'Uploaded', 'Certificate expires', 'Course cost', 'Reimbursed', 'Pay period starts', 'Certificate', 'Receipt'],
   Reimbursements: ['ID', 'Name', 'Type', 'Amount', 'Pay period starts', 'Added', 'Status', 'Payroll workbook'],
@@ -1709,7 +1709,7 @@ function state_(ss, me, slim, have) {
         otRate: Number(setting_(ss, 'Overtime rate')) || 1.5,
       };
     }
-    out.levels = feat_('levels') ? levels_(ss) : {}; // the name badges (Trainee, Level I, Level II, Lead…)
+    out.levels = feat_('levels') ? levels_(ss) : {}; // the name badges (Trainee, Junior Barista, Barista, Lead…)
     try {
       out.trBadge = typeof trBadge_ === 'function' ? trBadge_(ss, me) : null; // Training tab: manual to sign, recipe changes to read, documents to sign
     } catch (e) {
@@ -8074,7 +8074,7 @@ const FEATURES_ = [
   ['tests', 'Study guides & tests', 'Certification portal inside the app', true, 'Training'],
   ['manual', 'Employee Manual', 'Read and sign in the app', true, 'Training'],
   ['library', 'Resource pages', 'Searchable guides and policies', true, 'Training'],
-  ['levels', 'Level badges', 'Trainee, Level I, Level II, Lead next to names', true, 'Training'],
+  ['levels', 'Level badges', 'Trainee, Junior Barista, Barista, Lead next to names', true, 'Training'],
   ['progress', 'Team progress', 'Lead and Manager training dashboard', true, 'Training'],
   ['evals', 'Monthly evaluations', 'Leads and managers score each barista; baristas see their overall score and what to work on', true, 'HR'],
   ['hr', 'HR forms', 'Write-ups, Lead reports, concerns, signing', true, 'HR'],

@@ -148,8 +148,8 @@ grade, places to improve and the manager's note. Never add item scores, evaluato
 own scores; managers get everything. Off until a manager taps Start (Script property `EVALS`).
 
 ### Barista levels
-`backend/Levels.gs` + the `lv…` functions in app.js (`viewPath()`). Superior, Genius and Specialist are awards on the *Level awards* tab;
-Master is worked out (Lead + Specialist). Leads get level raises too, capped at `lvMax_()` (Levels › Setup, or the *Lead maximum ($/hr)* row in Settings). The path is hidden from the team until a manager shows it
+`backend/Levels.gs` + the `lv…` functions in app.js (`viewPath()`). Titles (server 5.74+): Trainee, Junior Barista (Level I), Barista (II), Senior Barista (III), Mentor Barista (IV), Coffee Specialist (V). The last three are awards on the *Level awards* tab;
+Coffee Master is worked out (Lead + Coffee Specialist). Rows saved under the old titles still count (`was` in `LV_`). Tests keep their Level names. Leads get level raises too, capped at `lvMax_()` (Levels › Setup, or the *Lead maximum ($/hr)* row in Settings). The path is hidden from the team until a manager shows it
 (Script property `LEVELS`). The Lead and Specialist tests kept their old results tab names (*Lead (Level III)*, *Level IV Coffee Knowledge*).
 
 **Promotion tracker (5.67+).** `backend/Promo.gs` + `lvTrackView()` / `lvStepCard()` in app.js. Works out each barista's earliest date for the next level (time, evaluations, write-ups), plans the hand-done steps on the *Level steps* tab (newest row per person, level and step counts), and notifies managers once a day after 10 AM from the 15-minute trigger (`PROMO_DAY`, `PROMO_SENT` properties). Silent until evaluations start. Blind tasting answer keys go to managers only.

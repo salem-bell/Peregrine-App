@@ -208,7 +208,7 @@ function call(fn, arg) {
   });
 }
 function msg(e) { return String((e && e.message) || e).replace(/^Exception:\s*/, ''); }
-function badge(lv) { if (!lv) return ''; var short = { T: 'Trainee', L1: 'Level I', L2P: 'Level II ·  ack', L2: 'Level II', LD: 'Lead', MG: 'Manager' }[lv.code] || lv.label; return '<span class="lv lv-' + lv.code + '" title="' + esc(lv.label) + '">' + esc(short) + '</span>' + (lv.l4 ? '<span class="lv lv-IV" title="Passed Level IV">IV</span>' : ''); }
+function badge(lv) { if (!lv) return ''; var short = { T: 'Trainee', L1: 'Junior Barista', L2P: 'Barista · ack', L2: 'Barista', LD: 'Lead', MG: 'Manager' }[lv.code] || lv.label; return '<span class="lv lv-' + lv.code + '" title="' + esc(lv.label) + '">' + esc(short) + '</span>' + (lv.l4 ? '<span class="lv lv-IV" title="Passed Level IV">IV</span>' : ''); }
 function setTop(title, btns) {
   $('#ttl').textContent = title || 'Peregrine Study & Certification';
   $('#who').innerHTML = S.name && S.view !== 'name' ? esc(S.name) + badge(S.menu && S.menu.level) : '';

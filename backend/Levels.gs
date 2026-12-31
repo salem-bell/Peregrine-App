@@ -1,18 +1,21 @@
 /**
- * Barista levels above Level II (5.63+): Superior (III), Genius (IV), Specialist (V), and Master (a Lead who is a Specialist).
+ * Barista titles (5.74+): Trainee, Junior Barista (Level I), Barista (II), then the ones awarded here: Senior Barista (III),
+ * Mentor Barista (IV), Coffee Specialist (V), and Coffee Master (a Lead who is a Coffee Specialist). was = the title before 5.74.
  * A manager awards them; the app works out what it can (time, test scores, monthly evaluations, write-ups) and the manager
  * confirms the rest. Awards live on the Level awards tab. Leads get the raises too, up to lvMax_(). Anyone
  * already above the scale gets the title only. Nobody's wage is ever lowered here.
  * Script property LEVELS: { on, base }. on = the team can see the path; base = starting hourly wage.
  */
 const LV_ = [
-  { code: 'SU', name: 'Superior', sub: 'Barista III', raise: 0.25, months: 3, evals: [3, 3], manual: [['taste', 'Identified 3 of 4 of our coffees blind']] },
-  { code: 'GE', name: 'Genius', sub: 'Barista IV', raise: 0.5, months: 6, evals: [5, 6], clean: 6, manual: [['coach', 'Coached a newer barista to Level II']] },
-  { code: 'SP', name: 'Specialist', sub: 'Barista V', raise: 0.75, months: 0, evals: null, manual: [['art', 'Passed the latte art test at 90%'], ['teach', 'Passed the tasting and teaching test at 90%']] },
+  { code: 'SU', name: 'Senior Barista', was: 'Superior', sub: 'Level III', raise: 0.25, months: 3, evals: [3, 3], manual: [['taste', 'Identified 3 of 4 of our coffees blind']] },
+  { code: 'GE', name: 'Mentor Barista', was: 'Genius', sub: 'Level IV', raise: 0.5, months: 6, evals: [5, 6], clean: 6, manual: [['coach', 'Coached a newer barista to Level II']] },
+  { code: 'SP', name: 'Coffee Specialist', was: 'Specialist', sub: 'Level V', raise: 0.75, months: 0, evals: null, manual: [['art', 'Passed the latte art test at 90%'], ['teach', 'Passed the tasting and teaching test at 90%']] },
 ];
+/** A level title as it is now, whichever title it was saved under. */
+const lvTitle_ = (n) => (LV_.find((L) => L.was === n) || { name: n }).name;
 const LV_L2_RAISE_ = 0.5,
   LV_LEAD_RAISE_ = 1.5,
-  LV_CK_ = 90, // Coffee Knowledge score for Superior, percent
+  LV_CK_ = 90, // Coffee Knowledge score for Senior Barista, percent
   LV_CLEAN_DAYS_ = 90; // days without a write-up, unless the level sets its own months (clean)
 const lvCleanText_ = (L) => 'No write-ups in the last ' + (L.clean ? L.clean + ' months' : LV_CLEAN_DAYS_ + ' days');
 function lvCfg_() {
@@ -24,23 +27,23 @@ function lvCfg_() {
   const row = (n) => Number(String(setting_(SpreadsheetApp.getActive(), n)).replace(/[$,\s]/g, '')) || 0;
   return { on: !!c.on, base: Number(c.base) || row('Starting wage ($/hr)'), max: Number(c.max) || row('Lead maximum ($/hr)') };
 }
-/** name → index of the highest level awarded (0 Superior, 1 Genius, 2 Specialist). */
+/** name → index of the highest level awarded (0 Senior Barista, 1 Mentor Barista, 2 Coffee Specialist). */
 function lvAwards_(ss, live) {
   const out = {};
   if (!ss.getSheetByName('Level awards')) return out;
   (live ? vals_(ss.getSheetByName('Level awards')) : rv_(ss, 'Level awards')).forEach((r) => {
     const n = String(r[1]).trim(),
-      i = LV_.findIndex((x) => x.name === String(r[2]).trim());
+      i = LV_.findIndex((x) => x.name === lvTitle_(String(r[2]).trim()));
     if (n && i >= 0 && !(out[n] >= i)) out[n] = i;
   });
   return out;
 }
-/** Puts awards into the name badges: Staff show the level; a Lead keeps Lead and shows the level beside it; Lead + Specialist = Master. */
+/** Puts awards into the name badges: Staff show the level; a Lead keeps Lead and shows the level beside it; Lead + Coffee Specialist = Coffee Master. */
 function lvBadge_(lv, role, a) {
   if (a === undefined) return lv;
   const L = LV_[a];
   if (role === 'Staff') return { code: L.code, label: L.name + ' (' + L.sub + ')' };
-  if (role === 'Lead') return a === 2 ? { code: 'MA', label: 'Master (Lead and Barista V)' } : { code: 'LD', label: 'Lead', also: L.name };
+  if (role === 'Lead') return a === 2 ? { code: 'MA', label: 'Coffee Master (Lead and Level V)' } : { code: 'LD', label: 'Lead', also: L.name };
   return lv;
 }
 function lvTestName_(ss, re) {
@@ -85,11 +88,11 @@ function lvState_(ss, only) {
           res = (t) => (me && t && me.r[t]) || {},
           say = (t) => (res(t).best ? 'best ' + res(t).best + '%' : '');
         if (lv.code === 'T') {
-          out.next = { i: -2, name: 'Level I', sub: '', raise: 0 };
+          out.next = { i: -2, name: 'Junior Barista', sub: 'Level I', raise: 0 };
           add('Pass the Level I test', false, 'Within the first 4 shifts');
         } else {
           const t2 = lvTestName_(ss, /[?&]level=2\b/);
-          out.next = { i: -1, name: 'Level II', sub: '', raise: LV_L2_RAISE_ };
+          out.next = { i: -1, name: 'Barista', sub: 'Level II', raise: LV_L2_RAISE_ };
           add('Level I', true);
           add('Pass the Level II test', res(t2).s === 'pass', say(t2), true);
           add('Pass the Coffee Knowledge test', res(ck).s === 'pass', say(ck), true);
@@ -136,8 +139,8 @@ function lvLadder_(base) {
     lead = LV_LEAD_RAISE_;
   return lvRungs_(money).map((x) => {
     if (!base) return x;
-    if (x.name === 'Lead') x.pay = x.raise + ' ($' + (l2 + lead).toFixed(2) + ' total from Level II, up to $' + (top + lead).toFixed(2) + ' from Specialist)';
-    else if (x.name === 'Level I') x.pay = 'Starting wage: $' + base.toFixed(2) + '/hr';
+    if (x.name === 'Lead') x.pay = x.raise + ' ($' + (l2 + lead).toFixed(2) + ' total from Level II, up to $' + (top + lead).toFixed(2) + ' from Coffee Specialist)';
+    else if (x.sub === 'Level I') x.pay = 'Starting wage: $' + base.toFixed(2) + '/hr';
     else if (/^\+/.test(x.raise)) {
       sum += Number(x.raise.replace(/[^\d.]/g, ''));
       x.pay = x.raise + ' ($' + sum.toFixed(2) + ' total)';
@@ -147,8 +150,8 @@ function lvLadder_(base) {
 }
 function lvRungs_(money) {
   return [
-    { name: 'Level I', sub: '', raise: '', needs: ['Pass the Level I test, within your first 4 shifts'] },
-    { name: 'Level II', sub: '', raise: money(LV_L2_RAISE_), needs: ['Pass the Level II and Coffee Knowledge tests', 'A Lead or manager signs off your proficiency on shift'] },
+    { name: 'Junior Barista', sub: 'Level I', raise: '', needs: ['Pass the Level I test, within your first 4 shifts'] },
+    { name: 'Barista', sub: 'Level II', raise: money(LV_L2_RAISE_), needs: ['Pass the Level II and Coffee Knowledge tests', 'A Lead or manager signs off your proficiency on shift'] },
   ].concat(
     LV_.map((L, i) => ({
       name: L.name,
@@ -159,7 +162,7 @@ function lvRungs_(money) {
         .filter(Boolean),
     })),
     [
-      { name: 'Master', sub: 'Lead and Barista V', raise: 'Title only', needs: ['Be a Lead and a Specialist'] },
+      { name: 'Coffee Master', sub: 'Lead and Level V', raise: 'Title only', needs: ['Be a Lead and a Coffee Specialist'] },
       { name: 'Lead', sub: 'A role, by invitation', raise: money(LV_LEAD_RAISE_), needs: ['Invited by the manager', 'Pass the Lead assessment and an observed shift', 'Levels and raises you already have carry over. Levels you earn as a Lead add their raise too, up to ' + (lvMax_() ? '$' + lvMax_().toFixed(2) + '/hr' : 'the top of the scale')] },
     ]
   );
@@ -223,7 +226,7 @@ function lvAward_(ss, me, a) {
     }
     trTab_(ss, 'Level awards').appendRow(['v' + newId_(8), who.name, L.name, me.name, new Date(), raise ? 'Yes' : 'Title only', note]);
     if (raise) sh.getRange(i + 2, 11).setValue(wage);
-    if (L.code === 'GE') lvOpenTest_(ss, who.name); // Genius opens the Specialist test
+    if (L.code === 'GE') lvOpenTest_(ss, who.name); // Mentor Barista opens the Specialist test
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -231,7 +234,7 @@ function lvAward_(ss, me, a) {
   dirty_(['Level awards', 'Users', 'Tests']);
   trLog_(ss, L.name + ' (' + L.sub + ')' + (raise ? ' with raise' : ' · title only'), who.name, me.name, missing.length ? 'Awarded early' : 'Awarded', '');
   (ss.getSheetByName('Audit') || (buildTab_(ss, 'Audit'), ss.getSheetByName('Audit'))).appendRow([new Date(), me.name, 'Awarded ' + L.name + ' to ' + who.name + (raise ? ' with the raise' : '')]);
-  const full = p.next.i === 2 && who.role === 'Lead' ? 'Master' : L.name;
+  const full = p.next.i === 2 && who.role === 'Lead' ? 'Coffee Master' : L.name;
   try {
     push_(ss, [{ uid: who.id, kind: 'news', title: '🎉 You made ' + full + '!', body: 'Congratulations from ' + me.name.split(' ')[0] + '.' + (raise ? ' Your raise is in, starting this pay period.' : ''), url: '?go=more:path', tag: 'level' }]);
   } catch (e) {}

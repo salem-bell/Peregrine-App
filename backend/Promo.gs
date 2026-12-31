@@ -10,7 +10,7 @@ const PR_SOON_ = 45, // days ahead that counts as "coming up"
   PR_STEPS_ = {
     // lead: how many days before the earliest date to start planning
     taste: { short: 'blind tasting', lead: 21, how: ['Brew the four coffees the same way, same ratio, in matching cups', 'Number the cups using the answer key below, out of sight', 'Give them the list of six names, and have them match a name to each cup', 'Pass is 3 of 4 right'] },
-    coach: { short: 'coaching', lead: 120, how: ['Pick a trainee or Level I barista for them to coach', 'Tell both of them, and schedule them together', 'This finishes when that barista reaches Level II'] },
+    coach: { short: 'coaching', lead: 120, how: ['Pick a Trainee or Junior Barista for them to coach', 'Tell both of them, and schedule them together', 'This finishes when that barista reaches Level II'] },
     art: { short: 'latte art test', lead: 60, how: ['Set aside about 45 minutes outside a rush', 'Six pours, each scored out of 24', 'Pass is 90%'] },
     teach: { short: 'tasting and teaching test', lead: 60, how: ['Triangulation, blind ID, cupping, dial-in and a teach-back', 'Score each station, then average them', 'Pass is 90%'] },
   };
@@ -30,7 +30,7 @@ function prSteps_(ss, live) {
     try {
       d = JSON.parse(r[5] || '{}');
     } catch (e) {}
-    out[[n, String(r[2]).trim(), String(r[3]).trim()].join('|')] = { row: i + 2, date: prYmd_(ss, r[4]), d, result: String(r[6] || ''), done: truthy_(r[7]), failed: String(r[7]) === 'Not passed' };
+    out[[n, lvTitle_(String(r[2]).trim()), String(r[3]).trim()].join('|')] = { row: i + 2, date: prYmd_(ss, r[4]), d, result: String(r[6] || ''), done: truthy_(r[7]), failed: String(r[7]) === 'Not passed' };
   });
   return out;
 }

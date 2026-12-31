@@ -238,12 +238,12 @@ function trManualAck_(ss, me, a) {
 }
 
 /* ---------------- levels (the name badges) ---------------- */
-/** name → { code, label, iv }. T Trainee, L1 Level I, L2P passed Level II + Coffee Knowledge but not acknowledged,
-    L2 Level II, SU Superior, GE Genius, SP Specialist, LD Lead (also = a level beside it), MA Master, MG Manager (Levels.gs). From the test results and the Proficiency tab. Cached 10 min. */
+/** name → { code, label, iv }. T Trainee, L1 Junior Barista (Level I), L2P passed Level II + Coffee Knowledge but not acknowledged,
+    L2 Barista (Level II), SU Senior Barista, GE Mentor Barista, SP Coffee Specialist, LD Lead (also = a level beside it), MA Coffee Master, MG Manager (Levels.gs). From the test results and the Proficiency tab. Cached 10 min. */
 function trLevels_(ss) {
   if (MEMO_.trLevels) return MEMO_.trLevels;
   const c = CACHE_(),
-    k = 'TRLV2:' + gen_('Level awards') + ':' + gen_('Proficiency') + ':' + gen_('Users'),
+    k = 'TRLV3:' + gen_('Level awards') + ':' + gen_('Proficiency') + ':' + gen_('Users'),
     hit = c.get(k);
   if (hit)
     try {
@@ -275,8 +275,8 @@ function trLevels_(ss) {
         role = role_(r[1]),
         p = (T && T.people.find((x) => x.name === name)) || { r: {} };
       let lv = { code: 'T', label: 'Trainee' };
-      if (pass(p, n1)) lv = { code: 'L1', label: 'Level I' };
-      if (pass(p, n2) && pass(p, nc)) lv = prof[name] ? { code: 'L2', label: 'Level II' } : { code: 'L2P', label: 'Level II · needs acknowledgment' };
+      if (pass(p, n1)) lv = { code: 'L1', label: 'Junior Barista (Level I)' };
+      if (pass(p, n2) && pass(p, nc)) lv = prof[name] ? { code: 'L2', label: 'Barista (Level II)' } : { code: 'L2P', label: 'Barista (Level II) · needs acknowledgment' };
       if (role === 'Lead') lv = { code: 'LD', label: 'Lead' };
       if (role === 'Manager') lv = { code: 'MG', label: 'Manager' };
       out[name] = lvBadge_(lv, role, aw[name]);

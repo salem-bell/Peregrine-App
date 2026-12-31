@@ -5373,7 +5373,7 @@ function ackDmText(P, wage) {
   return `Congrats, ${P.first}! 🎉 You passed Level II and Coffee Knowledge, and your proficiency on shift is signed off.` + (wage ? ` Your raise to ${money(Number(wage), true)}/hr is in, starting this pay period.` : '') + ' Proud of you!';
 }
 function ackNewsBody(P) {
-  return `${P.first} passed the Level II and Coffee Knowledge tests and is now a Level II barista. Give them a high five next time you see them!`;
+  return `${P.first} passed the Level II and Coffee Knowledge tests and is now a Barista (Level II). Give them a high five next time you see them!`;
 }
 function ackProfSheet() {
   const P = ackPerson(sheet.who),
@@ -5397,7 +5397,7 @@ function ackProfSheet() {
       ${dmOk ? `<label class="opt"><input type="checkbox" name="tell" checked> Message ${esc(P.first)}</label>
       <label class="f" data-acktell>${LIVE ? 'Direct message from you' : 'Notification to them'}<textarea name="dm" rows="4" maxlength="500">${esc(ackDmText(P, raise && P.wage ? next : ''))}</textarea></label>` : ''}
       ${newsOk ? `<label class="opt"><input type="checkbox" name="announce"> Announce it to the whole team</label>
-      <div data-acknews hidden><label class="f">Title<input name="title" maxlength="150" value="${esc('🎉 ' + P.first + ' made Level II!')}"></label>
+      <div data-acknews hidden><label class="f">Title<input name="title" maxlength="150" value="${esc('🎉 ' + P.first + ' made Barista (Level II)!')}"></label>
       <label class="f">Message<textarea name="message" rows="4" maxlength="3000">${esc(ackNewsBody(P))}</textarea></label>
       <div class="sub">Goes to everyone as an announcement with a notification – keep pay out of this one.</div></div>` : ''}
       <button class="btn go" ${sheet.busy ? 'disabled' : ''}>${sheet.busy ? 'Saving…' : 'Acknowledge'}</button></form></div></div>`;
@@ -5689,7 +5689,7 @@ function personSheet() {
 function levelPill(name) {
   const L = data && data.levels && data.levels[name];
   if (!L || !L.code) return '';
-  const t = { T: 'Trainee', L1: 'Level I', L2P: 'Level II · ack', L2: 'Level II', SU: 'Superior', GE: 'Genius', SP: 'Specialist', LD: 'Lead', MA: 'Master', MG: 'Manager' }[L.code] || L.label;
+  const t = { T: 'Trainee', L1: 'Junior Barista', L2P: 'Barista · ack', L2: 'Barista', SU: 'Senior Barista', GE: 'Mentor Barista', SP: 'Coffee Specialist', LD: 'Lead', MA: 'Coffee Master', MG: 'Manager' }[L.code] || L.label;
   return `<span class="lvp lvp-${esc(L.code)}" title="${esc(L.label)}">${esc(t)}</span>${L.also ? `<span class="lvp lvp-GE">${esc(L.also)}</span>` : ''}`;
 }
 let trainSrc = '',
@@ -10491,7 +10491,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-/* ----- The barista path (server 5.63+, Levels.gs): Superior, Genius, Specialist and Master. Managers award levels; once a
+/* ----- The barista path (server 5.63+, Levels.gs): Senior Barista, Mentor Barista, Coffee Specialist and Coffee Master. Managers award levels; once a
    manager shows it to the team, everyone sees the ladder and where they stand. ----- */
 const LVP = { d: null, at: 0, busy: false, err: '', uid: '', who: '', ticks: {}, part: '', raise: null, step: '' };
 const lvCan = () => !!data && !shop() && Number(data.version) >= 5.63 && on('levels') && !ro() && (mgr() || !!(data.trBadge && data.trBadge.path));
@@ -10537,7 +10537,7 @@ function viewPath() {
         ? lvLadderHtml(D)
         : LVP.part === 'setup'
           ? `<div class="card"><div class="row"><div class="txt"><b>${D.on ? 'The team can see the path' : 'Only managers can see this'}</b><div class="sub">${D.on ? 'Baristas and Leads have a My path page with the ladder, the raises and where they stand.' : 'Read “The path” first. Showing it gives every barista and Lead a My path page with the ladder, the raises and where they stand.'}</div></div></div><form class="stack" onsubmit="return false"><button class="btn ${D.on ? '' : 'go'}" data-lv="show" data-to="${D.on ? '' : '1'}">${D.on ? 'Hide it from the team' : 'Show it to the team'}</button></form></div>
-      <h2>Pay scale</h2><div class="card"><form class="stack" onsubmit="return false"><label class="f">Hourly wage at Level I ($)<input id="lvbase" inputmode="decimal" value="${D.base ? D.base.toFixed(2) : ''}" placeholder="10.00"></label><div class="sub">Used for the totals on the path, which the team sees once it's shown. Also used to spot people already paid above the scale, so an award starts as title only for them.</div>${D.max ? `<label class="f">Lead maximum ($)<input id="lvmax" inputmode="decimal" value="${D.max.toFixed(2)}"></label><div class="sub">Level raises stop here for a Lead.</div>` : ''}<button class="btn go" data-lv="base">Save</button></form></div>`
+      <h2>Pay scale</h2><div class="card"><form class="stack" onsubmit="return false"><label class="f">Hourly wage at Junior Barista, Level I ($)<input id="lvbase" inputmode="decimal" value="${D.base ? D.base.toFixed(2) : ''}" placeholder="10.00"></label><div class="sub">Used for the totals on the path, which the team sees once it's shown. Also used to spot people already paid above the scale, so an award starts as title only for them.</div>${D.max ? `<label class="f">Lead maximum ($)<input id="lvmax" inputmode="decimal" value="${D.max.toFixed(2)}"></label><div class="sub">Level raises stop here for a Lead.</div>` : ''}<button class="btn go" data-lv="base">Save</button></form></div>`
           : `<div class="card">${D.team.slice().sort((a, b) => b.have - a.have || rank(b) - rank(a) || a.name.localeCompare(b.name)).map((p) => {
               const n = p.checks.filter((c) => !c.ok).length;
               return p.next ? rowBtn(`data-lv="open" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}<div class="sub">Next: ${esc(p.next.name)} · ${n ? n + ' thing' + (n > 1 ? 's' : '') + ' to go' : 'ready for you to confirm'}</div></div>${n ? '' : '<span class="pill warn">Review</span>'}<span>›</span>`) : `<div class="row"><div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}<div class="sub">Top of the path</div></div></div>`;
@@ -17187,7 +17187,7 @@ function infoPreview(k) {
         if (TRN.dash && TRN.dash.team) {
           const T2 = TRN.dash.team,
             n = (c) => T2.filter((x) => x.level.code === c).length;
-          return card([line(n('L2P') + ' waiting on a Level II acknowledgment', ''), line(n('T') + ' trainee' + (n('T') === 1 ? '' : 's') + ' · ' + n('L1') + ' Level I · ' + ['L2', 'SU', 'GE', 'SP'].reduce((s, c) => s + n(c), 0) + ' Level II and up', ''), line(T2.filter((x) => !x.manual).length + ' manual not signed · ' + T2.filter((x) => x.food && x.food.overdue).length + ' food handler overdue', '')], '');
+          return card([line(n('L2P') + ' waiting on a Level II acknowledgment', ''), line(n('T') + ' trainee' + (n('T') === 1 ? '' : 's') + ' · ' + n('L1') + ' Junior Barista' + (n('L1') === 1 ? '' : 's') + ' · ' + ['L2', 'SU', 'GE', 'SP'].reduce((s, c) => s + n(c), 0) + ' Barista and up', ''), line(T2.filter((x) => !x.manual).length + ' manual not signed · ' + T2.filter((x) => x.food && x.food.overdue).length + ' food handler overdue', '')], '');
         }
         const L = d.levels || {},
           me = L[d.me.name];
