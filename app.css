@@ -7131,3 +7131,13 @@ html.barmode[data-board] .rb-grid {
     margin-top: 16px;
   }
 }
+
+/* Monthly evaluations */
+.evitem{padding:14px 16px}.evitem>b{display:block}
+.evnums{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0 4px}
+.evnums button{min-height:48px;border:2px solid var(--edge);border-radius:8px;background:var(--card);color:var(--ink);font:600 1.1rem/1 inherit;font-family:inherit;cursor:pointer}
+.evnums button[aria-pressed='true']{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.evitem details{margin-top:8px}.evitem summary{cursor:pointer;color:var(--muted);font-size:.9rem;min-height:32px;display:flex;align-items:center}
+.evrub{display:grid;gap:8px;margin-top:8px;font-size:.92rem;line-height:1.45}.evrub>div{display:grid;grid-template-columns:20px 1fr;gap:8px}
+.evscore{padding:18px 16px;text-align:center}.evbig{font:700 2.8rem/1.1 var(--head);margin:6px 0}.evbig small{font-size:1rem;color:var(--muted);font-weight:400}
+.evkey .sub{line-height:1.6}

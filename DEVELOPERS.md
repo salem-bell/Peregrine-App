@@ -142,6 +142,11 @@ Settings marked secret (push/chat/data service secrets) live in **Script propert
 *Page signatures*, *Page versions*). Draft pages show to managers only. The app sends a fingerprint of the wording it showed, and the
 server refuses a signature for any other wording. Signed copies are PDFs in the person's HR folder.
 
+### Monthly evaluations
+`backend/Evals.gs` + the `ev…` functions in app.js (`viewEvals()`). `evMine_()` is everything a barista is ever sent: overall score,
+grade, places to improve and the manager's note. Never add item scores, evaluators or unshared results to it. Leads get only their
+own scores; managers get everything. Off until a manager taps Start (Script property `EVALS`).
+
 ### Roastery & wholesale
 Feature switch `roastery` (off by default; Master admin). `roastery.js` holds the screens and is loaded by `roNeed()` in app.js
 only where the switch is on; app.js asks `window.RO` for its tabs, pages, Today and pop-ups through `roX()`.

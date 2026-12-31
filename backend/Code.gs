@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.61';
+const VERSION = '5.62';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -181,6 +181,10 @@ const TABS = {
   // Resource pages people sign (Sign.gs). Managers set these up from the page in the app.
   'Page signing': ['Page', 'Who signs', 'Manager signs too', 'Version', 'Status (Draft, On or Off)', 'Leave out (names, separated by commas)', 'Area to assign (blank = none)'],
   'Page signatures': ['ID', 'Page', 'Version', 'Name', 'Signed as', 'Signed', 'Manager', 'Manager signed', 'PDF', 'Wording ID', 'Assigned area'],
+  // Monthly evaluations (Evals.gs). Managers only: never share these tabs with the team.
+  'Evaluation items': ['ID', 'Category', 'Item', 'What a 5 looks like', 'What a 3 looks like', 'What a 1 looks like', 'Order', 'Active'],
+  Evaluations: ['ID', 'Month', 'Barista', 'Scored by', 'Scores (do not edit)', 'Average', 'Doing well', 'Where to improve', 'Saved'],
+  'Evaluation results': ['Month', 'Barista', 'Score', 'Evaluations', 'Places to improve (item IDs)', 'Note to the barista', 'Shared by', 'Shared', 'Badge standard met', 'Seen'],
   'Page versions': ['Page', 'Version', 'Wording ID', 'Wording when signed (do not edit)', 'Saved'],
   Proficiency: ['Name', 'Acknowledged by', 'Date', 'Note'],
   'HR log': ['ID', 'Filed', 'Type', 'About', 'Filed by', 'Status', 'PDF'],
@@ -940,6 +944,7 @@ function doPost(e) {
     if (body.fn === 'inventory') return json_(inventory_(body.token, body.counts, body));
     if (body.fn === 'recipeCosts') return json_(recipeCosts_(body.token));
     if (body.fn === 'reports') return json_(reports_(body.token, body.call, body.args || {})); // Manager › Reports (Reports.gs)
+    if (body.fn === 'evals') return json_(evals_(body.token, body.call, body.args || {})); // Monthly evaluations (Evals.gs)
     if (body.fn === 'cogs') return json_(cogs_(body.token, body.call, body.args || {})); // Manager › COGS (Cogs.gs)
     if (body.fn === 'books') return json_(books_(body.token, body.call, body.args || {})); // Manager › Financial › QuickBooks (Books.gs)
     if (body.fn === 'roastery') return json_(roastery_(body.token, body.call, body.args || {})); // Roastery & wholesale (Roastery.gs)
@@ -1253,7 +1258,7 @@ const SECTIONS_ = {
   reqs: ['Requests'],
   links: ['Links'],
   recipes: ['Recipes'],
-  team: ['Users', 'Settings', 'Page signing', 'Page signatures'],
+  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results'],
   train: ['Training items', 'Trainees', 'Training log'],
   dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],
@@ -5174,6 +5179,11 @@ function sendShiftReminders() {
     console.warn('payroll: ' + e);
   }
   try {
+    evTick_(ss); // monthly evaluations: open and due reminders
+  } catch (e) {
+    console.warn('evaluations: ' + e);
+  }
+  try {
     if (feat_('recipes')) trRecipeWatch_(ss);
   } catch (e) {
     console.warn('recipe changes: ' + e);
@@ -8048,6 +8058,7 @@ const FEATURES_ = [
   ['library', 'Resource pages', 'Searchable guides and policies', true, 'Training'],
   ['levels', 'Level badges', 'Trainee, Level I, Level II, Lead next to names', true, 'Training'],
   ['progress', 'Team progress', 'Lead and Manager training dashboard', true, 'Training'],
+  ['evals', 'Monthly evaluations', 'Leads and managers score each barista; baristas see their overall score and what to work on', true, 'HR'],
   ['hr', 'HR forms', 'Write-ups, Lead reports, concerns, signing', true, 'HR'],
   ['foodhandler', 'Food handler tracker', 'Certificate upload and reimbursement', true, 'HR'],
   ['roastery', 'Roastery & wholesale', 'Prospects, wholesale accounts, projects, a shared calendar and a shift log at clock-out. For a roastery’s own location, not a café', false, 'Roastery'],

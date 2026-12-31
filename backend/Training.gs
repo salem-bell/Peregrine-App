@@ -124,7 +124,7 @@ function trBadge_(ss, me) {
     const m = feat_('manual') ? trManualStatus_(ss, me, trManualVersion_(ss)) : { acked: 'n/a' };
     const f = feat_('foodhandler') ? trMyFood_(ss, me) : { onFile: true };
     const g = pgBadge_(ss, me);
-    return { pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
+    return { evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
   } catch (e) {
     return null;
   }

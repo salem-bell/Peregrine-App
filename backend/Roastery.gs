@@ -669,7 +669,7 @@ const RO_OFF_ = [
 /** Café parts that don't exist at the roastery: always off there, and not listed in Master admin. Payroll, QuickBooks and Documents
     start off too, but stay in the list for when they're wanted. */
 const RO_LATER_ = ['payroll', 'finBooks', 'resources'];
-const RO_GONE_ = RO_OFF_.filter((k) => RO_LATER_.indexOf(k) < 0).concat(['finTiles', 'finSales', 'finLabor', 'finDow', 'finHours', 'finMix', 'finItems', 'finDisc', 'finTax']);
+const RO_GONE_ = RO_OFF_.filter((k) => RO_LATER_.indexOf(k) < 0).concat(['evals', 'finTiles', 'finSales', 'finLabor', 'finDow', 'finHours', 'finMix', 'finItems', 'finDisc', 'finTax']);
 /** The roastery starts as a roastery: the first time its server is used, the preset runs by itself. Only the roastery's own script
     passes the Calendar service (HOST_.cal), so at the shops this stops at the first line. */
 function roAuto_() {
