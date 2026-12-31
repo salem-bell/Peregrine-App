@@ -10585,15 +10585,17 @@ function lvAwardView() {
   const L = p.next,
     f = esc(first(p.name)),
     isLead = p.role === 'Lead',
-    above = !!lvScale(p) && p.wage > lvScale(p) + 0.001,
+    max = isLead ? D.max || 0 : 0,
+    to = Math.round((max ? Math.min(max, p.wage + L.raise) : p.wage + L.raise) * 100) / 100,
+    above = isLead ? !!max && p.wage >= max - 0.001 : !!lvScale(p) && p.wage > lvScale(p) + 0.001, // Leads: at the top of the scale
     left = p.checks.filter((c) => !c.ok).length;
-  if (LVP.raise === null) LVP.raise = !isLead && !above && p.wage > 0;
+  if (LVP.raise === null) LVP.raise = !above && p.wage > 0;
   return `<button class="btn sm" data-lv="close" style="margin-bottom:6px">‹ Levels</button><h1>${esc(L.name)} · ${f}</h1>
     ${p.status && p.role === 'Staff' ? `<p class="sub" style="margin:0 4px 8px">${lvWhen(p)}${p.block.length && p.status !== 'confirm' ? ' · waiting on: ' + esc(p.block.join(', ')) : ''}</p>` : ''}
     <div class="card">${lvChecks(p)}${p.recent && p.size ? `<div class="row"><div class="txt"><div class="sub">Monthly evaluations (filled = at standard)</div>${lvDots(p)}</div></div>` : ''}</div>
     ${p.manual.length ? `<h2>Your part</h2>${p.manual.map((m) => (m.how ? lvStepCard(p, m) : `<div class="card"><label class="trcheck row" style="cursor:pointer"><input type="checkbox" data-lvtick="${esc(m.id)}" ${LVP.ticks[m.id] ? 'checked' : ''}> ${esc(m.label)}</label></div>`)).join('')}` : ''}
     <h2>Award</h2><div class="card"><form class="stack" onsubmit="return false">
-      ${isLead ? '<div class="sub">Leads get the title only.</div>' : p.wage ? `<label class="trcheck"><input type="checkbox" id="lvraise" ${LVP.raise ? 'checked' : ''}> Give the raise: ${money(p.wage, true)} to ${money(Math.round((p.wage + L.raise) * 100) / 100, true)}/hr</label><div class="sub">${above ? `${f} is already paid above the scale, so this starts as title only.` : 'Turn this off for anyone already paid above the scale: title only.'} It applies to the whole pay period that's still open.</div>` : `<div class="sub">No wage on file for ${f}, so this is title only. Set it in Team first to give the raise.</div>`}
+      ${isLead && above ? `<div class="sub">${f} is at the top of the scale (${money(max, true)}/hr), so this is title only.</div>` : p.wage ? `<label class="trcheck"><input type="checkbox" id="lvraise" ${LVP.raise ? 'checked' : ''}> Give the raise: ${money(p.wage, true)} to ${money(to, true)}/hr</label><div class="sub">${above ? `${f} is already paid above the scale, so this starts as title only.` : isLead ? (max && to < p.wage + L.raise - 0.001 ? `This stops at the top of the scale, ${money(max, true)}/hr.` : 'Leads get level raises too, up to the top of the scale.') : 'Turn this off for anyone already paid above the scale: title only.'} It applies to the whole pay period that's still open.</div>` : `<div class="sub">No wage on file for ${f}, so this is title only. Set it in Team first to give the raise.</div>`}
       <label class="f">Note for the record${left ? ' (needed: not everything is met)' : ' (optional)'}<textarea id="lvnote" rows="2" maxlength="500"></textarea></label>
       ${can('news') && on('news') ? `<label class="trcheck"><input type="checkbox" id="lvnews"> Announce it to the whole team</label><div id="lvnewsbox" hidden class="stack" style="padding:0;display:none"><label class="f">Title<input id="lvtitle" maxlength="150" value="${esc('🎉 ' + first(p.name) + ' made ' + L.name + '!')}"></label><label class="f">Message<textarea id="lvmsg" rows="3" maxlength="3000">${esc(first(p.name) + ' is now a ' + L.name + ' (' + L.sub + '). Give them a high five next time you see them!')}</textarea></label></div>` : ''}
       <button class="btn go" data-lv="award">Award ${esc(L.name)}</button></form></div>`;
@@ -10668,7 +10670,7 @@ document.addEventListener('click', async (e) => {
       news = !!($('#lvnews') && $('#lvnews').checked),
       open = p.checks.some((c) => !c.ok) || p.manual.some((m) => !LVP.ticks[m.id]);
     if (open && !trv('lvnote').trim()) return $('#lvnote').focus(), toast('Not everything is met. Say why in the note.');
-    if (!confirm('Award ' + p.next.name + ' to ' + p.name + (raise ? ' and raise their wage by ' + money(p.next.raise, true) + '/hr' : ', title only') + '? They get a notification' + (news ? ', and the team gets the announcement' : '') + '.')) return;
+    if (!confirm('Award ' + p.next.name + ' to ' + p.name + (raise ? ' with the raise' : ', title only') + '? They get a notification' + (news ? ', and the team gets the announcement' : '') + '.')) return;
     call = 'award';
     args = { who: p.name, level: p.next.i, manual: Object.keys(LVP.ticks).filter((k) => LVP.ticks[k]), note: trv('lvnote'), raise: raise ? '1' : '', announce: news ? '1' : '', title: trv('lvtitle'), message: trv('lvmsg') };
     said = 'Awarded';

@@ -1,9 +1,9 @@
 /**
  * Barista levels above Level II (5.63+): Superior (III), Genius (IV), Specialist (V), and Master (a Lead who is a Specialist).
  * A manager awards them; the app works out what it can (time, test scores, monthly evaluations, write-ups) and the manager
- * confirms the rest. Awards live on the Level awards tab. Leads, and anyone a manager marks as already above the scale, get
- * the title only. Nobody's wage is ever lowered here.
- * Script property LEVELS: { on, base }. on = the team can see the path; base = starting hourly wage (managers only).
+ * confirms the rest. Awards live on the Level awards tab. Leads get the raises too, up to lvMax_(). Anyone
+ * already above the scale gets the title only. Nobody's wage is ever lowered here.
+ * Script property LEVELS: { on, base }. on = the team can see the path; base = starting hourly wage.
  */
 const LV_ = [
   { code: 'SU', name: 'Superior', sub: 'Barista III', raise: 0.25, months: 3, evals: [3, 3], manual: [['taste', 'Identified 3 of 4 of our coffees blind']] },
@@ -100,6 +100,11 @@ function lvState_(ss, only) {
       return prAdd_(ss, out, next, { l2, results: R.filter((r) => r.who === p.name), lastWriteUp: wu, steps, levels });
     });
 }
+/** The most a Lead can reach by raises: every level plus the Lead raise. 0 when there's no starting wage on file. */
+function lvMax_() {
+  const b = lvCfg_().base;
+  return b ? Math.round((b + LV_L2_RAISE_ + LV_.reduce((a, L) => a + L.raise, 0) + LV_LEAD_RAISE_) * 100) / 100 : 0;
+}
 /** The ladder as everyone reads it. With a starting wage on file, each level also says what its raise adds up to. */
 function lvLadder_(base) {
   const money = (n) => '+$' + n.toFixed(2) + '/hr';
@@ -133,7 +138,7 @@ function lvRungs_(money) {
     })),
     [
       { name: 'Master', sub: 'Lead and Barista V', raise: 'Title only', needs: ['Be a Lead and a Specialist'] },
-      { name: 'Lead', sub: 'A role, by invitation', raise: money(LV_LEAD_RAISE_), needs: ['Invited by the manager', 'Pass the Lead assessment and an observed shift', 'Levels and raises you already have carry over. Levels earned as a Lead are title only'] },
+      { name: 'Lead', sub: 'A role, by invitation', raise: money(LV_LEAD_RAISE_), needs: ['Invited by the manager', 'Pass the Lead assessment and an observed shift', 'Levels and raises you already have carry over. Levels you earn as a Lead add their raise too, up to the top of the scale'] },
     ]
   );
 }
@@ -150,6 +155,7 @@ function lvPath_(ss, me) {
   }
   const users = rv_(ss, 'Users');
   out.base = cfg.base;
+  out.max = lvMax_();
   out.l2 = LV_L2_RAISE_;
   out.raises = LV_.map((x) => x.raise);
   out.today = prDay_(ss, new Date());
@@ -171,7 +177,8 @@ function lvAward_(ss, me, a) {
     missing = p.checks.filter((c) => !c.ok).map((c) => c.label).concat(p.manual.filter((m) => ticked.indexOf(m.id) < 0).map((m) => m.label)),
     note = clean_(a.note, 500);
   if (missing.length && !note) throw new Error('Not everything is met. Say why in the note, or wait: ' + missing.join('; '));
-  const raise = (a.raise === '1' || a.raise === true) && who.role === 'Staff'; // Leads: title only, always
+  let raise = a.raise === '1' || a.raise === true;
+  const max = who.role === 'Lead' ? lvMax_() : 0; // a Lead's raises stop at the top of the scale
   const title = clean_(a.title, 150),
     body = clean_(a.message, 3000),
     news = a.announce === '1' || a.announce === true;
@@ -189,6 +196,8 @@ function lvAward_(ss, me, a) {
     if (raise) {
       if (!was) throw new Error('No wage on file for ' + who.name + '. Set it in Team first.');
       wage = Math.round((was + L.raise) * 100) / 100;
+      if (max && wage > max) wage = max;
+      if (wage <= was) raise = false; // already at the top: title only
     }
     trTab_(ss, 'Level awards').appendRow(['v' + newId_(8), who.name, L.name, me.name, new Date(), raise ? 'Yes' : 'Title only', note]);
     if (raise) sh.getRange(i + 2, 11).setValue(wage);
