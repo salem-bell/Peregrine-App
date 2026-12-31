@@ -9225,7 +9225,8 @@ function firstWeekCard() {
     ${steps.map(([title, sub, ok, attrs]) => (ok ? `<div class="row fw-done"><span class="fwchk" aria-hidden="true">✓</span><div class="txt"><b>${title}</b></div></div>` : rowBtn(attrs, `<span class="fwchk todo" aria-hidden="true"></span><div class="txt"><b>${title}</b><div class="sub">${sub}</div></div><span>›</span>`))).join('')}</div>`;
 }
 /** One list of what needs this person, most urgent first. */
-function forYouCard() {
+/** skipReq: the manager's phone Today already lists requests under Needs you. */
+function forYouCard(skipReq) {
   const fw = stage() === 'new' && !lead();
   const d = data,
     b = d.trBadge || {},
@@ -9234,6 +9235,11 @@ function forYouCard() {
     code = L ? L.code : '';
   const add = (attrs, title, sub, tone) => items.push(rowBtn(attrs, `<span class="fydot ${tone || ''}" aria-hidden="true"></span><div class="txt"><b>${title}</b>${sub ? `<div class="sub">${sub}</div>` : ''}</div><span>›</span>`));
   if (b.sign) add('data-tab="tests" data-trsub="forms"', 'A document to sign', 'Training › Forms', 'warn');
+  if (mgr() && lvCan() && (b.promo || []).length) {
+    const P = b.promo;
+    P.slice(0, 2).forEach((t) => add('data-more="path"', esc(t.text), esc(t.sub), t.kind === 'setup' ? '' : 'warn'));
+    if (P.length > 2) add('data-more="path"', P.length - 2 + ' more promotion step' + (P.length > 3 ? 's' : ''), 'Levels › Coming up', '');
+  }
   if (evCan()) {
     const ev = b.evals || {};
     if (ev.todo) add('data-more="evals"', ev.todo + ' evaluation' + (ev.todo > 1 ? 's' : '') + ' to do', evMonth(ev.month) + (ev.late ? ' · late, was due ' : ' · due ') + evDay(ev.due), ev.late ? 'warn' : '');
@@ -9266,7 +9272,7 @@ function forYouCard() {
   const swaps = (d.requests || []).filter((q) => q.status === 'Pending' && q.from !== d.me.name && (mgr() || (can('swaps') && q.type !== 'Time off') || (q.type !== 'Time off' && String(q.details || '').indexOf(d.me.name) >= 0) || (q.type === 'Swap' && q.takenBy === d.me.name)));
   const minePend = (d.requests || []).filter((q) => q.from === d.me.name && q.status === 'Pending');
   if (!mgr() && minePend.length) add('data-more="requests"', minePend.length === 1 ? 'Your ' + esc(String(minePend[0].type || 'request').toLowerCase()) + ' request is waiting' : minePend.length + ' of your requests are waiting', 'A manager will approve or deny it', '');
-  if (swaps.length) add('data-more="requests"', swaps.length + ' request' + (swaps.length > 1 ? 's' : '') + ' waiting on you', mgr() ? 'To approve' : can('swaps') ? 'Swaps and covers to approve' : 'Swaps and covers that name you', '');
+  if (swaps.length && !skipReq) add('data-more="requests"', swaps.length + ' request' + (swaps.length > 1 ? 's' : '') + ' waiting on you', mgr() ? 'To approve' : can('swaps') ? 'Swaps and covers to approve' : 'Swaps and covers that name you', '');
   return items.length ? `<h2>For you</h2><div class="card">${items.join('')}</div>` : '';
 }
 document.addEventListener('input', (e) => {
@@ -10476,7 +10482,7 @@ document.addEventListener('click', async (e) => {
 
 /* ----- The barista path (server 5.63+, Levels.gs): Superior, Genius, Specialist and Master. Managers award levels; once a
    manager shows it to the team, everyone sees the ladder and where they stand. ----- */
-const LVP = { d: null, at: 0, busy: false, err: '', uid: '', who: '', ticks: {}, part: '', raise: null };
+const LVP = { d: null, at: 0, busy: false, err: '', uid: '', who: '', ticks: {}, part: '', raise: null, step: '' };
 const lvCan = () => !!data && !shop() && Number(data.version) >= 5.63 && on('levels') && !ro() && (mgr() || !!(data.trBadge && data.trBadge.path));
 const lvHere = () => (tab === 'more' || tab === 'mgr') && moreView === 'path';
 async function lvLoad() {
@@ -10506,14 +10512,17 @@ function viewPath() {
     if (!D.on) return top + '<div class="card"><div class="empty">Nothing here yet.</div></div>';
     const p = D.me;
     return `${top}${p ? `<div class="card evscore"><div class="sub">You are</div><div class="evbig" style="font-size:2.1rem">${esc(p.level.label)}</div>${p.level.also ? `<b>${esc(p.level.also)}</b>` : ''}</div>
-      ${p.next ? `<h2>Next: ${esc(p.next.name)}</h2><div class="card">${lvChecks(p)}${p.manual.map((m) => `<div class="row"><span class="fwchk todo" aria-hidden="true"></span><div class="txt"><b>${esc(m.label)}</b><div class="sub">Your manager confirms this one</div></div></div>`).join('')}</div>` : ''}` : ''}${lvLadderHtml(D)}`;
+      ${p.next ? `<h2>Next: ${esc(p.next.name)}</h2><div class="card">${lvChecks(p)}${p.manual.map((m) => `<div class="row"><span class="fwchk ${m.done ? '' : 'todo'}" aria-hidden="true">${m.done ? '✓' : ''}</span><div class="txt"><b>${esc(m.label)}</b><div class="sub">${m.done ? 'Done' : m.trainee ? 'You’re coaching ' + esc(m.trainee) : m.date ? 'Planned for ' + evDay(m.date) : 'Your manager sets this up with you'}</div></div></div>`).join('')}</div>` : ''}` : ''}${lvLadderHtml(D)}`;
   }
   if (LVP.who) return lvAwardView();
-  const tabs = [['team', 'Team'], ['path', 'The path'], ['setup', 'Setup']];
-  if (!LVP.part) LVP.part = 'team';
+  const tr_ = !!D.todo, // the tracker needs server 5.67
+    tabs = [...(tr_ ? [['track', 'Coming up']] : []), ['team', 'Team'], ['path', 'The path'], ['setup', 'Setup']];
+  if (!LVP.part) LVP.part = tr_ ? 'track' : 'team';
   const rank = (p) => p.checks.filter((c) => c.ok).length / (p.checks.length || 1),
     body =
-      LVP.part === 'path'
+      LVP.part === 'track'
+        ? lvTrackView()
+        : LVP.part === 'path'
         ? lvLadderHtml(D)
         : LVP.part === 'setup'
           ? `<div class="card"><div class="row"><div class="txt"><b>${D.on ? 'The team can see the path' : 'Only managers can see this'}</b><div class="sub">${D.on ? 'Baristas and Leads have a My path page with the ladder, the raises and where they stand.' : 'Read “The path” first. Showing it gives every barista and Lead a My path page with the ladder, the raises and where they stand.'}</div></div></div><form class="stack" onsubmit="return false"><button class="btn ${D.on ? '' : 'go'}" data-lv="show" data-to="${D.on ? '' : '1'}">${D.on ? 'Hide it from the team' : 'Show it to the team'}</button></form></div>
@@ -10523,6 +10532,49 @@ function viewPath() {
               return p.next ? rowBtn(`data-lv="open" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}<div class="sub">Next: ${esc(p.next.name)} · ${n ? n + ' thing' + (n > 1 ? 's' : '') + ' to go' : 'ready for you to confirm'}</div></div>${n ? '' : '<span class="pill warn">Review</span>'}<span>›</span>`) : `<div class="row"><div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}<div class="sub">Top of the path</div></div></div>`;
             }).join('') || '<div class="empty">Nobody yet.</div>'}</div>`;
   return `${top}<div class="seg pgseg">${tabs.map(([k, n]) => `<button type="button" data-lv="part" data-k="${k}" aria-pressed="${LVP.part === k}">${n}</button>`).join('')}</div>${body}`;
+}
+/* The promotion tracker (server 5.67+, Promo.gs): who's coming up, what a manager still has to set up, and each step's plan and result. */
+const lvStatus = (p) =>
+  p.status === 'ready' ? '<span class="pill ok">Ready</span>' : p.status === 'confirm' ? '<span class="pill warn">Needs you</span>' : p.status === 'soon' ? '<span class="pill">Coming up</span>' : '';
+const lvTracked = (p) => p.role === 'Staff' && p.next && p.status && !/^(T|L1|L2P)$/.test(p.level.code);
+const lvWhen = (p) => (p.status === 'ready' ? 'Everything is met' : p.status === 'confirm' ? 'Only your part is left' : p.when ? 'Earliest ' + evDay(p.when) + (p.when.slice(0, 4) !== LVP.d.today.slice(0, 4) ? ', ' + p.when.slice(0, 4) : '') : 'No date yet');
+/** One dot per monthly evaluation: filled = at standard. */
+const lvDots = (p) =>
+  p.size
+    ? `<div class="lvdots" aria-label="${p.recent.filter((r) => r.std).length} of ${p.size} recent evaluations at standard">${p.recent.map((r) => `<i class="${r.std ? 'ok' : 'no'}" title="${evMonth(r.month)}: ${r.score.toFixed(2)}">${evMonth(r.month, true)[0]}</i>`).join('')}${Array(Math.max(0, p.size - p.recent.length)).fill('<i></i>').join('')}</div>`
+    : '';
+function lvTrackView() {
+  const D = LVP.d,
+    L = D.team.filter(lvTracked).sort((a, b) => ['ready', 'confirm', 'soon', 'later'].indexOf(a.status) - ['ready', 'confirm', 'soon', 'later'].indexOf(b.status) || (a.when || '9').localeCompare(b.when || '9'));
+  return `${D.started ? '' : '<div class="hint">Dates start once monthly evaluations do. Start them in Evaluations › Setup. Until then you won\'t get promotion notifications.</div>'}
+    ${D.todo.length ? `<h2>For you to do</h2><div class="card">${D.todo.map((t) => rowBtn(`data-lv="open" data-who="${esc(t.who)}"${t.id ? ` data-step="${t.id}"` : ''}`, `<span class="fydot ${t.kind === 'setup' ? '' : 'warn'}" aria-hidden="true"></span><div class="txt"><b>${esc(t.text)}</b><div class="sub">${esc(t.sub)}</div></div><span>›</span>`)).join('')}</div>` : ''}
+    <h2>Coming up</h2><div class="card">${L.map((p) => {
+      const miss = p.checks.filter((c) => !c.ok && c.test).map((c) => c.label);
+      return rowBtn(`data-lv="open" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b> ${levelPill(p.name)}<div class="sub">${esc(p.next.name)} · ${lvWhen(p)}${miss.length ? ' · needs ' + esc(miss.join(', ')) : ''}</div>${lvDots(p)}</div>${lvStatus(p)}<span>›</span>`);
+    }).join('') || '<div class="empty">Nobody is at Level II yet. Baristas show here once their Level II is acknowledged.</div>'}</div>
+    <p class="sub">Dates assume every evaluation from here on is at standard. Managers ticked under Evaluations › Setup › Who scores get a notification when someone is coming up, when there's something to set up, and when someone is ready.</p>`;
+}
+const lvCal = (title, date) => {
+  const n = new Date(Date.parse(date + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) + '&dates=' + date.replace(/-/g, '') + '/' + n.replace(/-/g, '');
+};
+/** One hand-done step: tick it off, or plan it and record the result. */
+function lvStepCard(p, m) {
+  const f = esc(first(p.name)),
+    open = LVP.step === m.id,
+    state = m.done ? (m.trainee ? esc(first(m.trainee)) + ' made Level II' : m.result ? 'Passed: ' + esc(m.result) : 'Done') : m.trainee ? 'Coaching ' + esc(m.trainee) + ' · ' + esc(m.traineeLevel) : m.failed ? 'Not passed (' + esc(m.result) + '). Plan another try' : m.date ? (m.overdue ? 'Was planned for ' : 'Planned for ') + evDay(m.date) : 'Not set up yet';
+  const team = LVP.d.team.filter((x) => x.role === 'Staff' && x.name !== p.name && /^(T|L1|L2P)$/.test(x.level.code));
+  const body = !open
+    ? ''
+    : `<form class="stack" onsubmit="return false"><ul class="lvneeds" style="margin:0">${m.how.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+      ${m.id === 'coach'
+        ? `<label class="f">Who will ${f} coach?<select id="lvtrainee"><option value="">Pick someone</option>${team.map((x) => `<option value="${esc(x.name)}" ${x.name === m.trainee ? 'selected' : ''}>${esc(x.name)} · ${esc(x.level.label)}</option>`).join('')}</select></label>${team.length ? '' : '<div class="sub">Nobody is below Level II right now. Come back when you hire, or mark it done if they already coached someone.</div>'}
+        <div class="btns"><button class="btn go" data-lv="plan" data-step="coach">Save</button><button class="btn sm" data-lv="result" data-step="coach">They already did this</button></div>`
+        : `<label class="f">Date<input id="lvdate" type="date" min="${esc(LVP.d.today)}" value="${esc(m.date && !m.failed && !m.overdue ? m.date : m.suggest)}"></label>
+        <div class="btns"><button class="btn ${m.planned ? '' : 'go'}" data-lv="plan" data-step="${m.id}">${m.planned ? 'Change the date' : 'Plan it'}</button>${m.planned ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(lvCal(first(p.name) + ': ' + m.short, m.date))}">Add to calendar</a>` : ''}</div>
+        ${m.planned && m.id === 'taste' ? (m.key ? `<div class="lvkey"><b>Answer key (managers only)</b><ol>${m.key.cups.map((c) => `<li>${esc(c.name)}${c.notes ? `<div class="sub">${esc(c.notes)}</div>` : ''}</li>`).join('')}</ol><b>Names to give ${f}</b><div class="sub">${m.key.names.map(esc).join(' · ')}</div><button class="btn sm" data-lv="plan" data-step="taste" data-shuffle="1" style="margin-top:10px">Pick different coffees</button></div>` : '<div class="sub">The coffee lineup couldn\'t be read, so pick four coffees and two extra names yourself.</div>') : ''}
+        ${m.planned ? `<label class="f">${m.id === 'taste' ? 'How many did they get right? (0–4)' : 'Score (%)'}<input id="lvscore" inputmode="numeric" maxlength="5"></label><button class="btn go" data-lv="result" data-step="${m.id}">Save the result</button>` : ''}`}</form>`;
+  return `<div class="card" id="lvstep-${m.id}"><div class="row"><label class="trcheck" style="flex:1;cursor:pointer"><input type="checkbox" data-lvtick="${esc(m.id)}" ${LVP.ticks[m.id] ? 'checked' : ''} ${m.done ? 'disabled' : ''}><span class="txt"><b>${esc(m.label)}</b><span class="sub" style="display:block">${state}</span></span></label>${m.done ? '<span class="pill ok">Done</span>' : `<button class="btn sm" data-lv="step" data-step="${m.id}" aria-expanded="${open}">${open ? 'Close' : m.planned ? 'Open' : 'Set up'}</button>`}</div>${body}</div>`;
 }
 /** What the scale says someone should earn before this raise; 0 when there's no starting wage to go by. */
 const lvScale = (p) => (LVP.d.base ? LVP.d.base + LVP.d.l2 + LVP.d.raises.slice(0, p.next.i).reduce((a, b) => a + b, 0) : 0);
@@ -10537,7 +10589,9 @@ function lvAwardView() {
     left = p.checks.filter((c) => !c.ok).length;
   if (LVP.raise === null) LVP.raise = !isLead && !above && p.wage > 0;
   return `<button class="btn sm" data-lv="close" style="margin-bottom:6px">‹ Levels</button><h1>${esc(L.name)} · ${f}</h1>
-    <div class="card">${lvChecks(p)}${p.manual.map((m) => `<label class="trcheck row" style="cursor:pointer"><input type="checkbox" data-lvtick="${esc(m.id)}" ${LVP.ticks[m.id] ? 'checked' : ''}> ${esc(m.label)}</label>`).join('')}</div>
+    ${p.status && p.role === 'Staff' ? `<p class="sub" style="margin:0 4px 8px">${lvWhen(p)}${p.block.length && p.status !== 'confirm' ? ' · waiting on: ' + esc(p.block.join(', ')) : ''}</p>` : ''}
+    <div class="card">${lvChecks(p)}${p.recent && p.size ? `<div class="row"><div class="txt"><div class="sub">Monthly evaluations (filled = at standard)</div>${lvDots(p)}</div></div>` : ''}</div>
+    ${p.manual.length ? `<h2>Your part</h2>${p.manual.map((m) => (m.how ? lvStepCard(p, m) : `<div class="card"><label class="trcheck row" style="cursor:pointer"><input type="checkbox" data-lvtick="${esc(m.id)}" ${LVP.ticks[m.id] ? 'checked' : ''}> ${esc(m.label)}</label></div>`)).join('')}` : ''}
     <h2>Award</h2><div class="card"><form class="stack" onsubmit="return false">
       ${isLead ? '<div class="sub">Leads get the title only.</div>' : p.wage ? `<label class="trcheck"><input type="checkbox" id="lvraise" ${LVP.raise ? 'checked' : ''}> Give the raise: ${money(p.wage, true)} to ${money(Math.round((p.wage + L.raise) * 100) / 100, true)}/hr</label><div class="sub">${above ? `${f} is already paid above the scale, so this starts as title only.` : 'Turn this off for anyone already paid above the scale: title only.'} It applies to the whole pay period that's still open.</div>` : `<div class="sub">No wage on file for ${f}, so this is title only. Set it in Team first to give the raise.</div>`}
       <label class="f">Note for the record${left ? ' (needed: not everything is met)' : ' (optional)'}<textarea id="lvnote" rows="2" maxlength="500"></textarea></label>
@@ -10577,12 +10631,33 @@ document.addEventListener('click', async (e) => {
       render();
     };
   if (a === 'part') return (LVP.part = d.k), go();
-  if (a === 'open') return Object.assign(LVP, { who: d.who, ticks: {}, raise: null }), go();
+  const doneTicks = (n) => Object.fromEntries((((LVP.d.team.find((x) => x.name === n) || {}).manual) || []).filter((m) => m.done).map((m) => [m.id, true]));
+  if (a === 'open') {
+    Object.assign(LVP, { who: d.who, ticks: doneTicks(d.who), raise: null, step: d.step || '' });
+    go();
+    const el = d.step && $('#lvstep-' + d.step);
+    if (el) el.scrollIntoView({ block: 'center' });
+    return;
+  }
+  if (a === 'step') return (LVP.step = LVP.step === d.step ? '' : d.step), render();
   if (a === 'close') return (LVP.who = ''), go();
   let call = 'pathSetup',
     args = {},
     said = 'Saved';
-  if (a === 'show') {
+  if (a === 'plan' || a === 'result') {
+    const p = LVP.d.team.find((x) => x.name === LVP.who);
+    call = 'levelStep';
+    args = { who: p.name, level: p.next.i, step: d.step, mode: a };
+    if (a === 'plan' && d.step === 'coach') {
+      if (!trv('lvtrainee')) return toast('Pick who they will coach');
+      args.trainee = trv('lvtrainee');
+    } else if (a === 'plan') Object.assign(args, { date: trv('lvdate'), shuffle: d.shuffle || '' });
+    else if (d.step === 'coach') {
+      if (!confirm('Mark coaching as done for ' + p.name + '?')) return;
+    } else if (!trv('lvscore').trim()) return $('#lvscore').focus(), toast('Put the result first');
+    else args.score = trv('lvscore').replace('%', '').trim();
+    said = a === 'plan' ? (d.shuffle ? 'New coffees picked' : 'Planned') : 'Result saved';
+  } else if (a === 'show') {
     if (d.to && !confirm('Show the path to the team? Every barista and Lead will see the levels, the raises and where they stand.')) return;
     args = { on: d.to };
     said = d.to ? 'The team can see it now' : 'Hidden';
@@ -10602,7 +10677,15 @@ document.addEventListener('click', async (e) => {
   try {
     LVP.d = await trCall(call, args);
     LVP.at = Date.now();
-    if (data.trBadge) data.trBadge.path = LVP.d.on;
+    if (data.trBadge) {
+      data.trBadge.path = LVP.d.on;
+      if (LVP.d.todo) data.trBadge.promo = LVP.d.started ? LVP.d.todo : [];
+    }
+    if (call === 'levelStep') {
+      Object.assign(LVP.ticks, doneTicks(LVP.who));
+      toast(said);
+      return render();
+    }
     if (call === 'award') {
       LVP.who = '';
       TRN.dash = null;
@@ -11107,7 +11190,7 @@ function mgrGroups() {
       mgrCan('team') && ['team', 'Team', 'mgr'],
       trainAny() && ['training', 'Training', 'tests', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
       evCan() && ['evals', 'Evaluations', 'lists', evN()],
-      lvCan() && ['path', mgr() ? 'Levels' : 'My path', 'flight'],
+      lvCan() && ['path', mgr() ? 'Levels' : 'My path', 'flight', ((data.trBadge || {}).promo || []).length],
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
     ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
@@ -11176,7 +11259,7 @@ function viewMgrHub() {
     on('schedule') && mgrCan('sched') ? item('sched', edit ? 'Scheduling' : 'Full schedule', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : edit ? 'Build, copy and publish the week' : "Everyone's shifts, drafts and availability", unpub && edit ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
     on('requests') && mgrCan('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – ' + (M ? 'time off, swaps and covers' : 'swaps and covers') : M ? 'Time off, swaps, covers and open shifts' : 'Approve swaps and covers', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
   ].join('');
-  const people = (M && lvCan() ? item('path', 'Levels', 'Superior, Genius, Specialist: who is close, and awards') : '') + (M && evCan() ? item('evals', 'Evaluations', 'Monthly barista scores, results and setup', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') + (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
+  const people = (M && lvCan() ? item('path', 'Levels', 'Who is coming up, what to set up, and awards', ((data.trBadge || {}).promo || []).length ? `<span class="pill warn" style="margin-right:8px">${data.trBadge.promo.length}</span>` : '') : '') + (M && evCan() ? item('evals', 'Evaluations', 'Monthly barista scores, results and setup', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') + (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
   const numbers =
     (finCan() ? item('fin', 'Financial', repOn() ? 'Sales and labor charts, sales tax, Sales vs. labor and all reports' : 'Sales and labor charts, sales tax and Sales vs. labor') : '') +
     (qbCan() ? item('books', 'QuickBooks', 'Log an expense and send it to QuickBooks · profit and loss') : '') +
@@ -13880,7 +13963,7 @@ function nlToday(P) {
     top = `<div class="nl-panel"><div class="nl-head"><h1>${day}</h1><button class="iconbtn" data-gsopen aria-label="Search everything">${nlSvg('more')}</button></div>${nlClock(P.next)}</div>`,
     line = nlLine();
   if (mgr())
-    return `${top}${nlQuick()}${nlNeeds(P.pendingReq, P.waitCard)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+    return `${top}${nlQuick()}${nlNeeds(P.pendingReq, P.waitCard)}${forYouCard(true)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
   return `${top}${flightCard()}${lead() && data.unpublished && can('schedEdit') ? nlNeeds([], '') : ''}${line}${firstWeekCard()}${forYouCard()}${handoffCard()}${P.prep}${line ? '' : P.workCard}${P.labor}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
 }
 /** A checklist: what's left on top with the whole row to tap, what's done folded underneath. */

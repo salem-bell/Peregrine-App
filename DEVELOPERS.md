@@ -152,6 +152,8 @@ own scores; managers get everything. Off until a manager taps Start (Script prop
 Master is worked out (Lead + Specialist). Leads always get the title only. The path is hidden from the team until a manager shows it
 (Script property `LEVELS`). The Lead and Specialist tests kept their old results tab names (*Lead (Level III)*, *Level IV Coffee Knowledge*).
 
+**Promotion tracker (5.67+).** `backend/Promo.gs` + `lvTrackView()` / `lvStepCard()` in app.js. Works out each barista's earliest date for the next level (time, evaluations, write-ups), plans the hand-done steps on the *Level steps* tab (newest row per person, level and step counts), and notifies managers once a day after 10 AM from the 15-minute trigger (`PROMO_DAY`, `PROMO_SENT` properties). Silent until evaluations start. Blind tasting answer keys go to managers only.
+
 ### Roastery & wholesale
 Feature switch `roastery` (off by default; Master admin). `roastery.js` holds the screens and is loaded by `roNeed()` in app.js
 only where the switch is on; app.js asks `window.RO` for its tabs, pages, Today and pop-ups through `roX()`.

@@ -65,7 +65,8 @@ function lvState_(ss, only) {
     const n = String(r[0]).trim();
     if (n && r[2] instanceof Date && !since[n]) since[n] = r[2];
   });
-  const R = evResults_(ss),
+  const steps = prSteps_(ss),
+    R = evResults_(ss),
     hr = trRows_(ss, 'HR log').filter((r) => /^corrective action/i.test(String(r[2])) && r[1] instanceof Date);
   return evPeople_(ss)
     .filter((p) => p.role !== 'Manager' && (!only || p.name === only))
@@ -76,7 +77,7 @@ function lvState_(ss, only) {
         l2 = since[p.name] || null,
         out = { name: p.name, role: p.role, level: lv, have, next: next ? { i: have + 1, name: next.name, sub: next.sub, raise: next.raise } : null, checks: [], manual: [] };
       if (!next) return out;
-      const add = (label, ok, now) => out.checks.push({ label, ok: !!ok, now: now || '' });
+      const add = (label, ok, now, test) => out.checks.push({ label, ok: !!ok, now: now || '', test: !!test });
       if (p.role === 'Staff') add('Level II', !/^(T|L1|L2P)$/.test(lv.code), l2 ? 'since ' + trDay_(ss, l2) : '');
       if (next.months) {
         const at = l2 && lvAddMonths_(l2, next.months);
@@ -84,17 +85,18 @@ function lvState_(ss, only) {
       }
       const tp = T && T.people.find((x) => x.name === p.name),
         pct = (t) => (tp && t && tp.r[t] && tp.r[t].s === 'pass' ? tp.r[t].best || 0 : 0);
-      if (next.code === 'SU') add(LV_CK_ + '% or higher on Coffee Knowledge', pct(ck) >= LV_CK_, pct(ck) ? 'best ' + pct(ck) + '%' : '');
+      if (next.code === 'SU') add(LV_CK_ + '% or higher on Coffee Knowledge', pct(ck) >= LV_CK_, pct(ck) ? 'best ' + pct(ck) + '%' : '', true);
       if (next.evals) {
         const last = R.filter((r) => r.who === p.name).sort((a, b) => (a.month < b.month ? 1 : -1)).slice(0, next.evals[1]),
           n = last.filter((r) => r.std).length;
         add(next.evals[0] === next.evals[1] ? 'Last ' + next.evals[1] + ' monthly evaluations at standard' : next.evals[0] + ' of the last ' + next.evals[1] + ' monthly evaluations at standard', n >= next.evals[0], n + ' so far');
       }
-      if (next.code === 'SP') add('Passed the coffee knowledge test at 90%', !!(tp && t5 && tp.r[t5] && tp.r[t5].s === 'pass'));
+      if (next.code === 'SP') add('Passed the coffee knowledge test at 90%', !!(tp && t5 && tp.r[t5] && tp.r[t5].s === 'pass'), '', true);
       const clean = next.clean ? lvAddMonths_(new Date(), -next.clean) : new Date(Date.now() - LV_CLEAN_DAYS_ * 864e5);
       add(lvCleanText_(next), !hr.some((r) => String(r[3]).trim() === p.name && r[1] > clean));
       out.manual = next.manual.map((m) => ({ id: m[0], label: m[1] }));
-      return out;
+      const wu = hr.filter((r) => String(r[3]).trim() === p.name && r[1] > clean).map((r) => r[1]).sort((a, b) => a - b).pop() || null;
+      return prAdd_(ss, out, next, { l2, results: R.filter((r) => r.who === p.name), lastWriteUp: wu, steps, levels });
     });
 }
 /** The ladder as everyone reads it. */
@@ -124,17 +126,22 @@ function lvPath_(ss, me) {
   if (!cfg.on && !mgr) return { ok: true, on: false };
   const out = { ok: true, on: cfg.on, ladder: lvLadder_(), standard: '“At standard” means a monthly evaluation of 4.00 or higher, with no item averaging under 3, from at least two evaluators.' };
   if (!mgr) {
-    out.me = lvState_(ss, me.name)[0] || null;
+    const p = lvState_(ss, me.name)[0] || null;
+    // their own place only: no answer keys, dates we can't promise, or setup notes
+    out.me = p && { name: p.name, role: p.role, level: p.level, have: p.have, next: p.next, checks: p.checks, manual: p.manual.map((m) => ({ id: m.id, label: m.label, done: !!m.done, date: m.planned ? m.date : '', trainee: m.trainee || '' })) };
     return out;
   }
   const users = rv_(ss, 'Users');
   out.base = cfg.base;
   out.l2 = LV_L2_RAISE_;
   out.raises = LV_.map((x) => x.raise);
+  out.today = prDay_(ss, new Date());
+  out.started = !!evCfg_().start;
   out.team = lvState_(ss).map((p) => {
     const u = users.find((r) => String(r[0]).trim() === p.name);
     return Object.assign(p, { wage: u ? Number(u[10]) || 0 : 0 });
   });
+  out.todo = out.started ? prTodo_(out.team) : [];
   return out;
 }
 function lvAward_(ss, me, a) {
@@ -143,7 +150,7 @@ function lvAward_(ss, me, a) {
   const p = lvState_(ss, who.name)[0];
   if (!p || !p.next || p.next.i !== Number(a.level)) throw new Error('Their level changed. Reload and try again.');
   const L = LV_[p.next.i],
-    ticked = (a.manual || []).map(String),
+    ticked = (a.manual || []).map(String).concat(p.manual.filter((m) => m.done).map((m) => m.id)),
     missing = p.checks.filter((c) => !c.ok).map((c) => c.label).concat(p.manual.filter((m) => ticked.indexOf(m.id) < 0).map((m) => m.label)),
     note = clean_(a.note, 500);
   if (missing.length && !note) throw new Error('Not everything is met. Say why in the note, or wait: ' + missing.join('; '));

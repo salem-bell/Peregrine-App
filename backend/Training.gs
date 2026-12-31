@@ -39,7 +39,7 @@ function hr_(token, call, a) {
     me = who_(ss, token);
   a = a || {};
   if (me.role === 'Shop') throw new Error('Open Training on your own phone');
-  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', path: 'levels', award: 'levels', pathSetup: 'levels', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
+  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', path: 'levels', award: 'levels', levelStep: 'levels', pathSetup: 'levels', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
   const needLead = () => {
     if (!trLead_(me)) throw new Error('Only leads and managers can do that');
   };
@@ -65,6 +65,9 @@ function hr_(token, call, a) {
     case 'award':
       needMgr();
       return lvAward_(ss, me, a);
+    case 'levelStep':
+      needMgr();
+      return prStep_(ss, me, a);
     case 'pathSetup':
       needMgr();
       return lvSetup_(ss, me, a);
@@ -133,7 +136,7 @@ function trBadge_(ss, me) {
     const f = feat_('foodhandler') ? trMyFood_(ss, me) : { onFile: true };
     const g = pgBadge_(ss, me);
     const lvOn = feat_('levels') && lvCfg_().on;
-    return { path: lvOn, leadRaise: lvOn && me.role === 'Manager' ? LV_LEAD_RAISE_ : 0, evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
+    return { promo: me.role === 'Manager' && feat_('levels') && feat_('evals') ? prBadge_(ss) : undefined, path: lvOn, leadRaise: lvOn && me.role === 'Manager' ? LV_LEAD_RAISE_ : 0, evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
   } catch (e) {
     return null;
   }

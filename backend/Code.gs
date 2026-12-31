@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.66';
+const VERSION = '5.67';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -187,6 +187,7 @@ const TABS = {
   'Evaluation results': ['Month', 'Barista', 'Score', 'Evaluations', 'Places to improve (item IDs)', 'Note to the barista', 'Shared by', 'Shared', 'Badge standard met', 'Seen'],
   'Page versions': ['Page', 'Version', 'Wording ID', 'Wording when signed (do not edit)', 'Saved'],
   Proficiency: ['Name', 'Acknowledged by', 'Date', 'Note'],
+  'Level steps': ['ID', 'Name', 'Level', 'Step', 'Date', 'Setup (do not edit)', 'Result', 'Done', 'By', 'Updated'], // tasting, coaching and practicals (Promo.gs). Managers only
   'Level awards': ['ID', 'Name', 'Level', 'Awarded by', 'Awarded', 'Raise', 'Note'], // Superior, Genius, Specialist (Levels.gs)
   'HR log': ['ID', 'Filed', 'Type', 'About', 'Filed by', 'Status', 'PDF'],
   'Food handler': ['Name', 'Uploaded', 'Certificate expires', 'Course cost', 'Reimbursed', 'Pay period starts', 'Certificate', 'Receipt'],
@@ -1259,7 +1260,7 @@ const SECTIONS_ = {
   reqs: ['Requests'],
   links: ['Links'],
   recipes: ['Recipes'],
-  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results', 'Level awards'],
+  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results', 'Level awards', 'Level steps'],
   train: ['Training items', 'Trainees', 'Training log'],
   dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],
@@ -2502,6 +2503,7 @@ function act_(ss, me, p, touched) {
           ['Requests', 3],
           ['Proficiency', 1],
           ['Level awards', 2],
+          ['Level steps', 2],
           ['Evaluations', 3],
           ['Evaluations', 4],
           ['Evaluation results', 2],
@@ -5193,6 +5195,11 @@ function sendShiftReminders() {
     evTick_(ss); // monthly evaluations: open and due reminders
   } catch (e) {
     console.warn('evaluations: ' + e);
+  }
+  try {
+    prTick_(ss); // promotions coming up
+  } catch (e) {
+    console.warn('promotions: ' + e);
   }
   try {
     if (feat_('recipes')) trRecipeWatch_(ss);

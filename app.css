@@ -7142,3 +7142,6 @@ html.barmode[data-board] .rb-grid {
 .evscore{padding:18px 16px;text-align:center}.evbig{font:700 2.8rem/1.1 var(--head);margin:6px 0}.evbig small{font-size:1rem;color:var(--muted);font-weight:400}
 .evkey .sub{line-height:1.6}
 .lvneeds{margin:10px 0 0;padding-left:1.2em;line-height:1.55;font-size:.94rem}
+.lvdots{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.lvdots i{width:24px;height:24px;border-radius:50%;border:2px dashed var(--edge);font:600 .72rem/20px inherit;font-style:normal;text-align:center;box-sizing:border-box;color:var(--muted)}
+.lvdots i.ok{background:var(--ok);border:2px solid var(--ok);color:#fff}.lvdots i.no{border:2px solid var(--warn);color:var(--warn)}
+.lvkey{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--soft)}.lvkey ol{margin:8px 0 12px;padding-left:1.4em;line-height:1.45}.lvkey li{margin-bottom:6px}
