@@ -10551,7 +10551,13 @@ function lvTrackView() {
     <h2>Coming up</h2><div class="card">${L.map((p) => {
       const miss = p.checks.filter((c) => !c.ok && c.test).map((c) => c.label);
       return rowBtn(`data-lv="open" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b> ${levelPill(p.name)}<div class="sub">${esc(p.next.name)} · ${lvWhen(p)}${miss.length ? ' · needs ' + esc(miss.join(', ')) : ''}</div>${lvDots(p)}</div>${lvStatus(p)}<span>›</span>`);
-    }).join('') || '<div class="empty">Nobody is at Level II yet. Baristas show here once their Level II is acknowledged.</div>'}</div>
+    }).join('') || '<div class="empty">Nobody is at Level II yet.</div>'}</div>
+    ${(() => {
+      const B = D.team.filter((p) => p.basic).sort((a, b) => b.ack - a.ack || b.next.i - a.next.i || a.name.localeCompare(b.name));
+      return B.length
+        ? `<h2>Working toward Level I and II</h2><div class="card">${B.map((p) => rowBtn(`data-lv="open" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b> ${levelPill(p.name)}<div class="sub">Next: ${esc(p.next.name)} · ${p.ack ? 'both tests passed, needs a sign-off on shift' : 'needs ' + esc(p.checks.filter((c) => !c.ok && !/signs off/.test(c.label)).map((c) => c.label.replace(/^Pass the /, '')).join(', '))}</div></div>${p.ack ? '<span class="pill warn">Needs you</span>' : ''}<span>›</span>`)).join('')}</div>`
+        : '';
+    })()}
     <p class="sub">Dates assume every evaluation from here on is at standard. Managers ticked under Evaluations › Setup › Who scores get a notification when someone is coming up, when there's something to set up, and when someone is ready.</p>`;
 }
 const lvCal = (title, date) => {
@@ -10582,6 +10588,10 @@ function lvAwardView() {
   const D = LVP.d,
     p = D.team.find((x) => x.name === LVP.who);
   if (!p || !p.next) return ((LVP.who = ''), viewPath());
+  if (p.basic)
+    // Level I and II: nothing to award here, the tests and the sign-off do it
+    return `<button class="btn sm" data-lv="close" style="margin-bottom:6px">‹ Levels</button><h1>${esc(p.next.name)} · ${esc(first(p.name))}</h1><div class="card">${lvChecks(p)}</div>
+    ${p.ack && can('train') ? `<div class="btns"><button class="btn go" data-tr="ackprof" data-who="${esc(p.name)}">Sign off Level II</button></div><p class="sub">You can set the raise in the same step.</p>` : `<p class="sub">${p.next.i === -2 ? 'This finishes by itself when they pass the test.' : 'Once both tests are passed, a Lead or manager signs off their proficiency on shift.'}</p>`}`;
   const L = p.next,
     f = esc(first(p.name)),
     isLead = p.role === 'Lead',
@@ -16572,6 +16582,7 @@ document.addEventListener('submit', async (e) => {
       }
       sheet = null;
       TRN.dash = null;
+      Object.assign(LVP, { at: 0, who: '' }); // Levels reads their new level
       toast(dmFail ? 'Acknowledged – but the message to ' + P.first + " didn't send (" + dmFail + ')' : 'Acknowledged' + (r && r.raised ? ' · raise set' : '') + (tell ? ' · ' + P.first + ' told' : '') + (r && r.announced ? ' · announced' : ''));
     } catch (err) {
       sheet.busy = false;

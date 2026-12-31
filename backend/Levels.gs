@@ -77,8 +77,26 @@ function lvState_(ss, only) {
         next = LV_[have + 1] || null,
         l2 = since[p.name] || null,
         out = { name: p.name, role: p.role, level: lv, have, next: next ? { i: have + 1, name: next.name, sub: next.sub, raise: next.raise } : null, checks: [], manual: [] };
-      if (!next) return out;
       const add = (label, ok, now, test) => out.checks.push({ label, ok: !!ok, now: now || '', test: !!test });
+      if (p.role === 'Staff' && have < 0 && /^(T|L1|L2P)$/.test(lv.code)) {
+        // Level I and II come from the tests and the on-shift sign-off, not from an award (i below 0)
+        const me = T && T.people.find((x) => x.name === p.name),
+          res = (t) => (me && t && me.r[t]) || {},
+          say = (t) => (res(t).best ? 'best ' + res(t).best + '%' : '');
+        if (lv.code === 'T') {
+          out.next = { i: -2, name: 'Level I', sub: '', raise: 0 };
+          add('Pass the Level I test', false, 'Within the first 4 shifts');
+        } else {
+          const t2 = lvTestName_(ss, /[?&]level=2\b/);
+          out.next = { i: -1, name: 'Level II', sub: '', raise: LV_L2_RAISE_ };
+          add('Level I', true);
+          add('Pass the Level II test', res(t2).s === 'pass', say(t2), true);
+          add('Pass the Coffee Knowledge test', res(ck).s === 'pass', say(ck), true);
+          add('A Lead or manager signs off proficiency on shift', false, lv.code === 'L2P' ? 'Ready for sign-off' : 'After both tests');
+        }
+        return Object.assign(out, { basic: true, ack: lv.code === 'L2P', status: lv.code === 'L2P' ? 'confirm' : 'later', when: '', block: [], recent: [], size: 0 });
+      }
+      if (!next) return out;
       if (p.role === 'Staff') add('Level II', !/^(T|L1|L2P)$/.test(lv.code), l2 ? 'since ' + trDay_(ss, l2) : '');
       if (next.months) {
         const at = l2 && lvAddMonths_(l2, next.months);
@@ -125,7 +143,7 @@ function lvLadder_(base) {
 }
 function lvRungs_(money) {
   return [
-    { name: 'Level I', sub: '', raise: '', needs: ['Pass the Level I test'] },
+    { name: 'Level I', sub: '', raise: '', needs: ['Pass the Level I test, within your first 4 shifts'] },
     { name: 'Level II', sub: '', raise: money(LV_L2_RAISE_), needs: ['Pass the Level II and Coffee Knowledge tests', 'A Lead or manager signs off your proficiency on shift'] },
   ].concat(
     LV_.map((L, i) => ({
@@ -171,7 +189,7 @@ function lvAward_(ss, me, a) {
   const who = trPerson_(ss, a.who);
   if (!who || who.role === 'Manager') throw new Error('Pick a barista or Lead');
   const p = lvState_(ss, who.name)[0];
-  if (!p || !p.next || p.next.i !== Number(a.level)) throw new Error('Their level changed. Reload and try again.');
+  if (!p || !p.next || p.next.i < 0 || p.next.i !== Number(a.level)) throw new Error('Their level changed. Reload and try again.');
   const L = LV_[p.next.i],
     ticked = (a.manual || []).map(String).concat(p.manual.filter((m) => m.done).map((m) => m.id)),
     missing = p.checks.filter((c) => !c.ok).map((c) => c.label).concat(p.manual.filter((m) => ticked.indexOf(m.id) < 0).map((m) => m.label)),
