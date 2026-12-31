@@ -20,8 +20,9 @@ function lvCfg_() {
   try {
     c = JSON.parse(PROPS_().getProperty('LEVELS') || '{}');
   } catch (e) {}
-  // the starting wage comes from Levels › Setup, or a "Starting wage ($/hr)" row on the Settings tab until it's saved there
-  return { on: !!c.on, base: Number(c.base) || Number(String(setting_(SpreadsheetApp.getActive(), 'Starting wage ($/hr)')).replace(/[$,\s]/g, '')) || 0 };
+  // the starting wage and the Lead maximum come from Levels › Setup, or from rows on the Settings tab until they're saved there
+  const row = (n) => Number(String(setting_(SpreadsheetApp.getActive(), n)).replace(/[$,\s]/g, '')) || 0;
+  return { on: !!c.on, base: Number(c.base) || row('Starting wage ($/hr)'), max: Number(c.max) || row('Lead maximum ($/hr)') };
 }
 /** name → index of the highest level awarded (0 Superior, 1 Genius, 2 Specialist). */
 function lvAwards_(ss, live) {
@@ -118,9 +119,11 @@ function lvState_(ss, only) {
       return prAdd_(ss, out, next, { l2, results: R.filter((r) => r.who === p.name), lastWriteUp: wu, steps, levels });
     });
 }
-/** The most a Lead can reach by raises: every level plus the Lead raise. 0 when there's no starting wage on file. */
+/** The most a Lead can be raised to: the maximum on file, or every level plus the Lead raise. 0 when there's no starting wage either. */
 function lvMax_() {
-  const b = lvCfg_().base;
+  const c = lvCfg_(),
+    b = c.base;
+  if (c.max) return c.max;
   return b ? Math.round((b + LV_L2_RAISE_ + LV_.reduce((a, L) => a + L.raise, 0) + LV_LEAD_RAISE_) * 100) / 100 : 0;
 }
 /** The ladder as everyone reads it. With a starting wage on file, each level also says what its raise adds up to. */
@@ -156,7 +159,7 @@ function lvRungs_(money) {
     })),
     [
       { name: 'Master', sub: 'Lead and Barista V', raise: 'Title only', needs: ['Be a Lead and a Specialist'] },
-      { name: 'Lead', sub: 'A role, by invitation', raise: money(LV_LEAD_RAISE_), needs: ['Invited by the manager', 'Pass the Lead assessment and an observed shift', 'Levels and raises you already have carry over. Levels you earn as a Lead add their raise too, up to the top of the scale'] },
+      { name: 'Lead', sub: 'A role, by invitation', raise: money(LV_LEAD_RAISE_), needs: ['Invited by the manager', 'Pass the Lead assessment and an observed shift', 'Levels and raises you already have carry over. Levels you earn as a Lead add their raise too, up to ' + (lvMax_() ? '$' + lvMax_().toFixed(2) + '/hr' : 'the top of the scale')] },
     ]
   );
 }
@@ -257,6 +260,12 @@ function lvSetup_(ss, me, a) {
     const n = Number(String(a.base).replace(/[$,\s]/g, ''));
     if (!(n >= 0 && n < 200)) throw new Error('Put the starting wage, like 10.00');
     c.base = n;
+  }
+  if (a.max !== undefined) {
+    const n = Number(String(a.max).replace(/[$,\s]/g, ''));
+    if (!(n >= 0 && n < 200)) throw new Error('Put the Lead maximum, like 14.00');
+    if (n && n < c.base) throw new Error('The Lead maximum is below the starting wage');
+    c.max = n;
   }
   PROPS_().setProperty('LEVELS', JSON.stringify(c));
   dirty_('Level awards');
