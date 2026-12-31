@@ -9,7 +9,7 @@
 
 function studyL4_() {
   return {
-    title: 'Coffee Science: The Level IV Textbook',
+    title: 'Coffee Science: The Specialist Textbook',
     blurb: 'Genetics, agronomy, processing, green grading, chemistry, roasting, brewing, water, espresso, sensory science and the Coffee Value Assessment.',
     minutes: 120,
     chapters: l4a_().concat(typeof l4b_ === 'function' ? l4b_() : [])

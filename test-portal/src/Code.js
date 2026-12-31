@@ -945,8 +945,12 @@ function getMenu(name) {
     try { inApp = !!person_(name); lvl = myLevel_(name); } catch (e) { console.warn('level: ' + e); }
     try { alerts = myRecipeAlerts_(name); } catch (e) { console.warn('recipe alerts: ' + e); }
   }
-  return { open: open, study: study, manager: mgr, role: role_(name), titles: titles_(), retake: retake, manual: mm, level: lvl, recipeAlerts: alerts, inApp: inApp };
+  return { open: open, study: study, manager: mgr, role: role_(name), titles: shownTitles_(), retake: retake, manual: mm, level: lvl, recipeAlerts: alerts, inApp: inApp };
 }
+/** Names people see for two tests. Their results tabs keep the old titles, so past results still count. */
+var SHOWN_ = { '3': 'Lead assessment', '4': 'Specialist: Coffee Knowledge' };
+function shownTitles_() { var t = titles_(); Object.keys(SHOWN_).forEach(function (k) { t[k] = SHOWN_[k]; }); return t; }
+/** The titles results and study progress are saved under: don't change these. */
 function titles_() {
   var t = {}; ['1', '2', '3'].forEach(function (k) { t[k] = TESTS[k].title; });
   t[COFFEE.key] = COFFEE.title; t[LEVEL4.key] = LEVEL4.title; t.manual = 'Employee Manual';
@@ -964,7 +968,7 @@ function getTest(arg) {
   if (!T) throw new Error('Unknown test');
   return {
     level: String(level),
-    title: T.title,
+    title: SHOWN_[String(level)] || T.title,
     written: !!T.written,
     pass: T.pass || null,
     q: T.q.map(function (x) {
@@ -1158,7 +1162,7 @@ function getStudy(arg) {
     level: level,
     title: G.title,
     blurb: G.blurb || '',
-    testTitle: guideTitle_(level),
+    testTitle: SHOWN_[String(level)] || guideTitle_(level),
     chapters: G.chapters.map(function (c) {
       return {
         id: c.id, title: c.title, intro: c.intro || '',

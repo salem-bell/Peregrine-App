@@ -5689,8 +5689,8 @@ function personSheet() {
 function levelPill(name) {
   const L = data && data.levels && data.levels[name];
   if (!L || !L.code) return '';
-  const t = { T: 'Trainee', L1: 'Level I', L2P: 'Level II · ack', L2: 'Level II', LD: 'Lead', MG: 'Manager' }[L.code] || L.label;
-  return `<span class="lvp lvp-${esc(L.code)}" title="${esc(L.label)}">${esc(t)}</span>${L.iv ? '<span class="lvp lvp-IV" title="Passed Level IV">IV</span>' : ''}`;
+  const t = { T: 'Trainee', L1: 'Level I', L2P: 'Level II · ack', L2: 'Level II', SU: 'Superior', GE: 'Genius', SP: 'Specialist', LD: 'Lead', MA: 'Master', MG: 'Manager' }[L.code] || L.label;
+  return `<span class="lvp lvp-${esc(L.code)}" title="${esc(L.label)}">${esc(t)}</span>${L.also ? `<span class="lvp lvp-GE">${esc(L.also)}</span>` : ''}`;
 }
 let trainSrc = '',
   trainUntil = 0;
@@ -9862,7 +9862,7 @@ function trDashView() {
       rc: T.filter((p) => p.unread),
     };
   const stat = (k, l) => rowBtn(`data-trfilter="${k}"`, `<div class="txt"><b>${l}</b></div><span class="pill ${TRN.filter === k ? 'ok' : groups[k].length ? '' : 'mute'}">${groups[k].length}</span><span>${TRN.filter === k ? '✕' : '›'}</span>`);
-  const order = { T: 0, L1: 1, L2P: 2, L2: 3, LD: 4, MG: 5 },
+  const order = { T: 0, L1: 1, L2P: 2, L2: 3, SU: 3.2, GE: 3.4, SP: 3.6, LD: 4, MA: 4.5, MG: 5 },
     list = (groups[TRN.filter] || T).slice().sort((a, b) => order[a.level.code] - order[b.level.code] || a.name.localeCompare(b.name));
   const short = (n) => n.replace(/^Barista\s+/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+[–-]\s+.*$/, '').trim();
   const names = { train: 'Still training', ack: 'Need a Level II acknowledgment', man: "Haven't signed the manual", food: 'Overdue food handler', rc: 'Unread recipe changes' };
@@ -10442,6 +10442,148 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+/* ----- The barista path (server 5.63+, Levels.gs): Superior, Genius, Specialist and Master. Managers award levels; once a
+   manager shows it to the team, everyone sees the ladder and where they stand. ----- */
+const LVP = { d: null, at: 0, busy: false, err: '', uid: '', who: '', ticks: {}, part: '', raise: null };
+const lvCan = () => !!data && !shop() && Number(data.version) >= 5.63 && on('levels') && !ro() && (mgr() || !!(data.trBadge && data.trBadge.path));
+const lvHere = () => (tab === 'more' || tab === 'mgr') && moreView === 'path';
+async function lvLoad() {
+  if (LVP.busy || (LVP.d && Date.now() - LVP.at < 60000)) return;
+  LVP.busy = true;
+  try {
+    LVP.d = await trCall('path');
+    LVP.err = '';
+  } catch (e) {
+    LVP.err = e.message === 'timeout' ? 'That took too long – try again' : e.message;
+  }
+  LVP.at = Date.now();
+  LVP.busy = false;
+  if (lvHere() && !LVP.who) render();
+}
+const lvChecks = (p) =>
+  p.checks.map((c) => `<div class="row"><span class="fwchk ${c.ok ? '' : 'todo'}" aria-hidden="true">${c.ok ? '✓' : ''}</span><div class="txt"><b>${esc(c.label)}</b>${c.now ? `<div class="sub">${esc(c.now)}</div>` : ''}</div><span class="sub">${c.ok ? 'Done' : 'Not yet'}</span></div>`).join('');
+const lvLadderHtml = (D) =>
+  `<h2>The path</h2>${D.ladder.map((L) => `<div class="card evitem"><div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline"><b>${esc(L.name)}${L.sub ? ` <span class="sub">${esc(L.sub)}</span>` : ''}</b>${L.raise ? `<span class="pill ${/\+/.test(L.raise) ? 'ok' : 'mute'}">${esc(L.raise)}</span>` : ''}</div><ul class="lvneeds">${L.needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')}<p class="sub">${esc(D.standard)}</p>`;
+function viewPath() {
+  if (LVP.uid !== data.meId && LVP.uid !== data.me.id) Object.assign(LVP, { uid: data.me.id, d: null, at: 0, who: '', part: '' });
+  setTimeout(lvLoad, 0);
+  const D = LVP.d,
+    top = back() + `<h1>${mgr() ? 'Levels' : 'My path'}</h1>`;
+  if (!D) return top + `<div class="card"><div class="empty">${LVP.err ? esc(LVP.err) : 'Loading…'}</div></div>`;
+  if (!mgr()) {
+    if (!D.on) return top + '<div class="card"><div class="empty">Nothing here yet.</div></div>';
+    const p = D.me;
+    return `${top}${p ? `<div class="card evscore"><div class="sub">You are</div><div class="evbig" style="font-size:2.1rem">${esc(p.level.label)}</div>${p.level.also ? `<b>${esc(p.level.also)}</b>` : ''}</div>
+      ${p.next ? `<h2>Next: ${esc(p.next.name)}</h2><div class="card">${lvChecks(p)}${p.manual.map((m) => `<div class="row"><span class="fwchk todo" aria-hidden="true"></span><div class="txt"><b>${esc(m.label)}</b><div class="sub">Your manager confirms this one</div></div></div>`).join('')}</div>` : ''}` : ''}${lvLadderHtml(D)}`;
+  }
+  if (LVP.who) return lvAwardView();
+  const tabs = [['team', 'Team'], ['path', 'The path'], ['setup', 'Setup']];
+  if (!LVP.part) LVP.part = 'team';
+  const rank = (p) => p.checks.filter((c) => c.ok).length / (p.checks.length || 1),
+    body =
+      LVP.part === 'path'
+        ? lvLadderHtml(D)
+        : LVP.part === 'setup'
+          ? `<div class="card"><div class="row"><div class="txt"><b>${D.on ? 'The team can see the path' : 'Only managers can see this'}</b><div class="sub">${D.on ? 'Baristas and Leads have a My path page with the ladder, the raises and where they stand.' : 'Read “The path” first. Showing it gives every barista and Lead a My path page with the ladder, the raises and where they stand.'}</div></div></div><form class="stack" onsubmit="return false"><button class="btn ${D.on ? '' : 'go'}" data-lv="show" data-to="${D.on ? '' : '1'}">${D.on ? 'Hide it from the team' : 'Show it to the team'}</button></form></div>
+      <h2>Starting wage</h2><div class="card"><form class="stack" onsubmit="return false"><label class="f">Hourly wage at Level I ($) – only managers see this<input id="lvbase" inputmode="decimal" value="${D.base ? D.base.toFixed(2) : ''}" placeholder="10.00"></label><div class="sub">Used to spot people already paid above the scale, so an award starts as title only for them.</div><button class="btn go" data-lv="base">Save</button></form></div>`
+          : `<div class="card">${D.team.slice().sort((a, b) => b.have - a.have || rank(b) - rank(a) || a.name.localeCompare(b.name)).map((p) => {
+              const n = p.checks.filter((c) => !c.ok).length;
+              return p.next ? rowBtn(`data-lv="open" data-who="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}<div class="sub">Next: ${esc(p.next.name)} · ${n ? n + ' thing' + (n > 1 ? 's' : '') + ' to go' : 'ready for you to confirm'}</div></div>${n ? '' : '<span class="pill warn">Review</span>'}<span>›</span>`) : `<div class="row"><div class="txt"><b>${esc(p.name)}</b>${levelPill(p.name)}<div class="sub">Top of the path</div></div></div>`;
+            }).join('') || '<div class="empty">Nobody yet.</div>'}</div>`;
+  return `${top}<div class="seg pgseg">${tabs.map(([k, n]) => `<button type="button" data-lv="part" data-k="${k}" aria-pressed="${LVP.part === k}">${n}</button>`).join('')}</div>${body}`;
+}
+/** What the scale says someone should earn before this raise; 0 when there's no starting wage to go by. */
+const lvScale = (p) => (LVP.d.base ? LVP.d.base + LVP.d.l2 + LVP.d.raises.slice(0, p.next.i).reduce((a, b) => a + b, 0) : 0);
+function lvAwardView() {
+  const D = LVP.d,
+    p = D.team.find((x) => x.name === LVP.who);
+  if (!p || !p.next) return ((LVP.who = ''), viewPath());
+  const L = p.next,
+    f = esc(first(p.name)),
+    isLead = p.role === 'Lead',
+    above = !!lvScale(p) && p.wage > lvScale(p) + 0.001,
+    left = p.checks.filter((c) => !c.ok).length;
+  if (LVP.raise === null) LVP.raise = !isLead && !above && p.wage > 0;
+  return `<button class="btn sm" data-lv="close" style="margin-bottom:6px">‹ Levels</button><h1>${esc(L.name)} · ${f}</h1>
+    <div class="card">${lvChecks(p)}${p.manual.map((m) => `<label class="trcheck row" style="cursor:pointer"><input type="checkbox" data-lvtick="${esc(m.id)}" ${LVP.ticks[m.id] ? 'checked' : ''}> ${esc(m.label)}</label>`).join('')}</div>
+    <h2>Award</h2><div class="card"><form class="stack" onsubmit="return false">
+      ${isLead ? '<div class="sub">Leads get the title only.</div>' : p.wage ? `<label class="trcheck"><input type="checkbox" id="lvraise" ${LVP.raise ? 'checked' : ''}> Give the raise: ${money(p.wage, true)} to ${money(Math.round((p.wage + L.raise) * 100) / 100, true)}/hr</label><div class="sub">${above ? `${f} is already paid above the scale, so this starts as title only.` : 'Turn this off for anyone already paid above the scale: title only.'} It applies to the whole pay period that's still open.</div>` : `<div class="sub">No wage on file for ${f}, so this is title only. Set it in Team first to give the raise.</div>`}
+      <label class="f">Note for the record${left ? ' (needed: not everything is met)' : ' (optional)'}<textarea id="lvnote" rows="2" maxlength="500"></textarea></label>
+      ${can('news') && on('news') ? `<label class="trcheck"><input type="checkbox" id="lvnews"> Announce it to the whole team</label><div id="lvnewsbox" hidden class="stack" style="padding:0;display:none"><label class="f">Title<input id="lvtitle" maxlength="150" value="${esc('🎉 ' + first(p.name) + ' made ' + L.name + '!')}"></label><label class="f">Message<textarea id="lvmsg" rows="3" maxlength="3000">${esc(first(p.name) + ' is now a ' + L.name + ' (' + L.sub + '). Give them a high five next time you see them!')}</textarea></label></div>` : ''}
+      <button class="btn go" data-lv="award">Award ${esc(L.name)}</button></form></div>`;
+}
+document.addEventListener('change', (e) => {
+  const d = e.target.dataset || {};
+  if (d.lvtick) LVP.ticks[d.lvtick] = e.target.checked;
+  if (e.target.id === 'lvraise') LVP.raise = e.target.checked;
+  if (e.target.id === 'lvnews') {
+    $('#lvnewsbox').hidden = !e.target.checked;
+    $('#lvnewsbox').style.display = e.target.checked ? 'grid' : 'none';
+  }
+  // Team › Edit: making a barista a Lead adds the Lead raise to the wage box, where it can still be changed before saving
+  const f = e.target.name === 'role' && e.target.closest('form[data-form=user]'),
+    up = data && data.trBadge && data.trBadge.leadRaise;
+  if (f && f.dataset.id && up) {
+    const u = (data.users || []).find((x) => x.id === f.dataset.id),
+      w = f.elements.namedItem('wage');
+    if (u && u.role === 'Staff' && Number(u.wage) && w) {
+      const to = (Number(u.wage) + up).toFixed(2);
+      if (e.target.value === 'Lead') {
+        w.value = to;
+        toast('Lead raise added: ' + money(Number(to), true) + '/hr');
+      } else if (w.value === to) w.value = Number(u.wage).toFixed(2);
+    }
+  }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-lv]');
+  if (!b) return;
+  const d = b.dataset,
+    a = d.lv,
+    go = () => {
+      window.scrollTo(0, 0);
+      render();
+    };
+  if (a === 'part') return (LVP.part = d.k), go();
+  if (a === 'open') return Object.assign(LVP, { who: d.who, ticks: {}, raise: null }), go();
+  if (a === 'close') return (LVP.who = ''), go();
+  let call = 'pathSetup',
+    args = {},
+    said = 'Saved';
+  if (a === 'show') {
+    if (d.to && !confirm('Show the path to the team? Every barista and Lead will see the levels, the raises and where they stand.')) return;
+    args = { on: d.to };
+    said = d.to ? 'The team can see it now' : 'Hidden';
+  } else if (a === 'base') args = { base: trv('lvbase') };
+  else if (a === 'award') {
+    const p = LVP.d.team.find((x) => x.name === LVP.who),
+      raise = !!($('#lvraise') && $('#lvraise').checked),
+      news = !!($('#lvnews') && $('#lvnews').checked),
+      open = p.checks.some((c) => !c.ok) || p.manual.some((m) => !LVP.ticks[m.id]);
+    if (open && !trv('lvnote').trim()) return $('#lvnote').focus(), toast('Not everything is met. Say why in the note.');
+    if (!confirm('Award ' + p.next.name + ' to ' + p.name + (raise ? ' and raise their wage by ' + money(p.next.raise, true) + '/hr' : ', title only') + '? They get a notification' + (news ? ', and the team gets the announcement' : '') + '.')) return;
+    call = 'award';
+    args = { who: p.name, level: p.next.i, manual: Object.keys(LVP.ticks).filter((k) => LVP.ticks[k]), note: trv('lvnote'), raise: raise ? '1' : '', announce: news ? '1' : '', title: trv('lvtitle'), message: trv('lvmsg') };
+    said = 'Awarded';
+  } else return;
+  b.disabled = true;
+  try {
+    LVP.d = await trCall(call, args);
+    LVP.at = Date.now();
+    if (data.trBadge) data.trBadge.path = LVP.d.on;
+    if (call === 'award') {
+      LVP.who = '';
+      TRN.dash = null;
+      refresh();
+    }
+    toast(said);
+    go();
+  } catch (err) {
+    b.disabled = false;
+    toast(err.message === 'timeout' ? 'That took too long – check it saved' : err.message);
+  }
+});
+
 /* Managers: who has passed which test. ✓ passed · … waiting to be scored · ✗ taken, not passed yet · – not taken. */
 let tpFilter = '';
 function teamProgress(T) {
@@ -10868,13 +11010,13 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers', 'evals'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers', 'evals', 'path'];
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
 const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
 const mgrTab = () => !!data && !shop() && (mgr() || leadOnly());
 // Leads' own tools open in the Lead tab too
-const LEAD_KEYS = ['handoffs', 'dialin', 'drawer', 'books', 'evals'];
+const LEAD_KEYS = ['handoffs', 'dialin', 'drawer', 'books', 'evals', 'path'];
 const mgrOwns = (k) => mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0));
 const tabName = () => (NL() && !wide() ? (mgr() ? 'Manage' : 'Find') : mgr() ? 'Manager' : 'Lead');
 const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
@@ -10895,12 +11037,13 @@ function viewMgr() {
     numbers: () => (mgr() ? viewNumbers() : viewMgrHub()),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     evals: () => (evCan() ? viewEvals() : viewMgrHub()),
+    path: () => (lvCan() ? viewPath() : viewMgrHub()),
     dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
     drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
   };
   if (!views[moreView]) return viewMgrHub();
   const html = views[moreView](),
-    sibs = (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) ? '' : mgrSibs(moreView);
+    sibs = (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
   return sibs ? html.replace('</h1>', () => '</h1>' + sibs) : html;
 }
 /* ----- Manager pages on a phone (new look): one part of a page at a time instead of one long scroll, and links to the
@@ -10932,6 +11075,7 @@ function mgrGroups() {
       mgrCan('team') && ['team', 'Team', 'mgr'],
       trainAny() && ['training', 'Training', 'tests', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
       evCan() && ['evals', 'Evaluations', 'lists', evN()],
+      lvCan() && ['path', mgr() ? 'Levels' : 'My path', 'flight'],
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
     ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
@@ -11000,7 +11144,7 @@ function viewMgrHub() {
     on('schedule') && mgrCan('sched') ? item('sched', edit ? 'Scheduling' : 'Full schedule', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : edit ? 'Build, copy and publish the week' : "Everyone's shifts, drafts and availability", unpub && edit ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
     on('requests') && mgrCan('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – ' + (M ? 'time off, swaps and covers' : 'swaps and covers') : M ? 'Time off, swaps, covers and open shifts' : 'Approve swaps and covers', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
   ].join('');
-  const people = (M && evCan() ? item('evals', 'Evaluations', 'Monthly barista scores, results and setup', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') + (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
+  const people = (M && lvCan() ? item('path', 'Levels', 'Superior, Genius, Specialist: who is close, and awards') : '') + (M && evCan() ? item('evals', 'Evaluations', 'Monthly barista scores, results and setup', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') + (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
   const numbers =
     (finCan() ? item('fin', 'Financial', repOn() ? 'Sales and labor charts, sales tax, Sales vs. labor and all reports' : 'Sales and labor charts, sales tax and Sales vs. labor') : '') +
     (qbCan() ? item('books', 'QuickBooks', 'Log an expense and send it to QuickBooks · profit and loss') : '') +
@@ -11014,6 +11158,7 @@ function viewMgrHub() {
     ? ''
     : (on('inventory') ? rowBtn('data-tab="inventory"', '<div class="txt"><b>Inventory</b><div class="sub">Count and reorder</div></div><span>›</span>') : '') +
       (hoCan() ? item('handoffs', 'Handoffs', 'Handoffs for your shifts, last 3 days', hoN ? `<span class="pill warn" style="margin-right:8px">${hoN}</span>` : '') : '') +
+      (lvCan() ? item('path', 'My path', 'Levels, raises and where you stand') : '') +
       (evCan() ? item('evals', 'Evaluations', 'Score each barista once a month', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') +
       (dialPage() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : '') +
       (on('drawer') ? item('drawer', 'Drawer count', 'Count and close the drawer') : '') +
@@ -12520,6 +12665,7 @@ function viewMore() {
     dialin: () => (dialPage() ? viewDialIn() : viewMoreList()),
     handoffs: () => (hoCan() ? viewHandoffs() : viewMoreList()),
     evals: () => (evCan() ? viewEvals() : viewMoreList()),
+    path: () => (lvCan() ? viewPath() : viewMoreList()),
     drawer: () => (on('drawer') ? viewDrawer() : viewMoreList()),
     tools: viewTools,
     master: viewMaster,
@@ -13484,6 +13630,7 @@ function nlFind() {
       hoCan() && more('handoffs', 'Shift handoffs', ho || ''),
       train && toTab('tests', 'Training and manual', tr || ''),
       evCan() && nlRow('data-more="evals"', 'lists', lead() ? 'Evaluations' : 'My evaluations', evN() || ''),
+      lvCan() && nlRow('data-more="path"', 'flight', mgr() ? 'Levels' : 'My path'),
       more('settings', 'Settings'),
     ])}
     </div>${poweredLine()}`;
@@ -13824,7 +13971,7 @@ function nlSide(badge) {
   return `${g('', [btn('data-tab="today"', 'today', 'Today', tab === 'today' || (tab === 'more' && /^(hub|flight)/.test(moreView)), badge.today), t('schedule'), t('chat'), t('lists'), btn('data-more="find"', 'more', 'Find', tab === 'more' && moreView === 'find')])}
     ${roX() ? g('Roastery', [...roX().tabs().filter((x) => /^(whole|cal|proj)$/.test(x[0])).map((x) => btn(`data-tab="${x[0]}"`, x[0], x[1], tab === x[0])), ...roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => btn(`data-more="${p[0]}"`, p[2], p[1], moreView === p[0]))]) : ''}
     ${g(roX() ? 'Coffee' : 'Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
-    ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(evCan() && !mgrOwns('evals'), 'evals', 'My evaluations', evN()), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
+    ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(evCan() && !mgrOwns('evals'), 'evals', 'My evaluations', evN()), m(lvCan() && !mgrOwns('path'), 'path', 'My path'), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
     ${g(mgr() ? 'Manage' : 'Lead tools', [t('mgr'), t('numbers'), t('expense')])}
     <div class="tabspacer" aria-hidden="true"></div>${m(true, 'settings', 'Settings')}${navFoldBtn()}`;
 }
@@ -16901,7 +17048,7 @@ function infoPreview(k) {
         if (TRN.dash && TRN.dash.team) {
           const T2 = TRN.dash.team,
             n = (c) => T2.filter((x) => x.level.code === c).length;
-          return card([line(n('L2P') + ' waiting on a Level II acknowledgment', ''), line(n('T') + ' trainee' + (n('T') === 1 ? '' : 's') + ' · ' + n('L1') + ' Level I · ' + n('L2') + ' Level II', ''), line(T2.filter((x) => !x.manual).length + ' manual not signed · ' + T2.filter((x) => x.food && x.food.overdue).length + ' food handler overdue', '')], '');
+          return card([line(n('L2P') + ' waiting on a Level II acknowledgment', ''), line(n('T') + ' trainee' + (n('T') === 1 ? '' : 's') + ' · ' + n('L1') + ' Level I · ' + ['L2', 'SU', 'GE', 'SP'].reduce((s, c) => s + n(c), 0) + ' Level II and up', ''), line(T2.filter((x) => !x.manual).length + ' manual not signed · ' + T2.filter((x) => x.food && x.food.overdue).length + ' food handler overdue', '')], '');
         }
         const L = d.levels || {},
           me = L[d.me.name];

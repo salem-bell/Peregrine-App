@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.62';
+const VERSION = '5.63';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -187,6 +187,7 @@ const TABS = {
   'Evaluation results': ['Month', 'Barista', 'Score', 'Evaluations', 'Places to improve (item IDs)', 'Note to the barista', 'Shared by', 'Shared', 'Badge standard met', 'Seen'],
   'Page versions': ['Page', 'Version', 'Wording ID', 'Wording when signed (do not edit)', 'Saved'],
   Proficiency: ['Name', 'Acknowledged by', 'Date', 'Note'],
+  'Level awards': ['ID', 'Name', 'Level', 'Awarded by', 'Awarded', 'Raise', 'Note'], // Superior, Genius, Specialist (Levels.gs)
   'HR log': ['ID', 'Filed', 'Type', 'About', 'Filed by', 'Status', 'PDF'],
   'Food handler': ['Name', 'Uploaded', 'Certificate expires', 'Course cost', 'Reimbursed', 'Pay period starts', 'Certificate', 'Receipt'],
   Reimbursements: ['ID', 'Name', 'Type', 'Amount', 'Pay period starts', 'Added', 'Status', 'Payroll workbook'],
@@ -731,12 +732,12 @@ function examples_(name) {
         ['Barista Level I', '?level=1', 'Barista Level I', '', 'Everyone', 1],
         ['Barista Level II', '?level=2', 'Barista Level II', 'Barista Level I', 'Everyone', 2],
         ['Coffee Knowledge', '', 'Coffee Knowledge', 'Barista Level I', 'Everyone', 3],
-        ['Lead (Level III)', '?level=3', 'Lead (Level III)', 'Barista Level II', 'Everyone', 4],
+        ['Lead assessment', '?level=3', 'Lead (Level III)', 'Barista Level II', 'Everyone', 4],
         [
-          'Level IV – Coffee Knowledge',
+          'Specialist: coffee knowledge',
           '?level=4',
           'Level IV Coffee Knowledge',
-          'Lead (Level III)',
+          'Lead assessment',
           'Leads and managers',
           5,
         ],
@@ -1258,7 +1259,7 @@ const SECTIONS_ = {
   reqs: ['Requests'],
   links: ['Links'],
   recipes: ['Recipes'],
-  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results'],
+  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results', 'Level awards'],
   train: ['Training items', 'Trainees', 'Training log'],
   dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],
@@ -2499,6 +2500,12 @@ function act_(ss, me, p, touched) {
           ['Availability', 2],
           ['Time clock', 2],
           ['Requests', 3],
+          ['Proficiency', 1],
+          ['Level awards', 2],
+          ['Evaluations', 3],
+          ['Evaluations', 4],
+          ['Evaluation results', 2],
+          ['Page signatures', 4],
         ].forEach(([t, c]) => {
           const sh2 = ss.getSheetByName(t);
           if (!sh2) return;
@@ -4347,9 +4354,13 @@ function testTeam_(ss) {
         out = String(x[3] == null ? '' : x[3]);
       if (/^\d+\s*\/\s*\d+$/.test(out.trim()) && !/^\d/.test(score.trim())) [score, out] = out.split('/').map((v) => v.trim()); // written tests: Status "Graded", count "21/25"
       if (pass) {
+        const pct = Number(out) > 0 && score.trim() !== '' && Number(score) >= 0 ? Math.floor((Number(score) / Number(out)) * 100) : 0; // best passing score, percent
         if (!cur || cur.s !== 'pass')
-          g[t.name] = { s: 'pass', at, score, outOf: out, tries: (cur ? cur.tries : 0) + 1 };
-        else cur.tries++;
+          g[t.name] = { s: 'pass', at, score, outOf: out, tries: (cur ? cur.tries : 0) + 1, best: pct };
+        else {
+          cur.tries++;
+          cur.best = Math.max(cur.best || 0, pct);
+        }
         return;
       }
       if (cur && cur.s === 'pass') {

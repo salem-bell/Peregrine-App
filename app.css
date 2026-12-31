@@ -4017,7 +4017,7 @@ body.navhide main {
 .trseg button{flex:none;padding:9px 12px}
 .lvp{display:inline-block;font:400 0.66rem/1 var(--head);letter-spacing:.1em;text-transform:uppercase;padding:3px 6px;border-radius:999px;border:1px solid currentColor;margin-left:6px;vertical-align:2px;white-space:nowrap}
 h1 .lvp{font-size:.62rem;vertical-align:6px}
-.lvp-T{color:var(--muted)}.lvp-L1{color:#2f6aa3}.lvp-L2P{color:var(--gold-text)}.lvp-L2{color:var(--ok)}.lvp-LD{color:var(--teal,var(--accent))}.lvp-MG{color:var(--ink)}.lvp-IV{color:#6b4fa0}
+.lvp-T{color:var(--muted)}.lvp-L1{color:#2f6aa3}.lvp-L2P{color:var(--gold-text)}.lvp-L2{color:var(--ok)}.lvp-LD{color:var(--teal,var(--accent))}.lvp-MG{color:var(--ink)}.lvp-SU{color:#2f7f86}.lvp-GE{color:#6b4fa0}.lvp-SP,.lvp-MA{color:var(--gold-text)}
 .tralert details.row{display:block}
 .tralert summary{cursor:pointer;list-style:none}.tralert summary::-webkit-details-marker{display:none}
 .tralert summary .pill{margin-left:6px;vertical-align:1px}
@@ -7141,3 +7141,4 @@ html.barmode[data-board] .rb-grid {
 .evrub{display:grid;gap:8px;margin-top:8px;font-size:.92rem;line-height:1.45}.evrub>div{display:grid;grid-template-columns:20px 1fr;gap:8px}
 .evscore{padding:18px 16px;text-align:center}.evbig{font:700 2.8rem/1.1 var(--head);margin:6px 0}.evbig small{font-size:1rem;color:var(--muted);font-weight:400}
 .evkey .sub{line-height:1.6}
+.lvneeds{margin:10px 0 0;padding-left:1.2em;line-height:1.55;font-size:.94rem}

@@ -168,9 +168,9 @@ function trManualChapters_() {
 <table><tr><th>Level</th><th>How you get there</th></tr>
 <tr><td><b>Level I</b></td><td>Take the Level I test in the portal within your first 4 shifts. Until you reach Level II, you never open alone, close alone, or count and close the drawer alone.</td></tr>
 <tr><td><b>Level II</b></td><td>Take the Level II test in the portal; it's graded automatically. The <b>$0.50/hr raise</b> comes when you've passed the Level II test <b>and</b> the Coffee Knowledge test, <b>and</b> a Lead or Manager acknowledges you're proficient on shift.</td></tr>
-<tr><td><b>Lead (Level III)</b></td><td>By the Manager's invitation: a written assessment and an observed shift.</td></tr></table>
+<tr><td><b>Lead</b></td><td>By the Manager's invitation: a written assessment and an observed shift.</td></tr></table>
 <p>Managers and Leads have the right to retest you in person, or observe you on shift, to decide whether you're ready.</p>
-<p>Every test has a study guide (Training › Study &amp; tests). Read it once and the test unlocks. Level II and Level IV can be taken once a week.</p>`]
+<p>Every test has a study guide (Training › Study &amp; tests). Read it once and the test unlocks. Level II and the Specialist test can be taken once a week.</p>`]
           }
         ],
         check: [
@@ -298,7 +298,7 @@ function trResources_() {
         { title: 'Policy 4 · Safety, equipment and security incidents', b: [`<p>In any safety incident (injury, immediate danger, security concern), the Lead handles the emergency first, including calling 911 if warranted, then notifies the Manager as soon as possible. Non-emergency equipment failures are reported to the Manager before the end of the shift in which they're found.</p>`] },
         { title: 'Policy 5 · Certification', b: [`<ul><li><b>Level I:</b> taken in the portal within a new hire's first 4 shifts (12 of 15 to pass).</li>
 <li><b>Level II:</b> taken in the portal and graded automatically. No sign-off.</li>
-<li><b>Level III (Lead):</b> by Manager invitation; written assessment and observed shift, scored by the Manager.</li>
+<li><b>Lead:</b> by Manager invitation; written assessment and observed shift, scored by the Manager.</li>
 <li>Managers and Leads have the right to retest anyone in person, or observe them on shift, to determine readiness.</li></ul>`] },
         { title: 'Policy 6 · Shift swaps and schedule changes', b: [`<p>Leads may coordinate swap requests and check them for coverage and hour-limit issues, but may not approve a swap on their own. All swaps need the Manager's final approval before they're posted.</p>`] },
         { title: 'Policy 7 · Lead communication channels', b: [`<p>The Lead channel is for (1) trainee progress notes after every training shift and (2) recurring conduct or performance issues raised to the Manager and other Leads (Policy 3). One-off coaching moments and routine shift communication are handled directly with the team member or on the shift whiteboard.</p>`] },
@@ -307,7 +307,7 @@ function trResources_() {
         { title: 'Policy 10 · Level raises', b: [`<table><tr><th>Level</th><th>Raise</th><th>When</th></tr>
 <tr><td>Level I</td><td>$0</td><td></td></tr>
 <tr><td>Level II</td><td>$0.50/hr</td><td>Only when the barista has passed the Level II test <b>and</b> the Coffee Knowledge test, <b>and</b> a Lead or Manager acknowledges their proficiency</td></tr>
-<tr><td>Level III (Lead)</td><td>$1.50/hr</td><td>On promotion</td></tr></table>
+<tr><td>Lead</td><td>$1.00/hr</td><td>On promotion</td></tr></table>
 <p>Training shifts 1–4 are untipped, so they must be paid at least the full minimum wage ({{minimum wage}}/hr in {{state}}) even where a tip credit is otherwise used.</p>`] },
         { title: 'Policy 11 · House tabs', b: [`<p>If the shop keeps house tabs, open tickets on them are not voided at close. The closer writes each ticket's amount on a separate dated sheet labeled with the tab's name and includes it with the deposit. All other open tickets are voided with the closest reason.</p>`] },
         { title: 'Policy 12 · Guest reviews', b: [`<ul><li>When a guest has had a great experience, team members may invite them to leave a review.</li>

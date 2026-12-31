@@ -39,7 +39,7 @@ function hr_(token, call, a) {
     me = who_(ss, token);
   a = a || {};
   if (me.role === 'Shop') throw new Error('Open Training on your own phone');
-  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
+  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', path: 'levels', award: 'levels', pathSetup: 'levels', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
   const needLead = () => {
     if (!trLead_(me)) throw new Error('Only leads and managers can do that');
   };
@@ -60,6 +60,14 @@ function hr_(token, call, a) {
     case 'resEdit':
       needMgr();
       return trResEdit_(ss, me, a);
+    case 'path':
+      return lvPath_(ss, me);
+    case 'award':
+      needMgr();
+      return lvAward_(ss, me, a);
+    case 'pathSetup':
+      needMgr();
+      return lvSetup_(ss, me, a);
     case 'pageSign':
       return pgSign_(ss, me, a);
     case 'pageCosign':
@@ -124,7 +132,8 @@ function trBadge_(ss, me) {
     const m = feat_('manual') ? trManualStatus_(ss, me, trManualVersion_(ss)) : { acked: 'n/a' };
     const f = feat_('foodhandler') ? trMyFood_(ss, me) : { onFile: true };
     const g = pgBadge_(ss, me);
-    return { evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
+    const lvOn = feat_('levels') && lvCfg_().on;
+    return { path: lvOn, leadRaise: lvOn && me.role === 'Manager' ? LV_LEAD_RAISE_ : 0, evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
   } catch (e) {
     return null;
   }
@@ -227,11 +236,11 @@ function trManualAck_(ss, me, a) {
 
 /* ---------------- levels (the name badges) ---------------- */
 /** name → { code, label, iv }. T Trainee, L1 Level I, L2P passed Level II + Coffee Knowledge but not acknowledged,
-    L2 Level II, LD Lead, MG Manager; iv = passed Level IV. From the test results and the Proficiency tab. Cached 10 min. */
+    L2 Level II, SU Superior, GE Genius, SP Specialist, LD Lead (also = a level beside it), MA Master, MG Manager (Levels.gs). From the test results and the Proficiency tab. Cached 10 min. */
 function trLevels_(ss) {
   if (MEMO_.trLevels) return MEMO_.trLevels;
   const c = CACHE_(),
-    k = 'TRLV:' + gen_('Proficiency') + ':' + gen_('Users'),
+    k = 'TRLV2:' + gen_('Level awards') + ':' + gen_('Proficiency') + ':' + gen_('Users'),
     hit = c.get(k);
   if (hit)
     try {
@@ -249,9 +258,9 @@ function trLevels_(ss) {
   };
   const n1 = find(/[?&]level=1\b/, /level\s*(i|1)\b(?!i|v)/i),
     n2 = find(/[?&]level=2\b/, /level\s*(ii|2)\b/i),
-    nc = find(/[?&]level=coffee\b/, /^coffee knowledge/i),
-    n4 = find(/[?&]level=4\b/, /level\s*(iv|4)\b/i);
-  const prof = {};
+    nc = find(/[?&]level=coffee\b/, /^coffee knowledge/i);
+  const aw = lvAwards_(ss),
+    prof = {};
   trRows_(ss, 'Proficiency').forEach((r) => {
     if (String(r[0]).trim()) prof[String(r[0]).trim()] = true;
   });
@@ -267,8 +276,7 @@ function trLevels_(ss) {
       if (pass(p, n2) && pass(p, nc)) lv = prof[name] ? { code: 'L2', label: 'Level II' } : { code: 'L2P', label: 'Level II · needs acknowledgment' };
       if (role === 'Lead') lv = { code: 'LD', label: 'Lead' };
       if (role === 'Manager') lv = { code: 'MG', label: 'Manager' };
-      lv.iv = pass(p, n4);
-      out[name] = lv;
+      out[name] = lvBadge_(lv, role, aw[name]);
     });
   try {
     c.put(k, JSON.stringify(out), 600);

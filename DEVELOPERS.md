@@ -147,6 +147,11 @@ server refuses a signature for any other wording. Signed copies are PDFs in the 
 grade, places to improve and the manager's note. Never add item scores, evaluators or unshared results to it. Leads get only their
 own scores; managers get everything. Off until a manager taps Start (Script property `EVALS`).
 
+### Barista levels
+`backend/Levels.gs` + the `lv…` functions in app.js (`viewPath()`). Superior, Genius and Specialist are awards on the *Level awards* tab;
+Master is worked out (Lead + Specialist). Leads always get the title only. The path is hidden from the team until a manager shows it
+(Script property `LEVELS`). The Lead and Specialist tests kept their old results tab names (*Lead (Level III)*, *Level IV Coffee Knowledge*).
+
 ### Roastery & wholesale
 Feature switch `roastery` (off by default; Master admin). `roastery.js` holds the screens and is loaded by `roNeed()` in app.js
 only where the switch is on; app.js asks `window.RO` for its tabs, pages, Today and pop-ups through `roX()`.
