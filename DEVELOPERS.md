@@ -144,7 +144,7 @@ server refuses a signature for any other wording. Signed copies are PDFs in the 
 
 ### Monthly evaluations
 `backend/Evals.gs` + the `ev…` functions in app.js (`viewEvals()`). `evMine_()` is everything a barista is ever sent: overall score,
-grade, places to improve and the manager's note. Never add item scores, evaluators or unshared results to it. Leads are scored on `EV_LEAD_ITEMS_` (ids start with `L`) by managers only, and one evaluator is enough for them. Leads get only their
+grade, places to improve and the manager's note. Never add item scores, evaluators or unshared results to it. Leads are scored on `EV_LEAD_ITEMS_` (ids start with `L`) by managers only, and one evaluator is enough for them. A row on *Evaluation results* with 0 evaluators is a month a manager credited from before evaluations began: it counts for levels, and nobody is shown a score for it. Leads get only their
 own scores; managers get everything. Off until a manager taps Start (Script property `EVALS`).
 
 ### Barista levels

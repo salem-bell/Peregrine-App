@@ -37,6 +37,7 @@ function prSteps_(ss, live) {
 /** The first month's end that gives enough evaluations at standard, if every one from here on is at standard. '' = now, null = not started. */
 function prEvalAt_(ss, results, need, size) {
   const cfg = evCfg_();
+  if (results.slice().sort((a, b) => (a.month < b.month ? -1 : 1)).slice(-size).filter((r) => r.std).length >= need) return '';
   if (!cfg.start) return null;
   const R = results.slice().sort((a, b) => (a.month < b.month ? -1 : 1)),
     now = evNow_(ss, cfg),
@@ -67,7 +68,7 @@ function prAdd_(ss, p, L, x) {
   p.when = when; // '' = nothing left that only needs time
   p.block = block;
   p.track = p.role === 'Lead' && !!x.l2 && x.results.length > 0; // Leads join the tracker once they've been evaluated
-  p.recent = x.results.slice().sort((a, b) => (a.month < b.month ? -1 : 1)).slice(-(L.evals ? L.evals[1] : 6)).map((r) => ({ month: r.month, score: r.score, std: r.std }));
+  p.recent = x.results.slice().sort((a, b) => (a.month < b.month ? -1 : 1)).slice(-(L.evals ? L.evals[1] : 6)).map((r) => ({ month: r.month, score: r.score, std: r.std, credit: !r.n }));
   p.size = L.evals ? L.evals[1] : 0;
   p.manual.forEach((m) => {
     const s = x.steps[[p.name, L.name, m.id].join('|')],

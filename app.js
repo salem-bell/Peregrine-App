@@ -10552,7 +10552,7 @@ const lvWhen = (p) => (p.status === 'ready' ? 'Everything is met' : p.status ===
 /** One dot per monthly evaluation: filled = at standard. */
 const lvDots = (p) =>
   p.size
-    ? `<div class="lvdots" aria-label="${p.recent.filter((r) => r.std).length} of ${p.size} recent evaluations at standard">${p.recent.map((r) => `<i class="${r.std ? 'ok' : 'no'}" title="${evMonth(r.month)}: ${r.score.toFixed(2)}">${evMonth(r.month, true)[0]}</i>`).join('')}${Array(Math.max(0, p.size - p.recent.length)).fill('<i></i>').join('')}</div>`
+    ? `<div class="lvdots" aria-label="${p.recent.filter((r) => r.std).length} of ${p.size} recent evaluations at standard">${p.recent.map((r) => `<i class="${r.std ? 'ok' : 'no'}" title="${evMonth(r.month)}: ${r.credit ? 'credited' : r.score.toFixed(2)}">${evMonth(r.month, true)[0]}</i>`).join('')}${Array(Math.max(0, p.size - p.recent.length)).fill('<i></i>').join('')}</div>`
     : '';
 function lvTrackView() {
   const D = LVP.d,

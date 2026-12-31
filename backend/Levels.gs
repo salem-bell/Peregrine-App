@@ -108,8 +108,9 @@ function lvState_(ss, only) {
       if (next.code === 'SU') add(LV_CK_ + '% or higher on Coffee Knowledge', pct(ck) >= LV_CK_, pct(ck) ? 'best ' + pct(ck) + '%' : '', true);
       if (next.evals) {
         const last = R.filter((r) => r.who === p.name).sort((a, b) => (a.month < b.month ? 1 : -1)).slice(0, next.evals[1]),
-          n = last.filter((r) => r.std).length;
-        add(next.evals[0] === next.evals[1] ? 'Last ' + next.evals[1] + ' monthly evaluations at standard' : next.evals[0] + ' of the last ' + next.evals[1] + ' monthly evaluations at standard', n >= next.evals[0], n + ' so far');
+          n = last.filter((r) => r.std).length,
+          cr = last.filter((r) => r.std && !r.n).length;
+        add(next.evals[0] === next.evals[1] ? 'Last ' + next.evals[1] + ' monthly evaluations at standard' : next.evals[0] + ' of the last ' + next.evals[1] + ' monthly evaluations at standard', n >= next.evals[0], n + ' so far' + (cr ? ' (' + cr + ' credited)' : ''));
       }
       if (next.code === 'SP') add('Passed the coffee knowledge test at 90%', !!(tp && t5 && tp.r[t5] && tp.r[t5].s === 'pass'), '', true);
       const clean = next.clean ? lvAddMonths_(new Date(), -next.clean) : new Date(Date.now() - LV_CLEAN_DAYS_ * 864e5);

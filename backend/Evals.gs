@@ -138,7 +138,7 @@ function evSum_(list) {
 function evMine_(ss, me) {
   const items = evItems_(ss, true);
   return evResults_(ss)
-    .filter((r) => r.who === me.name)
+    .filter((r) => r.who === me.name && r.n) // n 0 = a month a manager credited before evaluations began: it counts for levels, but there's no score to show
     .sort((a, b) => (a.month < b.month ? 1 : -1))
     .slice(0, 12)
     .map((r) => ({
@@ -222,7 +222,7 @@ function evBadge_(ss, me) {
   const now = evNow_(ss, cfg),
     out = { on: true, todo: 0, due: now ? now.due : '', late: !!(now && now.late), month: now ? now.month : '', review: 0, fresh: '' };
   if (me.role !== 'Manager') {
-    const r = evResults_(ss).filter((x) => x.who === me.name && !x.seen).pop();
+    const r = evResults_(ss).filter((x) => x.who === me.name && x.n && !x.seen).pop();
     if (r) out.fresh = r.month;
   }
   if (now && trLead_(me)) {
