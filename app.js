@@ -9240,7 +9240,7 @@ function forYouCard() {
     if (ev.review) add('data-more="evals"', ev.review + ' evaluation' + (ev.review > 1 ? 's' : '') + ' ready to share', 'Review the averages, then share', '');
     if (ev.fresh) add('data-more="evals"', 'Your ' + evMonth(ev.fresh) + ' evaluation is ready', 'Your score and what to work on next', '');
   }
-  (b.pages || []).forEach((t) => add(`data-tr="doc" data-id="${esc(pgIdOf(t))}"`, 'Read and sign the ' + esc(t), 'Training › Resources', 'warn'));
+  (b.pages || []).forEach((t) => add(`data-tr="doc" data-id="${esc(pgIdOf(t))}"`, 'Read and sign the ' + esc(t), 'Training › ' + (lead() ? 'Lead' : 'Resources'), 'warn'));
   if (b.cosign) add('data-tab="tests" data-trsub="dash"', b.cosign + ' signed document' + (b.cosign > 1 ? 's' : '') + ' waiting on your signature', 'Training › Progress', 'warn');
   if (b.manual && !fw) add('data-tab="tests" data-trsub="manual"', 'Read and sign the Employee Manual', 'It unlocks the tests', 'warn');
   if (b.food && !fw) add('data-tab="tests" data-trsub="forms"', /overdue/.test(b.food) ? 'Food handler certificate is overdue' : 'Upload your food handler certificate', /overdue/.test(b.food) ? 'Upload it in Training › Forms' : 'Due ' + esc(b.food.replace(/^due /, '')), /overdue/.test(b.food) ? 'warn' : '');
@@ -9413,12 +9413,38 @@ async function trLoadHome(force) {
   if (tab === 'tests') render();
 }
 const trEsc = (s) => esc(s == null ? '' : s);
+/* Training › Lead (Leads and managers): the lead-only pages that get signed – Training Guide, Policy Booklet, Expectations.
+   Other lead-only pages stay in Resources. */
+const trLeadPage = (r) => !!r && r.who === 'lead' && !!r.sign;
+const trLeadPages = () => ((TRN.res && TRN.res.resources) || []).filter(trLeadPage);
+/** Pages this person still has to sign, split between the Lead tab and Resources. Until the pages load, a Lead's count as Lead pages. */
+function trToSign() {
+  const P = (data.trBadge || {}).pages || [],
+    L = !lead() ? [] : TRN.res ? P.filter((t) => trLeadPages().some((r) => r.title === t)) : P;
+  return { lead: L.length, res: P.length - L.length };
+}
+function trLeadView() {
+  if (!TRN.res) {
+    trLoadRes();
+    return '<div class="card"><div class="empty">Loading…</div></div>';
+  }
+  if (TRN.doc) return trResView();
+  const L = trLeadPages();
+  return `<h2>Lead library</h2><div class="card">${
+    L.map((r) => {
+      const S = r.sign,
+        pill = !S.on ? '<span class="pill mute">Draft</span>' : pgMustRead(r) ? '<span class="pill warn">To sign</span>' : S.mine ? '<span class="pill ok">Signed</span>' : '';
+      return rowBtn(`data-tr="doc" data-id="${trEsc(r.id)}"`, `<div class="txt"><b>${trEsc(r.title)}</b><div class="sub">${trEsc(r.blurb)}</div></div>${pill}<span>›</span>`);
+    }).join('') || `<div class="empty">Nothing here yet.${mgr() ? ' Open a lead-only page in Resources and tap “Ask people to sign this page” to move it here.' : ''}</div>`
+  }</div>`;
+}
 function trPillsHtml() {
   const subs = [['skills', 'Checklist', 'training'], ['study', 'Study & tests', 'tests'], ['manual', 'Manual', 'manual'], ['res', 'Resources', 'library'], ['forms', 'Forms', '']]
+    .concat(lead() ? [['lead', 'Lead', 'library']] : [])
     .concat(can('train') ? [['dash', 'Progress', 'progress']] : [])
     .filter(([k, , f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)));
   const H = TRN.home || {},
-    n = { res: ((data.trBadge || {}).pages || []).length, skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
+    n = { res: trToSign().res, lead: trToSign().lead, skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
   return `<div class="seg trseg">${subs.map(([k, l]) => `<button data-trsub="${k}" aria-pressed="${TRN.sub === k}">${l}${n[k] ? ' ' + n[k] : ''}</button>`).join('')}</div>`;
 }
 function trDiff(a, b) {
@@ -9435,10 +9461,11 @@ function trAlertHtml() {
 }
 function viewTests() {
   trLoadHome();
-  const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train'))).map((x) => x[0]);
+  const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['lead', 'library'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train')) && (k !== 'lead' || lead())).map((x) => x[0]);
+  if (TRN.doc && TRN.res && /^(res|lead)$/.test(TRN.sub)) TRN.sub = lead() && trLeadPage(TRN.res.resources.find((x) => x.id === TRN.doc.id)) ? 'lead' : 'res'; // an open page shows under its own tab
   if (!TRN.sub || okSubs.indexOf(TRN.sub) < 0) TRN.sub = okSubs[0] || '';
   if (!TRN.sub) return '<h1>Training</h1><div class="card"><div class="empty">Training is turned off for this shop.</div></div>';
-  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? (TRN.g ? gradeView() : gradeCard() + testResultsCard() + testAccCard() + trDashView()) : trStudyView();
+  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'lead' ? trLeadView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? (TRN.g ? gradeView() : gradeCard() + testResultsCard() + testAccCard() + trDashView()) : trStudyView();
   setTimeout(trAfter, 0);
   return `<div class="trhub"><h1>Training ${levelPill(data.me.name)}</h1>${trPillsHtml()}${trAlertHtml()}${body}</div>`;
 }
@@ -9654,7 +9681,7 @@ function pgBottom(r) {
         ${S.area && p.id ? `<button class="btn sm" data-tr="pgarea" data-id="${trEsc(p.id)}" data-was="${trEsc(p.area)}">${p.area ? 'Change' : 'Assign'}</button>` : ''}${wait ? `<button class="btn sm go" data-tr="pgco" data-id="${trEsc(p.id)}">Sign</button>` : p.id ? '<span class="pill ok">Done</span>' : ''}</div>
         ${wait && TRN.pgco === p.id ? `<form class="stack" onsubmit="return false"><div class="sub">Your signature confirms you went over this with ${trEsc(first(p.name))}.</div><label class="f">Type your full name to sign<input id="pgconame" placeholder="${trEsc(data.me.name)}" autocomplete="off"></label><button class="btn go" data-tr="pgcosign" data-id="${trEsc(p.id)}">Sign as manager</button></form>` : ''}`;
     }).join('') || '<div class="empty">Nobody needs to sign this yet.</div>'
-  }</div><div class="btns" style="margin-top:8px">${S.on ? '<button class="btn sm" data-tr="pgresign">Ask everyone to sign again</button>' : '<button class="btn go" data-tr="pgstart">Start signing</button>'}<button class="btn sm" data-tr="pgset">Signing setup</button></div>`;
+  }</div><div class="btns" style="margin-top:8px">${S.on ? '<button class="btn sm" data-tr="pgresign">Ask everyone to sign again</button>' : '<button class="btn go" data-tr="pgstart">Start signing</button>'}<button class="btn sm" data-tr="pgset">Signing setup</button>${S.on ? '<button class="btn sm" data-tr="pgoff">Stop signing</button>' : ''}</div>`;
   return h;
 }
 /** After any signing change: the fresh pages, and the counts on Today and the tab bar without waiting for a reload. */
@@ -9678,14 +9705,14 @@ function trResView() {
   if (TRN.doc) {
     const r = TRN.res.resources.find((x) => x.id === TRN.doc.id);
     if (r && r.sections)
-      return `<div class="btns" style="margin-bottom:4px"><button class="btn sm" data-tr="resback">‹ Resources</button></div><h2>${trEsc(r.title)}</h2>${pgTop(r)}
+      return `<div class="btns" style="margin-bottom:4px"><button class="btn sm" data-tr="resback">‹ ${TRN.sub === 'lead' ? 'Lead' : 'Resources'}</button></div><h2>${trEsc(r.title)}</h2>${pgTop(r)}
         ${r.sections.map((s, i) => (trCanEdit(r) && TRN.edit && TRN.edit.i === i ? trSecEditor(i) : `<div class="card trdoc" id="trsec${i}"><div class="trbody">${r.sections.length > 1 || trCanEdit(r) ? `<div class="trtitle${trCanEdit(r) ? ' trtrow' : ''}"><span>${trEsc(s.title)}</span>${trCanEdit(r) && !TRN.edit ? `<button class="lnk trsecedit" data-tr="secedit" data-i="${i}">Edit</button>` : ''}</div>` : ''}${s.b.map((b) => (typeof b === 'string' ? b : b.live === 'list' ? `<div class="btns" style="margin:12px 0"><button class="btn go" data-golist="${trEsc(b.list)}">Open the ${trEsc(b.list)} checklist ›</button></div>` : `<div data-trlive="${trEsc(b.live)}"></div>`)).join('')}${pgTick(r, i)}</div></div>`)).join('')}
         ${trCanEdit(r) ? (TRN.edit && TRN.edit.i === 'new' ? trSecEditor('new') : TRN.edit ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm" data-tr="secadd">+ Add a section</button></div>`) : ''}${pgBottom(r)}`;
   }
   const item = (attrs, ic, t, sub, hue) => rowBtn(attrs, `<span class="tric" style="--hue:${hue}" aria-hidden="true">${ic}︎</span><div class="txt"><b>${t}</b><div class="sub">${sub}</div></div><span>›</span>`);
   return `<input class="search" id="trq" type="search" placeholder="Search a drink, a policy, a cleaning step…" value="${trEsc(TRN.q)}" autocomplete="off" aria-label="Search resources"><div id="trhits"></div>
     <div id="trgrid"><h2>Library</h2><div class="card">${item('data-trsub="manual"', '❏', 'Employee Manual', TRN.home && TRN.home.manual && TRN.home.manual.acked ? 'Signed' : 'Read and sign it', 188)}
-    ${TRN.res.resources.map((r, i) => item(r.more ? `data-more="${r.more}"` : r.golist ? `data-golist="${trEsc(r.golist)}"` : r.tab ? `data-tab="${r.tab}"` : `data-tr="doc" data-id="${trEsc(r.id)}"`, trEsc(r.icon), trEsc(r.title) + (r.who === 'lead' ? ' <span class="pill mute">Leads</span>' : '') + (r.sign && !r.sign.on ? ' <span class="pill mute">Draft</span>' : pgMustRead(r) ? ' <span class="pill warn">Sign</span>' : ''), trEsc(r.blurb), [28, 340, 150, 210, 260, 100, 188, 36][i % 8])).join('')}</div>
+    ${TRN.res.resources.filter((r) => !trLeadPage(r)).map((r, i) => item(r.more ? `data-more="${r.more}"` : r.golist ? `data-golist="${trEsc(r.golist)}"` : r.tab ? `data-tab="${r.tab}"` : `data-tr="doc" data-id="${trEsc(r.id)}"`, trEsc(r.icon), trEsc(r.title) + (r.who === 'lead' ? ' <span class="pill mute">Leads</span>' : '') + (r.sign && !r.sign.on ? ' <span class="pill mute">Draft</span>' : pgMustRead(r) ? ' <span class="pill warn">Sign</span>' : ''), trEsc(r.blurb), [28, 340, 150, 210, 260, 100, 188, 36][i % 8])).join('')}</div>
     ${(data.links || []).length ? `<h2>Documents</h2><div class="card">${(data.links || []).map(resRow).join('')}</div>` : ''}</div>`;
 }
 const trStrip = (h) => {
@@ -9737,6 +9764,8 @@ function trToday() {
   return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 }
 function trAfter() {
+  const pill = document.querySelector('.trseg [aria-pressed="true"]'); // keep the open tab in view on a phone
+  if (pill) pill.parentNode.scrollLeft = Math.max(0, pill.offsetLeft - pill.parentNode.offsetLeft - 60);
   if (tab !== 'tests') return;
   if ($('#trq') && $('#trhits') && !$('#trhits').dataset.done) {
     $('#trhits').dataset.done = '1';
@@ -10035,7 +10064,7 @@ document.addEventListener('click', async (e) => {
       TRN.pgset = false;
     } else if (a === 'pgco') {
       TRN.pgco = TRN.pgco === d.id ? '' : d.id;
-    } else if (/^pg(sign|save|start|resign|cosign|area)$/.test(a)) {
+    } else if (/^pg(sign|save|start|resign|cosign|area|off)$/.test(a)) {
       const r = TRN.res.resources.find((x) => x.id === TRN.doc.id),
         S = r.sign;
       let call = 'pageSetup',
@@ -10061,6 +10090,9 @@ document.addEventListener('click', async (e) => {
       else if (a === 'pgstart') {
         if (!confirm('Start signing? ' + (S.people || []).length + ' people will see “' + r.title + '” and be asked to sign it.')) return;
         said = 'Open for signing';
+      } else if (a === 'pgoff') {
+        if (!confirm('Stop asking for signatures on “' + r.title + '”? The page stays, and signatures already given stay on file.')) return;
+        said = 'Stopped asking for signatures';
       } else if (a === 'pgresign') {
         if (!confirm('Ask everyone to read and sign “' + r.title + '” again? Earlier signatures stay on file.')) return;
         said = 'Everyone will be asked to sign again';
