@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.76';
+const VERSION = '5.77';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -44,6 +44,7 @@ const TABS = {
   Checklists: ['List', 'Task', 'Order', 'Active', 'Notes', 'Days (blank = every day)', 'Section'],
   'Checklist log': ['Date', 'List', 'Task', 'Done by', 'Done at'],
   'Checklist suggestions': ['ID', 'Sent', 'From', 'What', 'List', 'Task', 'Row', 'Was (do not edit)', 'Proposed (do not edit)', 'Note', 'Status', 'Decided by', 'Decided at'],
+  'Training changes': ['ID', 'Sent', 'From', 'What', 'Where', 'Title', 'Kind (do not edit)', 'Row (do not edit)', 'Was (do not edit)', 'Now (do not edit)', 'Note', 'Status', 'Decided by', 'Decided at', 'Reply'],
   Announcements: ['ID', 'Posted', 'From', 'Title', 'Message', 'Pinned', 'Active', 'Must acknowledge'],
   Reads: ['Announcement ID', 'Name', 'Read at'],
   Shifts: [
@@ -1071,6 +1072,7 @@ const LEAD_PERMS_ = [
   ['team', false], // Team & sign-in codes for Staff and Leads (shows wages; never managers' codes)
   ['reports', false], // Manager › Reports
   ['cogs', false], // Manager › COGS
+  ['testEdit', false], // send changes to tests, study guides and the skill checklist (a manager approves each one)
   ['miles', false], // the company vehicle's mileage log (kept by the roastery; the person also needs a sign-in there)
 ];
 const LEAD_PERM_KEYS_ = LEAD_PERMS_.map((x) => x[0]);
@@ -1306,7 +1308,7 @@ const SECTIONS_ = {
   reqs: ['Requests'],
   links: ['Links'],
   recipes: ['Recipes'],
-  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results', 'Level awards', 'Level steps'],
+  team: ['Users', 'Settings', 'Page signing', 'Page signatures', 'Evaluations', 'Evaluation results', 'Level awards', 'Level steps', 'Training changes'],
   train: ['Training items', 'Trainees', 'Training log'],
   dial: ['Dial-in', 'Settings'],
   drawer: ['Drawer counts', 'Settings'],

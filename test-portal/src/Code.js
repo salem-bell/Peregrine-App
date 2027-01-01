@@ -804,6 +804,9 @@ function getDef_(level) {
 }
 
 function doGet(e) {
+  // The Peregrine Team app's test editor (TestEdit.gs there) asks for two things, with a lead's or manager's signed pass:
+  // do=fill makes the Test questions, Study guides and Study checks tabs the first time; do=fresh shows an edit right away.
+  if (e && e.parameter && e.parameter.do) return appAsk_(String(e.parameter.do), e.parameter.t);
   var t = HtmlService.createTemplateFromFile('Index');
   var lv = (e && e.parameter && e.parameter.level) || '';
   t.level = (TESTS[lv] || lv === COFFEE.key || lv === LEVEL4.key || lv === 'manual') ? lv : '';
@@ -817,6 +820,42 @@ function doGet(e) {
     .setTitle('Peregrine Training')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function appAsk_(what, tk) {
+  var out = { ok: false }, who = tk ? ticket_(tk) : null;
+  try {
+    if (!who || !/^(lead|manager)$/i.test(String(who.r || ''))) throw new Error('Not allowed');
+    if (what === 'fill') {
+      var lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+      try { setupContent(); } finally { lock.releaseLock(); }
+    } else if (what === 'fresh') freshContent_();
+    else throw new Error('Unknown request');
+    out.ok = true;
+  } catch (err) { out.error = String(err && err.message || err); }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+function freshContent_() {
+  PROWS_ = {};
+  CacheService.getScriptCache().removeAll(Object.keys(CONTENT_TABS).map(function (k) { return 'PC:' + k; }));
+}
+
+/* ------------------------------------------------------------------------------
+ * A TEST THAT CHANGES WHILE SOMEONE IS TAKING IT
+ * Questions can be edited in the app at any time (and recipes and the lineup change
+ * too). Each test handed out is kept for 6 hours under a fingerprint of its wording,
+ * and graded against exactly those questions when it comes back.
+ * ---------------------------------------------------------------------------- */
+function keepTest_(level, T) {
+  var body = JSON.stringify({ title: T.title, pass: T.pass, written: T.written, dynamic: T.dynamic, q: T.q.map(function (x) { return x.slice(0, 3); }) });
+  var v = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, body, Utilities.Charset.UTF_8)).replace(/=+$/, '');
+  try { CacheService.getScriptCache().put('TAKEN:' + level + ':' + v, body, 21600); } catch (e) { console.warn('keepTest: ' + e); }
+  return v;
+}
+function takenTest_(level, v) {
+  var hit = v ? CacheService.getScriptCache().get('TAKEN:' + String(level) + ':' + String(v)) : null;
+  return hit ? JSON.parse(hit) : null;
 }
 
 function shuffle_(a) {
@@ -968,6 +1007,7 @@ function getTest(arg) {
   if (!T) throw new Error('Unknown test');
   return {
     level: String(level),
+    v: keepTest_(String(level), T),
     title: SHOWN_[String(level)] || T.title,
     written: !!T.written,
     pass: T.pass || null,
@@ -1012,7 +1052,7 @@ function sheetFor_(T, head) {
 
 /** Grades multiple choice on the server, or stores written answers. Records one row. */
 function submit(payload) {
-  var T = getDef_(payload && payload.level);
+  var T = takenTest_(payload && payload.level, payload && payload.v) || getDef_(payload && payload.level);
   if (!T) throw new Error('Unknown test');
   var name = clean_(payload.name);
   if (name.split(' ').length < 2) throw new Error('Enter your first and last name.');
@@ -1021,7 +1061,7 @@ function submit(payload) {
   if (!studied_(name, payload.level)) throw new Error('Finish the study guide for this test first.');
   waitCheck_(name, payload.level);
   var ans = Array.isArray(payload.answers) ? payload.answers : [];
-  if (ans.length !== T.q.length) throw new Error('Answer every question before submitting.');
+  if (ans.length !== T.q.length) throw new Error(payload.v ? 'This test was changed since you opened it. Close it and open it again; the answers that still fit are kept.' : 'Answer every question before submitting.');
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -1382,8 +1422,9 @@ function setupTraining() {
 
 /* ======================================================================================
    EDITABLE TESTS AND STUDY GUIDES (tabs in this results sheet)
-   Run setupContent() once: it fills the Test questions, Study guides and Study checks tabs from
-   the code. After that, edit the tabs: changes show within about 5 minutes. A tab with no rows
+   setupContent() fills the Test questions, Study guides and Study checks tabs from the code, once (the app runs it
+   the first time someone opens Training › Edit). After that the tabs are what counts: edit them in the app
+   (Training › Edit, shown right away) or by hand here (shown within about 5 minutes). A tab with no rows
    for a test or guide falls back to the code. Formatting for guide text is on the Formatting tab.
    Recipe-linked questions (marked in their row) still take their right answer from the app's Recipes.
    ====================================================================================== */
@@ -1524,15 +1565,18 @@ function pToMd_(html) {
       let x;
       while ((x = tr.exec(inner))) {
         const cells = [],
-          td = /<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi;
+          td = /<t[hd]([^>]*)>([\s\S]*?)<\/t[hd]>/gi;
         let y;
-        while ((y = td.exec(x[1]))) cells.push(txt(y[1]).replace(/\n+/g, ' ').replace(/\|/g, '/'));
+        while ((y = td.exec(x[1]))) {
+          cells.push(txt(y[2]).replace(/\n+/g, ' ').replace(/\|/g, '/'));
+          for (let k = Number((y[1].match(/colspan="(\d+)"/) || [])[1]) || 1; k > 1; k--) cells.push('');
+        }
         rows.push('| ' + cells.join(' | ') + ' |');
       }
       out.push(rows.join('\n'));
     } else if (tag === 'div') {
       const k = (attrs.match(/class="(\w+)"/) || [])[1] || 'note';
-      out.push((k === 'warn' ? 'Warning' : k === 'tip' ? 'Tip' : k === 'key' ? 'Key' : k === 'formula' ? 'Formula' : 'Note') + ': ' + txt(inner).replace(/\n+/g, ' '));
+      out.push((k === 'warn' ? 'Warning' : k === 'tip' ? 'Tip' : k === 'key' ? 'Key' : k === 'formula' ? 'Formula' : 'Note') + ': ' + txt(inner.trim()).replace(/\s*\n\s*/g, /<br/i.test(inner) ? ' · ' : ' '));
     } else if (tag === 'details') {
       const s = (inner.match(/<summary>([\s\S]*?)<\/summary>/i) || [])[1] || '';
       out.push('?? ' + txt(s) + ' | ' + txt(inner.replace(/<summary>[\s\S]*?<\/summary>/i, '')).replace(/\n+/g, ' '));
@@ -1542,7 +1586,12 @@ function pToMd_(html) {
 }
 
 function pOn_(v) { return v === '' || v === null || v === undefined || isOn_(v); }
+var PROWS_ = {}; // rows already read in this run (a big guide tab doesn't fit in the cache)
 function pRows_(name) {
+  if (!PROWS_[name]) PROWS_[name] = pRead_(name);
+  return PROWS_[name];
+}
+function pRead_(name) {
   var c = CacheService.getScriptCache(), k = 'PC:' + name, hit = c.get(k);
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name), out = [];
@@ -1563,7 +1612,7 @@ function sheetTest_(level, T) {
     if (T.written) return [String(r[2]).trim(), String(r[3]).trim()];
     var x = [String(r[2]).trim(), String(r[3]).trim(), [r[4], r[5], r[6], r[7]].map(function (v) { return String(v).trim(); }).filter(String)];
     var L = links[String(r[1]).trim()];
-    if (L) x.push(L);
+    if (L && /^yes/i.test(String(r[8]).trim())) x.push(L); // "Off: …" = someone unlinked it, so its own right answer counts
     return x;
   }).filter(function (x) { return T.written || x[2].length >= 2; });
   return { title: T.title, written: T.written, pass: q.length === T.q.length ? T.pass : Math.ceil(q.length * 0.8), q: q };
@@ -1607,6 +1656,8 @@ function setupContent() {
   var put = function (n, rows) {
     var sh = ss.getSheetByName(n);
     if (sh.getLastRow() > 1 || !rows.length) return;
+    // everything but Order and Active is plain text, or Sheets turns "18%" into 0.18 and "1:00pm" into a time
+    CONTENT_TABS[n].forEach(function (h, i) { if (!/^(Order|Active)$/.test(h)) sh.getRange(2, i + 1, Math.max(rows.length, sh.getMaxRows() - 1), 1).setNumberFormat('@'); });
     sh.getRange(2, 1, rows.length, rows[0].length).setValues(rows).setWrap(true).setVerticalAlignment('top');
   };
   var tq = [];
@@ -1640,6 +1691,6 @@ function setupContent() {
   f.getRange(1, 1, help.length, 1).setValues(help);
   f.getRange(1, 1).setFontWeight('bold').setFontSize(13);
   f.setColumnWidth(1, 760);
-  CacheService.getScriptCache().removeAll(Object.keys(CONTENT_TABS).map(function (k) { return 'PC:' + k; }));
+  freshContent_();
   console.log('Content tabs ready: ' + tq.length + ' test questions, ' + sg.length + ' guide sections, ' + sc.length + ' guide checks.');
 }

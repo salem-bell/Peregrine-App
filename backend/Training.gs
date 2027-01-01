@@ -101,6 +101,8 @@ function hr_(token, call, a) {
     case 'voidReimb':
       needMgr();
       return trVoidReimb_(ss, a.id);
+    case 'edit': // tests, study guides and the skill checklist (TestEdit.gs checks who may do what)
+      return teApi_(ss, me, a);
     case 'gradeList':
       needMgr();
       return trGradeList_(ss);
@@ -136,7 +138,7 @@ function trBadge_(ss, me) {
     const f = feat_('foodhandler') ? trMyFood_(ss, me) : { onFile: true };
     const g = pgBadge_(ss, me);
     const lvOn = feat_('levels') && lvCfg_().on;
-    return { promo: me.role === 'Manager' && feat_('levels') && feat_('evals') ? prBadge_(ss) : undefined, path: lvOn, leadRaise: lvOn && me.role === 'Manager' ? LV_LEAD_RAISE_ : 0, evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
+    return { changes: me.role === 'Manager' ? teWaiting_(ss) : 0, promo: me.role === 'Manager' && feat_('levels') && feat_('evals') ? prBadge_(ss) : undefined, path: lvOn, leadRaise: lvOn && me.role === 'Manager' ? LV_LEAD_RAISE_ : 0, evals: evBadge_(ss, me), pages: g.pages, cosign: g.cosign, manual: m.acked ? 0 : 1, recipes: feat_('recipeAlerts') ? trRecipeAlerts_(ss, me).length : 0, sign: feat_('hr') ? trMyDocs_(ss, me).length : 0, food: f.onFile ? '' : f.overdue ? 'overdue' : f.due ? 'due ' + f.due : '', foodOn: !!f.onFile };
   } catch (e) {
     return null;
   }

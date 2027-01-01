@@ -970,11 +970,17 @@ function liveWheel(el) {
 function startTest(level) {
   S.view = 'test'; setTop('Loading…'); render('<div class="spin">Opening the test…</div>');
   call('getTest', { level: level, name: S.name }).then(function (t) {
-    var key = 'pt-test-' + S.name + '-' + level, saved = {};
+    var key = 'pt-test-' + S.name + '-' + level, saved = {}, a = {};
     try { saved = JSON.parse(load(key) || '{}'); } catch (e) {}
-    S.t = { level: level, t: t, i: 0, a: saved, key: key };
+    // answers are kept by question, so they still fit if the test was edited in between
+    t.q.forEach(function (q, k) { var x = saved[q.p] != null ? saved[q.p] : saved[k]; if (x != null && (t.written || q.o.indexOf(x) >= 0)) a[k] = x; });
+    S.t = { level: level, t: t, i: 0, a: a, key: key };
     viewTest();
   }).catch(function (e) { toast(msg(e)); openMenu(false); });
+}
+function keepAnswers(R) {
+  var m = {}; R.t.q.forEach(function (q, k) { if (R.a[k] != null) m[q.p] = R.a[k]; });
+  save(R.key, JSON.stringify(m));
 }
 function viewTest() {
   var R = S.t, t = R.t, q = t.q[R.i], n = t.q.length, ans = R.a[R.i];
@@ -989,8 +995,8 @@ function viewTest() {
     (R.i === n - 1 && answered < n ? '<p class="err">' + (n - answered) + ' question' + (n - answered > 1 ? 's are' : ' is') + ' still blank.</p>' : '') + '</div></div>';
   render(h);
   $('#cl').onclick = function () { if (confirm('Close the test? Your answers stay saved on this device.')) openMenu(false); };
-  if (t.written) $('#wa').oninput = function (e) { R.a[R.i] = e.target.value; save(R.key, JSON.stringify(R.a)); };
-  document.querySelectorAll('.opt2').forEach(function (b) { b.onclick = function () { R.a[R.i] = q.o[+b.dataset.k]; save(R.key, JSON.stringify(R.a)); if (R.i < n - 1) { R.i++; } viewTest(); }; });
+  if (t.written) $('#wa').oninput = function (e) { R.a[R.i] = e.target.value; keepAnswers(R); };
+  document.querySelectorAll('.opt2').forEach(function (b) { b.onclick = function () { R.a[R.i] = q.o[+b.dataset.k]; keepAnswers(R); if (R.i < n - 1) { R.i++; } viewTest(); }; });
   $('#tb').onclick = function () { R.i--; viewTest(); };
   if ($('#tn')) $('#tn').onclick = function () { R.i++; viewTest(); };
   if ($('#ts')) $('#ts').onclick = submitTest;
@@ -1003,7 +1009,7 @@ function submitTest() {
   var lim = S.menu && S.menu.retake && S.menu.retake[R.level];
   if (!confirm(lim && !S.menu.manager ? 'Submit your answers? Your next attempt at this test opens in 7 days.' : 'Submit your answers?')) return;
   render('<div class="spin">Submitting…</div>');
-  call('submit', { level: R.level, name: S.name, answers: answers }).then(function (d) {
+  call('submit', { level: R.level, name: S.name, v: t.v, answers: answers }).then(function (d) {
     save(R.key, null);
     var h = '<div class="wrap"><div class="card"><h1>' + esc(t.title) + '</h1>';
     if (d.written) h += '<p>Submitted. Your Manager will score it and go over it with you.</p>';

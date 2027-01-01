@@ -3,7 +3,10 @@
 The certification tests, study guides and resources (the Apps Script bound to the test results sheet).
 Its address is Settings › *Test portal* in each app sheet.
 
-Edit the files in `src/` and push to `main`. The **Test portal** GitHub Action then pushes them to the
+The questions and study guides themselves are edited in the app (Training › Edit) or on the *Test questions*, *Study guides*
+and *Study checks* tabs. The copies in `src/` only fill those tabs the first time; changing them here later does nothing.
+
+Edit the code in `src/` and push to `main`. The **Test portal** GitHub Action then pushes them to the
 Apps Script project and moves the existing web app deployment to a new version, so the `/exec` address
 never changes. Don't edit the code in the Apps Script editor any more: the next push overwrites it.
 

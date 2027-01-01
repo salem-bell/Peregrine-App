@@ -1269,12 +1269,13 @@ const LEAD_PERMS = [
   ['team', 'Team & sign-in codes', 'Add and edit Staff and Leads, codes and wages. Never managers', 'Pay, team & reports'],
   ['reports', 'Reports', 'Every report except the audit log and raw tabs', 'Pay, team & reports'],
   ['cogs', 'COGS', 'Menu and prep costs', 'Pay, team & reports'],
+  ['testEdit', 'Edit tests & training', 'Tests they have passed, study guides and the skill checklist. A manager approves every change', 'Lead tools'],
   ['miles', 'Mileage log', 'Trips in the company vehicle. They also sign in once with their roastery code', 'Lead tools'],
 ];
 /** The switches this location has a use for: the roastery leaves out the café's. */
 const leadPermList = () => {
-  if (!ro()) return LEAD_PERMS.filter((x) => x[0] !== 'miles' || (mlShop() && Number(data.version) >= 5.76));
-  const f = { prep: 'prep', train: 'training', cup: 'cupping', pay: 'payroll', cogs: 'cogs' };
+  if (!ro()) return LEAD_PERMS.filter((x) => (x[0] !== 'miles' || (mlShop() && Number(data.version) >= 5.76)) && (x[0] !== 'testEdit' || teOn()));
+  const f = { prep: 'prep', train: 'training', testEdit: 'training', cup: 'cupping', pay: 'payroll', cogs: 'cogs' };
   return LEAD_PERMS.filter((x) => x[0] !== 'miles' && (!f[x[0]] || on(f[x[0]]))); // the roastery's leads always have the mileage log
 };
 const LEAD_LEGACY = { schedView: 1, schedEdit: 1, news: 1, prep: 1, train: 1, cup: 1, channels: 1, labor: 1 };
@@ -4589,7 +4590,10 @@ function goTo(go) {
       CLE.on = true;
       CLE.d = null;
     }
-  } else if (/^(schedule|today|tests)$/.test(where)) tab = where;
+  } else if (/^(schedule|today|tests)$/.test(where)) {
+    tab = where;
+    if (where === 'tests' && arg === 'edit' && teCan()) teOpen();
+  }
   save('pt-tab', tab);
   window.scrollTo(0, 0);
   render();
@@ -5444,7 +5448,7 @@ function viewTraining(embed) {
     <h2>In training</h2><div class="card">${T.active.map((x) => rowBtn(`data-trainopen="${esc(x.id)}"`, `<div class="txt"><b>${esc(x.name)}</b>${levelPill(x.name)}<div class="sub">${x.trainer ? 'Trainer: ' + esc(first(x.trainer)) + ' · ' : ''}${x.started ? 'Started ' + shortDay(x.started) : ''}</div>${trBar(x)}${trTest(x, true) ? `<div style="margin-top:6px">${trTest(x, true)}</div>` : ''}</div><span>›</span>`)).join('') || '<div class="empty">Nobody in training. Start a checklist when a new barista begins.</div>'}</div>
     ${T.filed.length ? `<h2>Filed</h2><div class="card">${T.filed.map((x) => `<a class="row" href="${esc(x.filed)}" target="_blank" rel="noopener" style="text-decoration:none"><div class="txt"><b>${esc(x.name)}</b><div class="sub">Filed${x.filedAt ? ' ' + shortDay(ymdOf(new Date(x.filedAt))) : ''}${x.filedBy ? ' by ' + esc(first(x.filedBy)) : ''} · opens in Google Docs</div></div><span>↗</span></a>`).join('')}</div>` : ''}
     ${leadLinks.length ? `<h2>Lead resources</h2><div class="card">${leadLinks.map((l) => (l.file && !/\/spreadsheets\//.test(l.url) ? rowBtn(`data-pdf="${esc(l.id)}"`, `<div class="txt"><b>${esc(l.name)}</b><div class="sub">${l.tier === 'Managers' ? 'Managers · ' : ''}Opens in the app</div></div><span>›</span>`) : `<a class="row" href="${esc(l.url)}" target="_blank" rel="noopener" style="text-decoration:none"><div class="txt"><b>${esc(l.name)}</b>${opensIn(l.url)}</div><span>↗</span></a>`)).join('')}</div>` : ''}
-    <p class="sub">Leads and managers see every checklist; each barista sees only their own, read-only. The skills come from the Training items tab in the sheet.${T.folder ? '' : ' Add a folder in Settings › Training records folder so managers can file finished checklists.'}</p>`;
+    <p class="sub">Leads and managers see every checklist; each barista sees only their own, read-only. ${teCan() ? 'Change the skills in Training › Edit.' : 'The skills come from the Training items tab in the sheet.'}${T.folder ? '' : ' Add a folder in Settings › Training records folder so managers can file finished checklists.'}</p>`;
 }
 function viewTrainee(t, embed) {
   const T = TR(),
@@ -7600,6 +7604,7 @@ function setupField(x) {
 const suName = () => (ro() ? 'Roastery setup' : 'Shop setup');
 function viewSetup() {
   if (!setupCan()) return viewMoreList();
+  if (SETUP.tab && SETUP.tab.te) SETUP.tab = SETUP.edit = null; // a study guide left open in Training › Edit
   if (SETUP.tab) return viewSetupTab();
   const D = SETUP.d;
   if (!D) {
@@ -8234,7 +8239,7 @@ const docAt = (T) => ({
   on: docCol(T, 'Active'),
   intro: T.tab === 'Manual' ? 1 : -1,
 });
-const docWord = (T) => (T.tab === 'Manual' ? 'chapter' : 'page');
+const docWord = (T) => (T.tab === 'Manual' || T.te ? 'chapter' : 'page');
 const docCap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The tab's rows in reading order, and its chapters (or pages) in the order they first appear. */
 function docGroups(T) {
@@ -8275,6 +8280,8 @@ function mdBlocks(text) {
         cur.rows.push(cells);
         return;
       }
+      if ((m = l.match(/^Formula:\s*(.*)$/i))) return B.push({ t: 'formula', text: m[1] }), end();
+      if ((m = l.match(/^\{\{\s*(recipes|lineup|eycalc|bcc|wheel)\b\s*(.*?)\s*\}\}$/i))) return B.push({ t: 'live', kind: m[1].toLowerCase(), name: m[2] }), end();
       if (/^\{\{\s*deposit\s*\}\}$/i.test(l)) return B.push({ t: 'deposit' }), end();
       if ((m = l.match(/^\{\{\s*list\s+(.+?)\s*\}\}$/i))) return B.push({ t: 'golist', name: m[1] }), end();
       if (!cur || cur.t !== 'p') B.push((cur = { t: 'p', text: l }));
@@ -8304,6 +8311,8 @@ function blocksMd(B) {
         .filter((r) => r.some((c) => docOne(c)))
         .map((r) => '| ' + r.map((c) => docOne(c).replace(/\|/g, '/')).join(' | ') + ' |')
         .join('\n');
+    if (b.t === 'formula') return docOne(b.text) ? 'Formula: ' + docOne(b.text) : '';
+    if (b.t === 'live') return '{{' + b.kind + (b.kind === 'recipes' && docOne(b.name) ? ' ' + docOne(b.name) : '') + '}}';
     if (b.t === 'deposit') return '{{deposit}}';
     if (b.t === 'golist') return docOne(b.name) ? '{{list ' + docOne(b.name) + '}}' : '';
     return '';
@@ -8314,7 +8323,7 @@ function blocksMd(B) {
 /** What a section looks like to staff (the same HTML the server makes, with shop details filled in). */
 function docHtml(text, vals) {
   const fill = (s) =>
-    String(s || '').replace(/\{\{\s*([a-z][a-z \-]*?)\s*\}\}/gi, (all, k) => {
+    String(s || '').replace(/\{\{(esp:\w+)\}\}/g, (all, k) => (vals && vals[k] ? vals[k] : all)).replace(/\{\{\s*([a-z][a-z \-]*?)\s*\}\}/gi, (all, k) => {
       const key = k.toLowerCase().replace(/\s+/g, ' ');
       return vals && key in vals ? vals[key] : all;
     });
@@ -8331,6 +8340,8 @@ function docHtml(text, vals) {
       if (b.t === 'box') return `<div class="${b.kind === 'warning' ? 'warn' : b.kind}">${inl(b.text)}</div>`;
       if (b.t === 'qa') return `<details class="reveal"><summary>${inl(b.q)}</summary><p>${inl(b.a)}</p></details>`;
       if (b.t === 'table') return '<table>' + b.rows.map((r, i) => '<tr>' + r.map((c) => (i ? '<td>' : '<th>') + inl(c) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table>';
+      if (b.t === 'formula') return `<div class="note"><b>${inl(b.text)}</b></div>`;
+      if (b.t === 'live') return `<div class="note">${esc(ED_LIVE[b.kind])}${b.name ? ': ' + esc(b.name) : ''}. Shows here in the guide.</div>`;
       if (b.t === 'deposit') return '<div class="note">The drawer calculator shows here.</div>';
       if (b.t === 'golist') return `<div class="btns" style="margin:12px 0"><span class="btn go">Open the ${esc(b.name)} checklist ›</span></div>`;
       return '';
@@ -8339,9 +8350,11 @@ function docHtml(text, vals) {
 }
 
 /* ---------- text fields: what you see (bold, italic, shop-detail chips) ⇄ the formatting codes ---------- */
-const docTokName = (k) => docCap(String(k).toLowerCase());
+const ESP_NAMES = { 'esp:dose': 'Espresso dose', 'esp:time': 'Espresso time', 'esp:lo': 'Shortest shot', 'esp:hi': 'Longest shot', 'esp:yield': 'Espresso yield', 'esp:fastEx': 'Too-fast shot', 'esp:slowEx': 'Too-slow shot' };
+const docTokName = (k) => ESP_NAMES[k] || docCap(String(k).toLowerCase());
 function edToHtml(s) {
   return esc(s)
+    .replace(/\{\{(esp:\w+)\}\}/g, (all, k) => (ESP_NAMES[k] ? `<span class="edtok" contenteditable="false" data-tok="${k}">${ESP_NAMES[k]}</span>` : all))
     .replace(/\{\{\s*([a-z][a-z \-]*?)\s*\}\}/gi, (all, k) => {
       const key = k.toLowerCase().replace(/\s+/g, ' ');
       return /^(deposit|list)\b/.test(key) ? all : `<span class="edtok" contenteditable="false" data-tok="${esc(key)}">${esc(docTokName(key))}</span>`;
@@ -8393,7 +8406,10 @@ const ED_TYPES = {
   qa: ['Question and answer', '?'],
   deposit: ['Drawer calculator', '$'],
   golist: ['Checklist button', '✓'],
+  formula: ['Formula', '='],
+  live: ['Live block', '◉'],
 };
+const ED_LIVE = { recipes: 'Recipe cards from the app', lineup: 'Coffees on the lineup', eycalc: 'Extraction calculator', bcc: 'Brewing control chart', wheel: 'Flavor wheel' };
 const ED_BOX = [['note', 'Note'], ['tip', 'Tip'], ['warning', 'Warning'], ['key', 'Key point']];
 function edBlock(b, i, n) {
   const ctl = `<span class="edctl"><button class="btn sm" data-edop="up" data-b="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-edop="down" data-b="${i}" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="btn sm" data-edop="del" data-b="${i}" aria-label="Remove this block">✕</button></span>`;
@@ -8403,7 +8419,11 @@ function edBlock(b, i, n) {
     label = `<select data-edkind="${i}" aria-label="List style">${[['ul', '• Bullets'], ['ol', '1. Steps'], ['tick', '☐ Tap-to-check']].map(([k, l]) => `<option value="${k}" ${k === b.t ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   if (b.t === 'box')
     label = `<select data-edkind="${i}" aria-label="Box style">${ED_BOX.map(([k, l]) => `<option value="${k}" ${k === b.kind ? 'selected' : ''}>${l} box</option>`).join('')}</select>`;
-  if (b.t === 'p') body = edField(i, 'text', b.text, 'Write here…');
+  if (b.t === 'live') {
+    label = `<select data-edkind="${i}" aria-label="What shows here">${Object.keys(ED_LIVE).map((k) => `<option value="${k}" ${k === b.kind ? 'selected' : ''}>${ED_LIVE[k]}</option>`).join('')}</select>`;
+    body = b.kind === 'recipes' ? `<label class="f">Which recipes (blank = all)<input data-edname="${i}" value="${esc(b.name || '')}" placeholder="Drink: Espresso, Flavored Lattes"></label><div class="edsub">Drink or Prep, then a colon and the categories. Always current with Recipes.</div>` : '<div class="sub">People see it live in the guide.</div>';
+  } else if (b.t === 'formula') body = edField(i, 'text', b.text, 'e.g. Yield = drink × TDS ÷ dose', '', true);
+  else if (b.t === 'p') body = edField(i, 'text', b.text, 'Write here…');
   else if (b.t === 'h') body = edField(i, 'text', b.text, 'Subheading', '', true);
   else if (b.t === 'box') body = edField(i, 'text', b.text, 'What should stand out', '', true);
   else if (b.t === 'qa') body = `<div class="edsub">Question</div>${edField(i, 'q', b.q, 'The question', '', true)}<div class="edsub">Answer (shown when tapped)</div>${edField(i, 'a', b.a, 'The answer', '', true)}`;
@@ -8441,7 +8461,7 @@ function viewDocSection() {
     M = T.tab === 'Manual',
     vals = T.tokenVals || {},
     toks = T.tokens || [];
-  const top = `<button class="btn sm" data-setup="back" style="margin-bottom:6px">‹ ${esc(D.group || T.name)}</button><h1>${E.r === 'new' ? 'New section' : 'Edit section'}</h1>
+  const top = `<button class="btn sm" ${T.te ? 'data-te' : 'data-setup'}="back" style="margin-bottom:6px">‹ ${esc(T.te ? T.name : D.group || T.name)}</button><h1>${E.r === 'new' ? 'New section' : 'Edit section'}</h1>
     <div class="seg" style="max-width:320px;margin:0 0 12px"><button data-edop="mode" data-m="edit" aria-pressed="${!D.preview}">Edit</button><button data-edop="mode" data-m="preview" aria-pressed="${D.preview}">Preview</button></div>`;
   let main;
   if (D.preview) {
@@ -8451,25 +8471,27 @@ function viewDocSection() {
   } else if (D.raw != null) {
     main = `<div class="card"><div class="stack" style="padding:14px"><label class="f">Section title<input data-edtitle value="${esc(D.title)}" maxlength="200"></label>
       <label class="f">Text with formatting codes<textarea data-edraw rows="16" style="font-family:ui-monospace,Menlo,monospace;font-size:14px">${esc(D.raw)}</textarea></label>
-      <div class="sub" style="font-size:.76rem;line-height:1.6">## Heading · - bullet · 1. step · [ ] tap-to-check · **bold** · *italic* · Note: / Tip: / Warning: box · | a | b | table row · ?? Question | Answer · {{deposit}} · {{list Name}}<br>Shop details: ${toks.map((t) => '{{' + esc(t) + '}}').join(' · ')}</div>
+      <div class="sub" style="font-size:.76rem;line-height:1.6">## Heading · - bullet · 1. step · [ ] tap-to-check · **bold** · *italic* · Note: / Tip: / Warning: box · | a | b | table row · ?? Question | Answer · ${T.te ? 'Formula: … · {{recipes Drink: Category}} · {{lineup}} · {{eycalc}} · {{bcc}} · {{wheel}}' : '{{deposit}} · {{list Name}}'}<br>Shop details: ${toks.map((t) => '{{' + esc(t) + '}}').join(' · ')}</div>
       <button class="btn" data-edop="blocks">Back to the editor</button></div></div>`;
   } else {
     main = `<div class="card"><div class="stack" style="padding:14px 14px 4px">
       <label class="f">Section title<input data-edtitle value="${esc(D.title)}" maxlength="200" placeholder="e.g. Breaks and shift drinks"></label>
       <label class="f">${docCap(word)}<select data-edgroup>${groups.map((g) => `<option ${g === D.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label></div></div>
       <div class="edbar" role="toolbar" aria-label="Formatting"><button class="btn sm" data-edcmd="bold" aria-label="Bold"><b>B</b></button><button class="btn sm" data-edcmd="italic" aria-label="Italic"><i>I</i></button>
-        <select data-edtok aria-label="Insert a shop detail"><option value="">＋ Shop detail…</option>${toks.map((t) => `<option value="${esc(t)}">${esc(docTokName(t))}${vals[t] && vals[t] !== '—' ? ' (' + esc(String(vals[t]).slice(0, 30)) + ')' : ''}</option>`).join('')}</select></div>
+        <select data-edtok aria-label="${T.te ? 'Insert an espresso number' : 'Insert a shop detail'}"><option value="">${T.te ? '＋ Espresso number…' : '＋ Shop detail…'}</option>${toks.map((t) => `<option value="${esc(t)}">${esc(docTokName(t))}${vals[t] && vals[t] !== '—' ? ' (' + esc(String(vals[t]).slice(0, 30)) + ')' : ''}</option>`).join('')}</select></div>
       <div class="edblocks">${D.blocks.map((b, i) => edBlock(b, i, D.blocks.length)).join('') || '<div class="card"><div class="empty">Add a block below to start.</div></div>'}</div>
       <div class="edadd"><div class="sub" style="margin:0 0 6px">Add</div>${['p', 'h', 'ul', 'ol', 'box', 'table', 'qa'].map((t) => `<button class="btn sm" data-edop="add" data-t="${t}"><i aria-hidden="true">${ED_TYPES[t][1]}</i> ${ED_TYPES[t][0]}</button>`).join('')}
-        <details class="more" style="margin-top:6px"><summary>More</summary><div class="btns" style="margin-top:6px">${['tick', 'golist', 'deposit'].map((t) => `<button class="btn sm" data-edop="add" data-t="${t}"><i aria-hidden="true">${ED_TYPES[t][1]}</i> ${ED_TYPES[t][0]}</button>`).join('')}</div></details></div>`;
+        <details class="more" style="margin-top:6px"><summary>More</summary><div class="btns" style="margin-top:6px">${(T.te ? ['tick', 'formula', 'live'] : ['tick', 'golist', 'deposit']).map((t) => `<button class="btn sm" data-edop="add" data-t="${t}"><i aria-hidden="true">${ED_TYPES[t][1]}</i> ${ED_TYPES[t][0]}</button>`).join('')}</div></details></div>`;
   }
   const foot = `<div class="card"><div class="stack" style="padding:14px">
       <label class="opt"><input type="checkbox" data-edactive ${D.active ? 'checked' : ''}> Show this section to the team</label>
       ${M ? `<fieldset class="edresign"><legend>When you save</legend>
         <label class="opt"><input type="radio" name="edresign" value="0" data-edresign ${D.resign === '0' ? 'checked' : ''}> Small fix – nobody needs to sign again</label>
         <label class="opt"><input type="radio" name="edresign" value="1" data-edresign ${D.resign === '1' ? 'checked' : ''}> Real change – everyone reads and signs the Manual again</label></fieldset>` : ''}
-      <button class="btn go" data-edop="save">Save</button>
-      ${E.r !== 'new' ? '<button class="btn" data-setup="delrow">Delete section</button>' : ''}
+      ${T.te && !T.mgr ? `<label class="f">Why (optional)<input data-edwhy maxlength="300" value="${esc(E.why || '')}" placeholder="Helps the manager decide"></label>` : ''}
+      <button class="btn go" data-edop="save">${!T.te ? 'Save' : teSaveWord()}</button>
+      ${E.r !== 'new' && !T.te ? '<button class="btn" data-setup="delrow">Delete section</button>' : ''}
+      ${T.te ? teMoveBtns() : ''}
       ${D.raw == null && !D.preview ? '<button class="linkbtn sub" data-edop="raw" style="text-align:left;font-size:.8rem">Advanced: edit as text with formatting codes</button>' : ''}</div></div>`;
   D.html = `<div class="docedit">${top}${main}${foot}</div>`;
   D.rebuild = false;
@@ -8581,6 +8603,7 @@ document.addEventListener('input', (e) => {
   if (!E || !t.closest) return;
   const f = t.closest('[data-ed]');
   if (f) return edSync(f);
+  if (t.matches('[data-edwhy]')) SETUP.edit.why = t.value;
   if (t.matches('[data-edtitle]')) E.title = t.value;
   else if (t.matches('[data-edraw]')) E.raw = t.value;
   else if (t.matches('[data-edname]')) E.blocks[+t.dataset.edname].name = t.value;
@@ -8594,7 +8617,7 @@ document.addEventListener('change', (e) => {
   else if (t.matches('[data-edgroup]')) E.group = t.value;
   else if (t.matches('[data-edkind]')) {
     const b = E.blocks[+t.dataset.edkind];
-    if (b.t === 'box') b.kind = t.value;
+    if (b.t === 'box' || b.t === 'live') b.kind = t.value;
     else b.t = t.value;
     edRedraw();
   } else if (t.matches('[data-edtok]')) {
@@ -8729,7 +8752,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'add': {
       const t = d.t,
-        nb = t === 'table' ? { t, rows: [['', ''], ['', '']] } : t === 'box' ? { t, kind: 'note', text: '' } : t === 'qa' ? { t, q: '', a: '' } : /^(ul|ol|tick)$/.test(t) ? { t, items: [''] } : t === 'golist' ? { t, name: '' } : { t, text: '' };
+        nb = t === 'table' ? { t, rows: [['', ''], ['', '']] } : t === 'box' ? { t, kind: 'note', text: '' } : t === 'qa' ? { t, q: '', a: '' } : /^(ul|ol|tick)$/.test(t) ? { t, items: [''] } : t === 'golist' ? { t, name: '' } : t === 'live' ? { t, kind: 'recipes', name: '' } : { t, text: '' };
       // an empty paragraph left at the end is replaced rather than kept
       if (B.length && B[B.length - 1].t === 'p' && !String(B[B.length - 1].text || '').trim() && t !== 'p') B.pop();
       B.push(nb);
@@ -8771,6 +8794,7 @@ document.addEventListener('click', async (e) => {
       v[A.md] = text;
       v[A.g] = E.group;
       if (A.on >= 0) v[A.on] = E.active ? 'TRUE' : 'FALSE';
+      if (T.te) return teSend(v, text === E.orig ? SETUP.edit.v[A.md] : text);
       if (SETUP.edit.r === 'new' && DOC.fresh) {
         const F = DOC.fresh;
         if (A.intro >= 0) v[A.intro] = F.intro || '';
@@ -9407,6 +9431,7 @@ function forYouCard(skipReq) {
   if (b.manual && !fw) add('data-tab="tests" data-trsub="manual"', 'Read and sign the Employee Manual', 'It unlocks the tests', 'warn');
   if (b.food && !fw) add('data-tab="tests" data-trsub="forms"', /overdue/.test(b.food) ? 'Food handler certificate is overdue' : 'Upload your food handler certificate', /overdue/.test(b.food) ? 'Upload it in Training › Forms' : 'Due ' + esc(b.food.replace(/^due /, '')), /overdue/.test(b.food) ? 'warn' : '');
   if (b.recipes) add('data-tab="tests" data-trsub="skills"', b.recipes + ' recipe change' + (b.recipes > 1 ? 's' : '') + ' to read', 'Before your next shift', '');
+  if (teCan() && teWait()) add('data-tab="tests" data-trsub="edit"', teWait() + ' training change' + (teWait() > 1 ? 's' : '') + ' to approve', 'Training › Edit', '');
   const mustAck = (d.announcements || []).filter((a) => !a.read && a.mustAck);
   if (mustAck.length) add('data-more="news"', mustAck.length + ' announcement' + (mustAck.length > 1 ? 's' : '') + ' to acknowledge', esc(mustAck[0].title), 'warn');
   if (!mgr()) {
@@ -9547,6 +9572,356 @@ document.addEventListener(
   true
 );
 
+/* ===== Training › Edit (server 5.77, TestEdit.gs): the tests, the study guides and the skill checklist. Managers change
+   them straight away; a Lead with the "Edit tests & training" permission sends each change to a manager. Study guide text
+   uses the same block editor as the Manual (viewDocSection), through a stand-in SETUP.tab marked te. ===== */
+const TE = { view: '', level: '1', d: null, edit: null, busy: false, err: '', ren: '' };
+const teOn = () => !!data && Number(data.version) >= 5.77 && !ro() && (on('tests') || on('training'));
+const teCan = () => teOn() && !shop() && can('testEdit');
+const teWait = () => (mgr() && data.trBadge && Number(data.trBadge.changes)) || 0;
+/** Column names per kind, for what changed. */
+const TE_F = {
+  q: { at: 4, n: [[2, 'Section'], [3, 'Question'], [4, 'Right answer'], [5, 'Wrong answer'], [6, 'Wrong answer'], [7, 'Wrong answer'], [8, 'From a recipe'], [10, 'Shown']] },
+  g: { n: [[1, 'Chapter'], [2, 'Chapter intro'], [3, 'Title'], [4, 'Text'], [6, 'Shown']] },
+  c: { at: 3, n: [[1, 'Chapter'], [2, 'Question'], [3, 'Right answer'], [4, 'Wrong answer'], [5, 'Wrong answer'], [6, 'Wrong answer'], [7, 'Why'], [8, 'Shown']] },
+  s: { n: [[0, 'Section'], [1, 'Skill'], [2, 'What good looks like']] },
+};
+const TE_G = { q: 2, g: 1, c: 1, s: 0 },
+  TE_T = { q: 3, g: 3, c: 2, s: 1 },
+  TE_ON = { q: 10, g: 6, c: 8, s: -1 };
+function teCloseEdit() {
+  TE.edit = null;
+  if (SETUP.tab && SETUP.tab.te) SETUP.tab = SETUP.edit = null;
+}
+function teReset() {
+  teCloseEdit();
+  TE.d = null;
+  TE.err = '';
+  TE.ren = '';
+}
+function teOpen() {
+  teReset();
+  TRN.doc = TRN.g = null;
+  TRN.sub = 'edit';
+}
+const teDirty = () => !!TE.edit && (TE.edit.touched || (SETUP.edit && SETUP.edit.ed && ((e) => e.title !== e.origTitle || (e.raw != null ? e.raw.trim() : blocksMd(e.blocks)) !== e.orig)(SETUP.edit.ed)));
+async function teCall(op, args) {
+  if (TE.busy) return null;
+  TE.busy = true;
+  render();
+  try {
+    let r = await trCall('edit', Object.assign({ op, view: TE.view, level: TE.level }, args || {}));
+    if (r && r.made) r = await trCall('edit', { op: 'load', view: TE.view, level: TE.level, made: '1' }); // the tests were just copied onto the sheet
+    TE.d = r;
+    TE.view = r.view;
+    if (r.level) TE.level = r.level;
+    TE.err = '';
+    if (r.mgr && data.trBadge) data.trBadge.changes = r.changes.length;
+    if (r.note) toast(r.note);
+    return r;
+  } catch (e) {
+    if (op === 'load') TE.err = String(e.message || e);
+    else toast(String(e.message || e));
+    return null;
+  } finally {
+    TE.busy = false;
+  }
+}
+async function teLoad() {
+  await teCall('load');
+  render();
+}
+const teName = (l) => ((TE.d && TE.d.levels.find((x) => x.k === l)) || {}).name || '';
+const teSaveWord = () => (TE.edit && TE.edit.decide ? 'Approve with these changes' : TE.d && TE.d.mgr ? 'Save' : 'Send to a manager');
+const teMoveBtns = () =>
+  TE.edit && TE.d.mgr && TE.edit.r && !TE.edit.decide && TE.edit.k !== 'c'
+    ? '<div class="btns"><button class="btn" type="button" data-te="move" data-dir="up">↑ Move up</button><button class="btn" type="button" data-te="move" data-dir="down">↓ Move down</button></div>'
+    : '';
+/** Guide text: just the lines taken out and put in, so a small fix in a long section is easy to see. */
+function teTextDiff(a, b) {
+  const L = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean),
+    A = L(a),
+    B = L(b),
+    out = A.filter((l) => B.indexOf(l) < 0).map((l) => `<span class="del">− ${esc(l)}</span>`).concat(B.filter((l) => A.indexOf(l) < 0).map((l) => `<span class="add">+ ${esc(l)}</span>`));
+  return `<div class="trdiff">${out.join('\n') || 'The same lines in a different order'}</div>`;
+}
+function teDiff(c) {
+  const F = TE_F[c.kind],
+    was = c.was,
+    v = c.v;
+  if (!F || !v) return '';
+  const say = (i, x) => (i === TE_ON[c.kind] ? (x === 'FALSE' ? 'Hidden' : 'Shown') : c.kind === 'q' && i === 8 ? (/^yes/i.test(x) ? 'On' : 'Off') : x || '(blank)');
+  return F.n
+    .filter(([i]) => (was ? String(was[i] || '') !== String(v[i] || '') : v[i] && i !== TE_ON[c.kind]))
+    .map(([i, n]) =>
+      c.kind === 'g' && i === 4
+        ? `<div class="sub">Text${was ? ' (only the lines that changed)' : ''}:</div>${was ? teTextDiff(was[4], v[4]) : trDiff('', v[4])}`
+        : `<div class="sub">${esc(n)}: ${was ? `<s>${esc(say(i, was[i]))}</s> → ` : ''}<b>${esc(say(i, v[i]))}</b></div>`
+    )
+    .join('');
+}
+function teChangesHtml() {
+  const D = TE.d,
+    L = D.changes || [];
+  if (!L.length) return '';
+  const pill = (s) => `<span class="pill ${s === 'Approved' ? 'ok' : s === 'Waiting' ? 'warn' : 'mute'}">${esc(s)}</span>`;
+  return `<h2>${D.mgr ? 'Waiting for you' : 'Your changes'}</h2><div class="card">${L.map(
+    (c) => `<div class="row" style="flex-wrap:wrap"><div class="txt"><b>${esc(c.what)}: ${esc(c.title)}</b><div class="sub">${D.mgr ? esc(c.from) + ' · ' : ''}${esc(c.where)} · ${esc(ago(c.sent))}${c.by && c.status !== 'Waiting' ? ' · ' + esc(first(c.by)) + ' ' + esc(c.at) : ''}</div>
+      ${D.mgr ? `<div style="margin-top:6px">${teDiff(c)}</div>` : ''}${c.note ? `<div class="sub" style="margin-top:4px">“${esc(c.note)}”</div>` : ''}${c.reply ? `<div class="sub" style="margin-top:4px">Manager: “${esc(c.reply)}”</div>` : ''}</div>
+      ${
+        D.mgr
+          ? `<div class="btns" style="width:100%;margin-top:8px"><button class="btn sm go" data-te="approve" data-id="${esc(c.id)}">Approve</button>${c.v ? `<button class="btn sm" data-te="tweak" data-id="${esc(c.id)}">Edit first</button>` : ''}<button class="btn sm" data-te="deny" data-id="${esc(c.id)}">Don't approve</button></div>`
+          : c.status === 'Waiting'
+            ? `<div style="width:100%;margin-top:8px;display:flex;align-items:center;gap:10px">${pill(c.status)}<button class="btn sm" data-te="withdraw" data-id="${esc(c.id)}">Withdraw</button></div>`
+            : pill(c.status)
+      }</div>`
+  ).join('')}</div>`;
+}
+/** A question, chapter check or skill. Every keystroke goes into TE.edit.v, so a refresh never loses it. */
+function teForm() {
+  const E = TE.edit,
+    k = E.k,
+    v = E.v,
+    D = TE.d,
+    F = TE_F[k],
+    written = k === 'q' && v[0] === '3',
+    rows = D.rows[k === 'c' ? 'g' : k] || [],
+    groups = [...new Set(rows.map((r) => r.v[TE_G[k]].trim()).concat(v[TE_G[k]] ? [v[TE_G[k]]] : []))],
+    rec = k === 'q' && /^(yes|off)/i.test(v[8]),
+    recOn = rec && /^yes/i.test(v[8]),
+    ta = (i, label, ph, n) => `<label class="f">${label}<textarea data-tef="${i}" rows="${n || 2}" maxlength="1500" placeholder="${esc(ph || '')}">${esc(v[i])}</textarea></label>`;
+  const word = k === 'q' ? 'question' : k === 'c' ? 'chapter check' : 'skill';
+  let body = '';
+  if (k === 's') body = ta(1, 'Skill', 'e.g. Dialing in', 1) + ta(2, 'What good looks like', 'What the trainer checks before ticking it off', 3);
+  else {
+    body = ta(TE_T[k], 'Question', '', 3);
+    if (!written)
+      body += `${rec ? `<label class="opt"><input type="checkbox" data-terec ${recOn ? 'checked' : ''}> Take the right answer from the recipe (${esc(v[8].replace(/^(yes|off):?\s*/i, ''))})</label>${recOn ? '<p class="sub" style="margin:0">To change the right answer, change the recipe. The answers below are only used if the recipe can’t be read.</p>' : ''}` : ''}
+        ${ta(F.at, 'Right answer', '', 2)}${[1, 2, 3].map((i) => ta(F.at + i, 'Wrong answer ' + i + (i > 1 ? ' (optional)' : ''), '', 2)).join('')}${k === 'q' ? '<p class="sub" style="margin:0">The app shuffles the answers.</p>' : ta(7, 'Why (shown after the right answer)', '', 2)}`;
+  }
+  const group =
+    k === 'c'
+      ? `<label class="f">Chapter<select data-tef="1">${groups.map((g) => `<option ${g === v[1] ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>`
+      : `<label class="f">Section<input data-tef="${TE_G[k]}" list="te-groups" maxlength="200" value="${esc(v[TE_G[k]])}" autocomplete="off"><datalist id="te-groups">${groups.map((g) => `<option value="${esc(g)}">`).join('')}</datalist></label>`;
+  return `<button class="btn sm" data-te="back" style="margin-bottom:6px">‹ ${esc(k === 's' ? 'Skill checklist' : teName(v[0]))}</button><h1>${E.r ? 'Edit ' : 'New '}${word}</h1>
+    <div class="card"><form class="stack" data-form="te-row" onsubmit="return false" style="padding:14px">${body}${group}
+      ${TE_ON[k] >= 0 ? `<label class="opt"><input type="checkbox" data-teon ${v[TE_ON[k]] !== 'FALSE' ? 'checked' : ''}> ${k === 'q' ? 'Ask it on the test' : 'Ask it in the guide'}</label>` : ''}
+      ${written ? `<p class="sub" style="margin:0">The scoring guide goes by question number. If you add, hide or move a Lead question, check the numbers in the rubric too.</p>` : ''}
+      ${D.mgr ? '' : `<label class="f">Why (optional)<input data-tewhy maxlength="300" value="${esc(E.why || '')}" placeholder="Helps the manager decide"></label>`}
+      <button class="btn go" type="button" data-te="save" ${TE.busy ? 'disabled' : ''}>${TE.busy ? 'Saving…' : teSaveWord()}</button>${teMoveBtns()}
+      ${k === 's' && E.r && !E.decide ? '<button class="btn" type="button" data-te="remove">Remove this skill</button>' : ''}</form></div>`;
+}
+function viewTrEdit() {
+  if (!TE.view) TE.view = on('tests') ? 'tests' : 'skills';
+  const D = TE.d;
+  if (!D) {
+    if (TE.err) return `<div class="card"><div class="empty">${esc(TE.err)}</div></div><button class="btn" data-te="reload">Try again</button>`;
+    if (!TE.busy) setTimeout(teLoad, 0);
+    return '<div class="card"><div class="empty">Opening… The first time takes a little longer.</div></div>';
+  }
+  if (TE.edit && TE.edit.k === 'g' && !(SETUP.tab && SETUP.tab.te && SETUP.edit)) TE.edit = null;
+  if (TE.edit) return TE.edit.k === 'g' ? viewDocSection() : teForm();
+  const M = D.mgr,
+    V = D.view,
+    seg = `<div class="seg" style="margin-bottom:10px">${[on('tests') && ['tests', 'Tests'], on('tests') && ['guides', 'Study guides'], on('training') && ['skills', 'Skill checklist']].filter(Boolean).map(([k, n]) => `<button data-te="view" data-v="${k}" aria-pressed="${V === k}">${n}</button>`).join('')}</div>`,
+    intro = M ? '' : '<p class="sub" style="margin:0 4px 10px">Each change you make goes to a manager. Nothing changes for the team until they approve it.</p>';
+  const pick =
+    V === 'skills'
+      ? ''
+      : `<label class="f" style="margin:0 0 10px">${V === 'tests' ? 'Test' : 'Study guide'}<select data-televel>${D.levels.map((l) => `<option value="${l.k}" ${l.k === D.level ? 'selected' : ''} ${V === 'tests' && !l.open ? 'disabled' : ''}>${esc(l.name)}${V === 'tests' && !l.open ? ' (pass it first)' : ''}</option>`).join('')}</select></label>`;
+  const k = V === 'tests' ? 'q' : V === 'guides' ? 'g' : 's',
+    rows = D.rows[k] || [],
+    groups = [...new Set(rows.map((r) => r.v[TE_G[k]].trim()))],
+    waiting = (kk, r) => !M && D.changes.some((c) => c.status === 'Waiting' && c.kind === kk && c.r === r.r);
+  const row = (kk, r) => {
+    const v = r.v,
+      off = TE_ON[kk] >= 0 && v[TE_ON[kk]] === 'FALSE',
+      rec = kk === 'q' && /^yes/i.test(v[8]),
+      sub = kk === 'q' ? (v[0] === '3' ? '' : rec ? 'Answer from ' + v[8].replace(/^yes:?\s*/i, '') : '✓ ' + v[4]) : kk === 'c' ? '✓ ' + v[3] : kk === 's' ? v[2] : v[4].replace(/[#*|\[\]]|\{\{[^}]*\}\}|^(Note|Tip|Warning|Key):/gim, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const no = kk === 'q' && !off ? rows.filter((x) => x.v[10] !== 'FALSE').indexOf(r) + 1 + '. ' : '';
+    return rowBtn(`data-te="edit" data-k="${kk}" data-r="${r.r}"`, `<div class="txt"><b>${kk === 'c' ? 'Check: ' : no}${esc(v[TE_T[kk]])}</b>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>${off ? '<span class="pill mute" style="margin-right:6px">Hidden</span>' : ''}${waiting(kk, r) ? '<span class="pill warn" style="margin-right:6px">Sent</span>' : ''}<span>›</span>`);
+  };
+  const shown = rows.filter((r) => k !== 'q' || r.v[10] !== 'FALSE').length,
+    count =
+      k === 'q' && D.level
+        ? `<p class="sub" style="margin:0 4px 6px">${shown} question${shown === 1 ? '' : 's'} on the test. ${D.level === '3' ? 'Written answers, graded by a manager.' : (D.level === '4' ? '90' : '80') + '% to pass.'}${D.level === 'coffee' ? ' Questions about the current coffees are added from the Coffee Lineup.' : ''}</p>`
+        : '';
+  const list = groups
+    .map((g) => {
+      const checks = k === 'g' ? (D.rows.c || []).filter((r) => r.v[1].trim() === g) : [];
+      const ren = TE.ren === g ? `<form class="stack" data-form="te-ren" onsubmit="return false" style="padding:12px 14px"><label class="f">New name<input name="name" maxlength="200" value="${esc(g)}"></label><div class="btns"><button class="btn go" data-te="dorename">Rename</button><button class="btn" data-te="norename">Cancel</button></div></form>` : '';
+      return `<div style="display:flex;align-items:baseline;gap:10px"><h2 style="flex:1">${esc(g)}</h2>${M && !ren ? `<button class="linkbtn sub" data-te="rename" data-g="${esc(g)}">Rename</button>` : ''}</div>
+        <div class="card">${ren}${rows.filter((r) => r.v[TE_G[k]].trim() === g).map((r) => row(k, r)).join('')}${checks.map((r) => row('c', r)).join('')}</div>
+        <div class="btns" style="margin:-4px 0 14px"><button class="btn sm" data-te="new" data-k="${k}" data-g="${esc(g)}">＋ ${k === 'q' ? 'Question' : k === 'g' ? 'Section' : 'Skill'}</button>${k === 'g' ? `<button class="btn sm" data-te="new" data-k="c" data-g="${esc(g)}">＋ Check question</button>` : ''}</div>`;
+    })
+    .join('');
+  const shared = V !== 'skills' && M ? '<p class="sub">Tests and study guides are shared by every location. The skill checklist is only for this shop.</p>' : '';
+  return `${seg}${intro}${teChangesHtml()}${pick}${count}<div ${TE.busy ? 'style="opacity:.5;pointer-events:none"' : ''}>${list || `<div class="card"><div class="empty">${V === 'tests' && !D.level ? 'You can edit a test once you’ve passed it yourself.' : 'Nothing here yet.'}</div></div>`}</div>
+    ${list && k !== 'q' ? `<button class="btn" data-te="newgroup" data-k="${k}">＋ New ${k === 'g' ? 'chapter' : 'section'}</button>` : ''}${shared}`;
+}
+/** Opens a row (r), a blank one (r null), or a Lead's proposed version (decide). */
+function teEdit(k, r, v, decide) {
+  TE.edit = { k, r: r ? r.r : 0, was: r ? r.v.slice() : null, v: v.slice(), why: '', touched: false, decide: decide || '' };
+  if (k === 'g') {
+    SETUP.tab = { te: true, mgr: TE.d.mgr, tab: 'Study guides', name: teName(v[0]), group: 1, title: 3, md: true, rows: TE.d.rows.g || [], tokens: Object.keys(TE.d.esp || {}), tokenVals: TE.d.esp || {}, cols: [['Guide', 'key'], ['Chapter', 'text'], ['Chapter intro', 'text'], ['Section', 'text'], ['Text', 'md'], ['Order', 'number'], ['Active', 'onoff']] };
+    SETUP.edit = { r: r ? r.r : 'new', v: v.slice() };
+  }
+  window.scrollTo(0, 0);
+  render();
+}
+async function teSend(v, text) {
+  const E = TE.edit;
+  if (!E || TE.busy) return;
+  if (E.k === 'g') {
+    v = v.slice();
+    v[4] = text;
+    E.why = SETUP.edit.why || '';
+  }
+  if (!E.decide && E.was && v.every((x, i) => String(x).trim() === String(E.was[i]).trim())) return toast('Nothing changed');
+  const r = await teCall(E.decide ? 'decide' : 'save', E.decide ? { id: E.decide, ok: '1', v } : { kind: E.k, r: E.r || '', was: E.was, v, note: E.why });
+  if (r) {
+    teCloseEdit();
+    DIRTY_FORMS.forEach((x) => x.indexOf('te-row') >= 0 && DIRTY_FORMS.delete(x));
+    window.scrollTo(0, 0);
+    if (r.mgr && (E.k === 's' || E.decide)) refresh();
+  }
+  render();
+}
+document.addEventListener('input', (e) => {
+  const t = e.target,
+    E = TE.edit;
+  if (!E || !t.matches) return;
+  if (t.matches('[data-tef]')) {
+    E.v[+t.dataset.tef] = t.value;
+    E.touched = true;
+  } else if (t.matches('[data-tewhy]')) E.why = t.value;
+});
+document.addEventListener('change', async (e) => {
+  const t = e.target,
+    E = TE.edit;
+  if (!t.matches) return;
+  if (t.matches('[data-televel]')) {
+    TE.level = t.value;
+    TE.ren = '';
+    await teCall('load');
+    return render();
+  }
+  if (!E) return;
+  if (t.matches('[data-teon]')) {
+    E.v[TE_ON[E.k]] = t.checked ? 'TRUE' : 'FALSE';
+    E.touched = true;
+  } else if (t.matches('[data-terec]')) {
+    E.v[8] = E.v[8].replace(/^(yes|off)/i, t.checked ? 'Yes' : 'Off');
+    E.touched = true;
+    render();
+  }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-te]');
+  if (!b || !data) return;
+  e.preventDefault();
+  if (TE.busy) return;
+  const d = b.dataset,
+    D = TE.d,
+    E = TE.edit,
+    change = (id) => D.changes.find((c) => c.id === id);
+  switch (d.te) {
+    case 'reload':
+      teReset();
+      return render();
+    case 'view':
+      TE.view = d.v;
+      TE.ren = '';
+      await teCall('load');
+      return render();
+    case 'back':
+      if (teDirty() && !confirm('Leave without saving?')) return;
+      teCloseEdit();
+      window.scrollTo(0, 0);
+      return render();
+    case 'edit': {
+      const r = (D.rows[d.k] || []).find((x) => String(x.r) === d.r);
+      return r && teEdit(d.k, r, r.v);
+    }
+    case 'new':
+    case 'newgroup': {
+      let g = d.g || '';
+      if (d.te === 'newgroup') {
+        g = (prompt('Name of the new ' + (d.k === 'g' ? 'chapter' : 'section') + ':') || '').trim();
+        if (!g) return;
+        if (D.rows[d.k].some((r) => r.v[TE_G[d.k]].trim().toLowerCase() === g.toLowerCase())) return toast('There is already one called ' + g);
+      }
+      const v = Array({ q: 11, g: 7, c: 9, s: 4 }[d.k]).fill('');
+      if (d.k !== 's') v[0] = D.level;
+      v[TE_G[d.k]] = g;
+      if (TE_ON[d.k] >= 0) v[TE_ON[d.k]] = 'TRUE';
+      return teEdit(d.k, null, v);
+    }
+    case 'save':
+      return teSend(E.v);
+    case 'remove': {
+      if (!confirm('Remove “' + E.was[1] + '” from the skill checklist?' + (D.mgr ? '' : ' A manager has to approve it.'))) return;
+      const r = await teCall('remove', { kind: 's', r: E.r, was: E.was, note: E.why });
+      if (r) teCloseEdit();
+      if (r && r.mgr) refresh();
+      return render();
+    }
+    case 'move': {
+      if (teDirty() && !confirm('Move it without saving your other changes?')) return;
+      const r = await teCall('move', { kind: E.k, r: E.r, was: E.was, dir: d.dir });
+      if (r) {
+        const x = (r.rows[E.k] || []).find((y) => y.r === E.r),
+          G = (r.rows[E.k] || []).filter((y) => x && y.v[TE_G[E.k]] === x.v[TE_G[E.k]]);
+        if (x) toast('Now ' + (G.indexOf(x) + 1) + ' of ' + G.length + ' in ' + x.v[TE_G[E.k]]);
+        if (x) return teEdit(E.k, x, x.v);
+      }
+      return render();
+    }
+    case 'rename':
+      TE.ren = d.g;
+      return render();
+    case 'norename':
+      TE.ren = '';
+      return render();
+    case 'dorename': {
+      const r = await teCall('rename', { kind: D.view === 'tests' ? 'q' : D.view === 'guides' ? 'g' : 's', from: TE.ren, to: b.closest('form').elements.namedItem('name').value.trim() });
+      if (r) TE.ren = '';
+      if (r && D.view === 'skills') refresh();
+      return render();
+    }
+    case 'approve':
+    case 'deny': {
+      let reply = '';
+      if (d.te === 'deny') {
+        reply = prompt("Don't approve it? You can add a note for " + first(change(d.id).from) + ':', '');
+        if (reply === null) return;
+      }
+      const r = await teCall('decide', { id: d.id, ok: d.te === 'approve' ? '1' : '0', reply });
+      if (r && d.te === 'approve') refresh();
+      return render();
+    }
+    case 'tweak': {
+      const c = change(d.id);
+      if (c.kind === 'g' || c.kind === 'c') {
+        // the chapter list comes from that guide
+        if (TE.view !== 'guides' || TE.level !== c.v[0]) {
+          TE.view = 'guides';
+          TE.level = c.v[0];
+          if (!(await teCall('load'))) return render();
+        }
+      } else if (TE.view !== (c.kind === 's' ? 'skills' : 'tests') || (c.kind === 'q' && TE.level !== c.v[0])) {
+        TE.view = c.kind === 's' ? 'skills' : 'tests';
+        if (c.kind === 'q') TE.level = c.v[0];
+        if (!(await teCall('load'))) return render();
+      }
+      return teEdit(c.kind, c.was ? { r: c.r, v: c.was } : null, c.v, c.id);
+    }
+    case 'withdraw':
+      await teCall('withdraw', { id: d.id });
+      return render();
+  }
+});
+
 /* ===== Training tab =====
    Study & tests: the test portal (study guides and tests), signed in. Everything else lives here and on this app's
    server (Training.gs): the Employee Manual, Resources, Forms and the Lead/Manager dashboards. */
@@ -9604,9 +9979,10 @@ function trPillsHtml() {
   const subs = [['skills', 'Checklist', 'training'], ['study', 'Study & tests', 'tests'], ['manual', 'Manual', 'manual'], ['res', 'Resources', 'library'], ['forms', 'Forms', '']]
     .concat(lead() ? [['lead', 'Lead', 'library']] : [])
     .concat(can('train') ? [['dash', 'Progress', 'progress']] : [])
-    .filter(([k, , f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)));
+    .concat(teCan() ? [['edit', 'Edit', 'training']] : [])
+    .filter(([k, , f]) => k === 'edit' || (k === 'forms' ? on('hr') || on('foodhandler') : on(f)));
   const H = TRN.home || {},
-    n = { res: trToSign().res, lead: trToSign().lead, skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0) };
+    n = { res: trToSign().res, lead: trToSign().lead, skills: can('train') ? ((data.training || {}).active || []).length : 0, manual: H.manual && !H.manual.acked ? 1 : 0, forms: (H.docs || []).length + (H.food && !H.food.onFile ? 1 : 0), edit: teWait() };
   return `<div class="seg trseg">${subs.map(([k, l]) => `<button data-trsub="${k}" aria-pressed="${TRN.sub === k}">${l}${n[k] ? ' ' + n[k] : ''}</button>`).join('')}</div>`;
 }
 function trDiff(a, b) {
@@ -9623,11 +9999,11 @@ function trAlertHtml() {
 }
 function viewTests() {
   trLoadHome();
-  const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['lead', 'library'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train')) && (k !== 'lead' || lead())).map((x) => x[0]);
+  const okSubs = [['skills', 'training'], ['study', 'tests'], ['manual', 'manual'], ['res', 'library'], ['forms', 'hr'], ['lead', 'library'], ['dash', 'progress']].filter(([k, f]) => (k === 'forms' ? on('hr') || on('foodhandler') : on(f)) && (k !== 'dash' || can('train')) && (k !== 'lead' || lead())).map((x) => x[0]).concat(teCan() ? ['edit'] : []);
   if (TRN.doc && TRN.res && /^(res|lead)$/.test(TRN.sub)) TRN.sub = lead() && trLeadPage(TRN.res.resources.find((x) => x.id === TRN.doc.id)) ? 'lead' : 'res'; // an open page shows under its own tab
   if (!TRN.sub || okSubs.indexOf(TRN.sub) < 0) TRN.sub = okSubs[0] || '';
   if (!TRN.sub) return '<h1>Training</h1><div class="card"><div class="empty">Training is turned off for this shop.</div></div>';
-  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'lead' ? trLeadView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'dash' && can('train') ? (TRN.g ? gradeView() : gradeCard() + testResultsCard() + testAccCard() + trDashView()) : trStudyView();
+  const body = TRN.sub === 'skills' ? trSkillsView() : TRN.sub === 'manual' ? trManualView() : TRN.sub === 'res' ? trResView() : TRN.sub === 'lead' ? trLeadView() : TRN.sub === 'forms' ? trFormsView() : TRN.sub === 'edit' ? viewTrEdit() : TRN.sub === 'dash' && can('train') ? (TRN.g ? gradeView() : gradeCard() + testResultsCard() + testAccCard() + trDashView()) : trStudyView();
   setTimeout(trAfter, 0);
   return `<div class="trhub"><h1>Training ${levelPill(data.me.name)}</h1>${trPillsHtml()}${trAlertHtml()}${body}</div>`;
 }
@@ -10152,6 +10528,7 @@ document.addEventListener('click', async (e) => {
   if (d.trsub) {
     if (TRN.g && !TRN.g.loading && gTimer) gradeSave(false).catch((err) => toast('Not saved – ' + err.message));
     TRN.g = null;
+    if (d.trsub === 'edit') teReset();
     TRN.sub = d.trsub;
     TRN.manGo = d.man || ''; // a search result opens the manual at that section
     TRN.doc = null;
@@ -13964,12 +14341,14 @@ function nlFind() {
     ${group('Manage', !mgr() ? [] : [
       finCan() && nlRow('data-more="fin"', 'numbers', 'Financial'),
       nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
+      teCan() && nlRow('data-tab="tests" data-trsub="edit"', 'tests', 'Edit tests and training', teWait() || ''),
       !roX() && mlOn() && more('miles', 'Mileage'),
     ])}
     ${group('Lead tools', !L ? [] : [
       !roX() && mlOn() && more('miles', 'Mileage'),
       qbUse() && nlRow('data-more="books"', 'expense', 'Log an expense'),
       can('train') && on('progress') && nlRow('data-tab="tests" data-trsub="dash"', 'tests', 'Training progress'),
+      teCan() && nlRow('data-tab="tests" data-trsub="edit"', 'tests', 'Edit tests and training'),
       payCan() && nlRow('data-more="pay"', 'numbers', 'Payroll'),
       mgrCan('team') && nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
       repOn() && nlRow('data-more="reports"', 'numbers', 'Reports'),

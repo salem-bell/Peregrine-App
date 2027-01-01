@@ -147,6 +147,14 @@ server refuses a signature for any other wording. Signed copies are PDFs in the 
 grade, places to improve and the manager's note. Never add item scores, evaluators or unshared results to it. Leads are scored on `EV_LEAD_ITEMS_` (ids start with `L`) by managers only, and one evaluator is enough for them. A row on *Evaluation results* with 0 evaluators is a month a manager credited from before evaluations began: it counts for levels, and nobody is shown a score for it. Leads get only their
 own scores; managers get everything. Off until a manager taps Start (Script property `EVALS`).
 
+### Editing tests and training
+**Training › Edit (5.77+).** `backend/TestEdit.gs` + the `te…` functions in app.js (`viewTrEdit()`). Tests and study guides are the *Test questions*, *Study guides* and *Study checks*
+tabs of the test results sheet (shared by every shop that points at it); the skill checklist is the shop's own *Training items* tab. The first time someone opens it, the server asks the
+test portal (`?do=fill`) to copy its built-in content onto those tabs; `?do=fresh` after each save makes the portal show the edit right away. Managers save directly. Leads need the
+`testEdit` permission and only ever send a change; `teDecide_` is the one place a Lead's change is written. A Lead can open only tests they've passed (`teOpen_`), because the editor shows
+the answers. Every change is a row on *Training changes* with the before and after. Text columns are forced to plain text, or Sheets turns "18%" into 0.18. The portal grades each test
+against the exact questions it handed out (`keepTest_`), so an edit never hits someone mid-test.
+
 ### Shared ticks
 **Shared ticks (server 5.75+):** `ticks_()` returns only today's checklist ticks and finished prep. Quick saves carry it back when the app sends `ticks: 1`, and the app asks for it every 10 s while a list is showing (`pullTicks()`), then lays it over any older full load (`applyTicks()`). Ticks and the opener's closing note (`cfSend()`) are kept on the device and re-sent until the server has them; `cid` makes sure a note posts once.
 
