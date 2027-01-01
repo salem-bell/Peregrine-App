@@ -682,6 +682,7 @@ const RO_OFF_ = [
   'hr',
   'foodhandler',
   'resources',
+  'todo', // it has its own projects
 ];
 /** Café parts that don't exist at the roastery: always off there, and not listed in Master admin. Payroll, QuickBooks and Documents
     start off too, but stay in the list for when they're wanted. */

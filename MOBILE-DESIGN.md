@@ -39,6 +39,7 @@ A shop with its own brand color gets all of these worked out from that color in 
 - Everyone but Managers has one tile on Today, `flightCard`, in both looks: Today's Flightpath (Today's essentials in other shops). It opens `viewFlight`. Staff can log dial-ins and see today's; the full log is for Leads and Managers.
 - Managers have two buttons on Today, `nlQuick`: On the bar (recipes, checklists, inventory, dial-in log) and Team (tools, announcements, training; Managers also get requests, time sheets, financial, team and sign-in codes). Lists are in `nlHubs`.
 - Anything in those menus, and every schedule page, must also be in Find (`nlFind`). `data-schedgo` opens one part of the Schedule tab.
+- To-dos: what's due is on Today (`todoCard`); To-do and Projects are tiles in Manage and rows in Find, and sit under Lists in the computer's menu. A chat message or a handoff can be made into a to-do where it's read.
 - Trainee and Level I (`underL2`): `trainRow` is the second line of the Flightpath tile in both looks, and training is first in Find.
 
 ## Manager pages on a phone

@@ -30,7 +30,7 @@ const REPORTS_ = [
   ['audit', 'Audit log', 'Every change made through the app', 'Admin'],
   ['raw', 'Raw data (any tab)', 'A whole tab exactly as stored, for anything not listed above', 'Admin'],
 ];
-const REPORT_HIDE_TABS_ = ['Push', 'Held notifications', 'Reminder log', 'Chat reads', 'Start Here'];
+const REPORT_HIDE_TABS_ = ['Push', 'Held notifications', 'Reminder log', 'Chat reads', 'Start Here', 'To-dos'];
 const REPORT_MAX_ROWS_ = 20000,
   REPORT_PDF_ROWS_ = 2500;
 

@@ -158,6 +158,13 @@ against the exact questions it handed out (`keepTest_`), so an edit never hits s
 ### Shared ticks
 **Shared ticks (server 5.75+):** `ticks_()` returns only today's checklist ticks and finished prep. Quick saves carry it back when the app sends `ticks: 1`, and the app asks for it every 10 s while a list is showing (`pullTicks()`), then lays it over any older full load (`applyTicks()`). Ticks and the opener's closing note (`cfSend()`) are kept on the device and re-sent until the server has them; `cid` makes sure a note posts once.
 
+### To-dos and projects
+**Shops only (server 5.78+), feature switch `todo`.** `backend/Todo.gs` + the `td…` / `pj…` functions in app.js (`viewTodo()`, `todoCard()` on Today). Tabs: *To-dos*, *Shop projects*, *Project updates*,
+made on first use. Data is the `todo` section of `state_()`, built per person: a to-do someone writes for themselves outside a project goes to nobody else, managers included (*To-dos* is also left out of Reports › Raw data).
+Managers, and Leads with the `projects` permission, start projects and give to-dos to others. Staff get the pages once there's something in them. The app makes the IDs, so every save but `pjNote` is safe to send twice (`RETRY_ACTS`).
+`TD.patch` shows a change until the server's copy has it. Ticking a repeating to-do writes the next one, with an ID the app sends; undoing takes it back. `todoTick_()` sends one notification a morning to anyone with something due.
+The roastery keeps its own projects (Roastery.gs); `todo` is off there.
+
 ### Barista levels
 `backend/Levels.gs` + the `lv…` functions in app.js (`viewPath()`). Titles (server 5.74+): Trainee, Junior Barista (Level I), Barista (II), Senior Barista (III), Mentor Barista (IV), Coffee Specialist (V). The last three are awards on the *Level awards* tab;
 Coffee Master is worked out (Lead + Coffee Specialist). Rows saved under the old titles still count (`was` in `LV_`). Tests keep their Level names. Leads get level raises too, capped at `lvMax_()` (Levels › Setup, or the *Lead maximum ($/hr)* row in Settings). The path is hidden from the team until a manager shows it

@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.77';
+const VERSION = '5.78';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -176,6 +176,10 @@ const TABS = {
   'Dial-in': ['ID', 'When', 'By', 'Coffee', 'Grind', 'Dose (g)', 'Yield (g)', 'Time (s)', 'Taste / notes'],
   // Tools › Cupping guide: saved score sheets (one row per coffee; Leads and Managers only). Details holds the cup marks; the other columns are for reading.
   Cuppings: ['ID', 'When', 'Cupper', 'Session', 'Coffee', 'Fragrance / aroma', 'Flavor', 'Aftertaste', 'Acidity', 'Body', 'Balance', 'Overall', 'Uniformity', 'Clean cup', 'Sweetness', 'Defects', 'Total', 'Notes', 'Details (do not edit)'],
+  // To-dos and projects (Todo.gs). To-dos people write for themselves are in here too, so this sheet isn't for sharing with the team.
+  'To-dos': ['ID (do not edit)', 'To-do', 'Who', 'Due', 'Priority', 'Project ID', 'Notes', 'Repeats', 'Added by', 'Added', 'Done by', 'Done at', 'Next one (do not edit)'],
+  'Shop projects': ['ID (do not edit)', 'Project', 'Owner', 'People', 'Due', 'What done looks like', 'Waiting on', 'Added by', 'Added', 'Finished'],
+  'Project updates': ['Project ID', 'When', 'Who', 'Update'],
   'Drawer counts': ['ID', 'When', 'Counted by', 'Counted ($)', 'Deposit ($)', 'POS expected ($)', 'Over / short ($)', 'Note', 'Bills (do not edit)'],
   Handoffs: ['ID', 'Date', 'Name', 'Punch ID', 'Ran out or running low', 'Prepped', 'Equipment or issues', 'Note', 'Read by', 'Left at', 'For (next shift)'],
   'Manual acks': ['Name', 'Manual version', 'Signed as', 'Acknowledged'],
@@ -1064,6 +1068,7 @@ const LEAD_PERMS_ = [
   ['prep', true], // remove anyone's prep requests
   ['train', true], // Level I training checklists and the Progress dashboard
   ['cup', true], // cupping records
+  ['projects', false], // start projects and give to-dos to other people (everyone keeps their own to-dos)
   ['channels', true], // create and edit chat channels
   ['labor', true], // labor now: who is on the clock and today's running total (no wages)
   ['timeView', false], // time sheets: everyone's punches and hours (no wages)
@@ -1314,10 +1319,11 @@ const SECTIONS_ = {
   drawer: ['Drawer counts', 'Settings'],
   cup: ['Cuppings'],
   tips: ['Tip pool', 'Time clock', 'Shifts', 'Users', 'Settings'],
+  todo: ['To-dos', 'Shop projects', 'Project updates'],
 };
 /** The feature switch behind each section of the app's data (sections not listed are core). */
-const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools', tips: 'payroll' };
-const SLIM_SKIP_ = ['lists', 'news', 'clock', 'prep', 'chat', 'links', 'recipes', 'tips'];
+const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools', tips: 'payroll', todo: 'todo' };
+const SLIM_SKIP_ = ['lists', 'news', 'clock', 'prep', 'chat', 'links', 'recipes', 'tips', 'todo'];
 function secVersion_(name, me, today) {
   const P = perms_(me);
   return [VERSION, name, me.id, me.role, LEAD_PERM_KEYS_.map((k) => (P[k] ? 1 : 0)).join(''), today, Math.floor(Date.now() / 9e5), gen_('*')]
@@ -1699,6 +1705,7 @@ function state_(ss, me, slim, have) {
     out.espOverride = rv_(ss, 'Settings').some((r) => String(r[0]).trim() === 'Lead override margin') ? setting_(ss, 'Lead override margin') : '2 sec, 2 g';
   }
   if (want('cup')) out.cuppings = P.cup ? cuppingsFor_(ss) : []; // cupping records: Leads and Managers only
+  if (!isShop && want('todo')) out.todo = todoFor_(ss, me); // to-dos and projects, only what this person may see (Todo.gs)
   if (want('drawer')) {
     out.drawer = drawerFor_(ss, me);
     out.drawerBase = Number(setting_(ss, 'Drawer starting cash') || 200) || 200;
@@ -1990,6 +1997,7 @@ function act_(ss, me, p, touched) {
     return n;
   };
 
+  if (/^(tdSave|tdTick|tdDel|pjSave|pjNote|pjDone|pjDel)$/.test(A)) return todoAct_(ss, me, A, p, tab, today, audit);
   switch (A) {
     case 'check': {
       // tick or untick a checklist task (today only)
@@ -3614,7 +3622,7 @@ function act_(ss, me, p, touched) {
       if (i < 0) return;
       const P = Object.assign(pushPrefs_(v[i]), {});
       if (/^(all|direct|off)$/.test(String(p.msg || ''))) P.msg = String(p.msg);
-      ['schedule', 'prep', 'remind', 'news', 'active'].forEach((k) => {
+      ['schedule', 'prep', 'remind', 'news', 'active', 'todo'].forEach((k) => {
         if (p[k] === '1' || p[k] === '0') P[k] = p[k] === '1';
       });
       if (p.dnd !== undefined) {
@@ -5268,6 +5276,11 @@ function sendShiftReminders() {
     console.warn('evaluations: ' + e);
   }
   try {
+    todoTick_(ss); // to-dos due today
+  } catch (e) {
+    console.warn('to-dos: ' + e);
+  }
+  try {
     prTick_(ss); // promotions coming up
   } catch (e) {
     console.warn('promotions: ' + e);
@@ -5421,6 +5434,7 @@ function pushPrefs_(r) {
     remind: true,
     news: true,
     active: true,
+    todo: true,
     night: '',
     before: 0,
     morning: '',
@@ -5455,7 +5469,7 @@ function prefsCell_(P) {
     'msg=' +
     P.msg +
     ';' +
-    ['schedule', 'prep', 'remind', 'news', 'active'].map((k) => k + '=' + (P[k] ? 1 : 0)).join(';') +
+    ['schedule', 'prep', 'remind', 'news', 'active', 'todo'].map((k) => k + '=' + (P[k] ? 1 : 0)).join(';') +
     (P.night ? ';night=' + P.night : '') +
     (P.morning ? ';morning=' + P.morning : '') +
     (P.before ? ';before=' + P.before : '') +
@@ -8138,6 +8152,7 @@ const FEATURES_ = [
   ['cupping', 'Cupping records', 'Save cupping score sheets and download them as PDFs (Leads and Managers)', true, 'Shift'],
   ['chat', 'Messages', 'Channels, groups and direct messages', true, 'Team'],
   ['news', 'Announcements', 'Posts with must-acknowledge', true, 'Team'],
+  ['todo', 'To-dos and projects', 'Personal to-dos, projects with owners and due dates, and to-dos given to the team', true, 'Team'],
   ['recipes', 'Recipes', 'The recipe book and bar mode', true, 'Menu'],
   ['recipeAlerts', 'Recipe change alerts', 'Tell everyone when a recipe changes', true, 'Menu'],
   ['resources', 'Documents', 'Links and files from the Links tab', true, 'Training'],
@@ -8189,6 +8204,7 @@ const ACTION_FEATURE_ = {
   saveRecipe: 'recipes', showRecipe: 'recipes', delRecipe: 'recipes',
   trainStart: 'training', trainCheck: 'training', trainEdit: 'training', trainFile: 'training', trainDelete: 'training',
   dialIn: 'dialin', dialAsk: 'dialin', drawerCount: 'drawer', saveCupping: 'tools', delCupping: 'tools',
+  tdSave: 'todo', tdTick: 'todo', tdDel: 'todo', pjSave: 'todo', pjNote: 'todo', pjDone: 'todo', pjDel: 'todo',
 };
 function needFeature_(k) {
   if (k && !feat_(k)) throw new Error('That part of the app is turned off for this shop');

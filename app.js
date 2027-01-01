@@ -607,6 +607,7 @@ const SECTION_FIELDS = {
   drawer: ['drawer', 'drawerBase'],
   cup: ['cuppings'],
   tips: ['tips'],
+  todo: ['todo'],
 };
 const haveNow = () => (data && data.v && data.me ? data.v : undefined);
 let HIST = { key: '', from: '', shifts: [], punches: [], tips: {} },
@@ -706,7 +707,7 @@ setInterval(() => {
   if (every && Date.now() - ticksAt >= every) pullTicks();
 }, 2000);
 /* Ticks that haven't reached the Sheet yet are kept on the device and sent again: a busy Sheet or bad wifi used to drop them. */
-const RETRY_ACTS = /^(check|donePrep)$/,
+const RETRY_ACTS = /^(check|donePrep|td(Save|Tick|Del)|pj(Save|Done|Del))$/, // safe to send twice
   RETRY_MAX = 12;
 let unsentT = 0,
   lostAct = false; // something other than a tick failed alongside: check with the Sheet once the ticks are through
@@ -1262,6 +1263,7 @@ const LEAD_PERMS = [
   ['train', 'Training checklists', 'Check off skills and see team progress', 'Lead tools'],
   ['cup', 'Cupping records', '', 'Lead tools'],
   ['channels', 'Create & edit channels', '', 'Lead tools'],
+  ['projects', 'Projects & team to-dos', 'Start projects and give to-dos to other people', 'Lead tools'],
   ['labor', 'Labor now', "Who's on the clock and today's labor total (no wages)", 'Lead tools'],
   ['timeView', 'See time sheets', "Everyone's punches and hours (no wages)", 'Time sheets'],
   ['punches', 'Fix punches', "Not their own or a manager's", 'Time sheets'],
@@ -1274,9 +1276,9 @@ const LEAD_PERMS = [
 ];
 /** The switches this location has a use for: the roastery leaves out the café's. */
 const leadPermList = () => {
-  if (!ro()) return LEAD_PERMS.filter((x) => (x[0] !== 'miles' || (mlShop() && Number(data.version) >= 5.76)) && (x[0] !== 'testEdit' || teOn()));
+  if (!ro()) return LEAD_PERMS.filter((x) => (x[0] !== 'miles' || (mlShop() && Number(data.version) >= 5.76)) && (x[0] !== 'testEdit' || teOn()) && (x[0] !== 'projects' || tdHas()));
   const f = { prep: 'prep', train: 'training', testEdit: 'training', cup: 'cupping', pay: 'payroll', cogs: 'cogs' };
-  return LEAD_PERMS.filter((x) => x[0] !== 'miles' && (!f[x[0]] || on(f[x[0]]))); // the roastery's leads always have the mileage log
+  return LEAD_PERMS.filter((x) => x[0] !== 'miles' && x[0] !== 'projects' && (!f[x[0]] || on(f[x[0]]))); // the roastery's leads always have the mileage log
 };
 const LEAD_LEGACY = { schedView: 1, schedEdit: 1, news: 1, prep: 1, train: 1, cup: 1, channels: 1, labor: 1 };
 const can = (k) =>
@@ -2070,13 +2072,13 @@ function viewToday() {
     ].filter(Boolean);
     // Every section is its own slot in one free grid: drag it anywhere, and widen it to ⅓, ⅔ or the full width.
     // The default order interleaves "you · the shop · what's waiting" so it starts out like three columns.
-    const NAMES = { line: 'Your shift', clock: 'Time clock', labor: 'Labor', wait: 'Waiting on you', handoff: 'Handoff', sales: 'Sales', ann: 'Announcements', first: 'First week', foryou: 'For you', work: 'Working today', chat: 'Messages', prep: 'Prep', dial: 'Dial-in', lists: 'Lists', mine: 'Your requests' };
+    const NAMES = { todo: 'Your to-dos', line: 'Your shift', clock: 'Time clock', labor: 'Labor', wait: 'Waiting on you', handoff: 'Handoff', sales: 'Sales', ann: 'Announcements', first: 'First week', foryou: 'For you', work: 'Working today', chat: 'Messages', prep: 'Prep', dial: 'Dial-in', lists: 'Lists', mine: 'Your requests' };
     const S = NL() ? {
-      line: nlLine(), wait: mgr() || (lead() && data.unpublished && can('schedEdit')) ? nlNeeds(pendingReq, waitCard) : '', work: mgr() ? nlFloor(today) : workCard,
+      line: nlLine(), todo: todoCard(), wait: mgr() || (lead() && data.unpublished && can('schedEdit')) ? nlNeeds(pendingReq, waitCard) : '', work: mgr() ? nlFloor(today) : workCard,
       foryou: forYouCard(), first: firstWeekCard(), handoff: handoffCard(), lists: listsCard, labor: labor, prep: prep, sales: sales, dial: dialCard(),
       chat: chatCard ? '<h2>Messages</h2>' + chatCard : '', ann: annCard ? '<h2>Announcements</h2>' + annCard : '', mine: mineCard,
     } : {
-      clock: clock, labor: labor, wait: waitCard, handoff: handoffCard(), sales: sales,
+      clock: clock, todo: todoCard(), labor: labor, wait: waitCard, handoff: handoffCard(), sales: sales,
       ann: annCard ? '<h2>Announcements</h2>' + annCard : '', first: firstWeekCard(), foryou: forYouCard(), work: workCard,
       chat: chatCard ? '<h2>Messages</h2>' + chatCard : '', prep: prep, dial: dialCard(), lists: listsCard, mine: mineCard,
     };
@@ -2094,7 +2096,7 @@ function viewToday() {
       kept = (L.order || []).filter((id) => ids.indexOf(id) >= 0),
       fresh = ids.filter((id) => kept.indexOf(id) < 0),
       // a layout saved before "Your shift" existed gets it on top, like the phone, not at the very bottom
-      order = fresh.filter((id) => id === 'line').concat(kept, fresh.filter((id) => id !== 'line')),
+      order = fresh.filter((id) => id === 'line' || id === 'todo').concat(kept, fresh.filter((id) => id !== 'line' && id !== 'todo')),
       W = L.w || {};
     const sec = (id) => {
       const z = dashSize(L, id),
@@ -2116,7 +2118,7 @@ function viewToday() {
   return `<h1>${hi}, ${esc(first(d.me.name))}</h1>
     ${search}
     ${expense}
-    ${hints}${clock}${flightCard()}${handoffCard()}${firstWeekCard()}${forYouCard()}${labor}${sales}${prep}${flightOn() ? '' : dialCard()}
+    ${hints}${clock}${flightCard()}${todoCard()}${handoffCard()}${firstWeekCard()}${forYouCard()}${labor}${sales}${prep}${flightOn() ? '' : dialCard()}
     ${annCard}
     ${chatCard}
     ${workCard}
@@ -3436,7 +3438,7 @@ function viewConversation() {
         acks = m.acks || [];
       const meta =
         chat.meta === m.id && !chat.sel
-          ? `<div class="meta ${mine ? 'me' : ''}">${timeOf(m.at)}${v3() && real ? ` · <button class="lnk" data-reply="${esc(m.id)}">Reply</button>` : ''}${m.text ? ` · <button class="lnk" data-copymsg="${esc(m.id)}">Copy</button>` : ''}${chat.canEdit && mine && real && liveFeat('edit') && (m.text || m.photo) ? ` · <button class="lnk" data-editmsg="${esc(m.id)}">Edit</button>` : ''}${v3() && real && !mine ? ` · <button class="lnk" data-mack="${esc(m.id)}">${m.ackMine ? 'Remove 👍' : '👍'}</button>` : ''}${mgr() && real ? ` · <button class="lnk" data-delmsg="${esc(m.id)}">Delete</button> · <button class="lnk" data-selmsg="${esc(m.id)}">Select</button>` : ''}</div>`
+          ? `<div class="meta ${mine ? 'me' : ''}">${timeOf(m.at)}${v3() && real ? ` · <button class="lnk" data-reply="${esc(m.id)}">Reply</button>` : ''}${m.text ? ` · <button class="lnk" data-copymsg="${esc(m.id)}">Copy</button>${lead() && tdOn() && real ? ` · <button class="lnk" data-td="msg" data-k="${esc(m.id)}">To-do</button>` : ''}` : ''}${chat.canEdit && mine && real && liveFeat('edit') && (m.text || m.photo) ? ` · <button class="lnk" data-editmsg="${esc(m.id)}">Edit</button>` : ''}${v3() && real && !mine ? ` · <button class="lnk" data-mack="${esc(m.id)}">${m.ackMine ? 'Remove 👍' : '👍'}</button>` : ''}${mgr() && real ? ` · <button class="lnk" data-delmsg="${esc(m.id)}">Delete</button> · <button class="lnk" data-selmsg="${esc(m.id)}">Select</button>` : ''}</div>`
           : '';
       const quote = m.reply
         ? `<button type="button" class="quote" data-jump="${esc(m.reply.id)}"><b>${esc(m.reply.from ? (m.reply.from === data.me.name ? 'You' : first(m.reply.from)) : '')}</b><span>${m.reply.photo && !m.reply.text ? '📷 Photo' : esc(m.reply.text)}</span></button>`
@@ -4521,6 +4523,7 @@ function viewPush() {
         )
         .join('')}</div></div>
       ${tog('schedule', 'Schedule', "When a schedule you're on is posted or changed")}
+      ${tdHas() ? tog('todo', 'To-dos', 'When someone gives you one, finishes one of yours, and the morning one is due') : ''}
       ${ro() && !on('prep') ? '' : tog('prep', 'Prep', 'When someone asks your shift to prep something')}
       ${tog('remind', 'Shift reminders', 'At the times you picked under Shift reminders')}
       ${tog('news', 'Announcements', 'New posts from managers and leads')}</div>
@@ -4569,7 +4572,8 @@ document.addEventListener('change', (e) => {
 function goTo(go) {
   go = String(go || '');
   if (!go || !data) return;
-  const [where, arg] = go.split(':');
+  const [where, arg, id] = go.split(':');
+  TD.pj = where === 'more' && arg === 'projects' ? id || '' : '';
   sheet = null;
   viewer = null;
   if (where === 'chat') {
@@ -9215,6 +9219,12 @@ function searchIndex() {
   if (on('chat')) (data.people || []).filter((p) => p.id !== data.meId).forEach((p) => idx.push({ w: 'Message', t: p.name, x: p.role, a: `data-dm="${esc(p.id)}" data-dmname="${esc(p.name)}"` }));
   (data.announcements || []).forEach((a) => idx.push({ w: 'Announcement', t: a.title, x: a.message, a: 'data-more="news"' }));
   if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: hoCan() ? 'data-more="handoffs"' : 'data-tab="today"' }));
+  if (tdOn()) {
+    idx.push({ w: 'Go to', t: 'My to-dos', x: 'to do todo task list reminder', a: 'data-more="todo"' });
+    if (pjOn()) idx.push({ w: 'Go to', t: 'Projects', x: 'project management plan steps', a: 'data-more="projects"' });
+    tdProjects().forEach((p) => idx.push({ w: p.done ? 'Finished project' : 'Project', t: p.name, x: [p.goal, p.owner, p.wait].join(' '), a: `data-td="pj" data-k="${esc(p.id)}"` }));
+    tdTasks().filter((t) => !t.done).forEach((t) => idx.push({ w: 'To-do · ' + (t.who === data.me.name ? 'Yours' : first(t.who)), t: t.t, x: [t.note, (tdProj(t.proj) || {}).name].join(' '), a: `data-td="edit" data-k="${esc(t.id)}"` }));
+  }
   (data.links || []).forEach((l) => idx.push({ w: 'Document', t: l.name, x: l.tier || '', a: `data-tr="doclink" data-id="${esc(l.id)}"` }));
   [['Requests', 'requests', 'request time off swap cover open shift pick up', 'requests'], ['Availability', 'avail', 'availability days', 'availability'], [mgr() ? 'Time sheets' : 'My time', 'time', 'hours pay timecard punches', 'timeclock'], ['Dial-in log', 'dialin', 'espresso grind dose yield dial in', 'dialin'], ['Handoffs', 'handoffs', 'shift handoff ran out low prepped equipment issues next shift', 'handoff'], ['Drawer count', 'drawer', 'drawer count cash deposit close', 'drawer'], ['Tools', 'tools', 'calculator coffee strength brew ratio tds extraction refractometer batch cold brew flavor wheel tasting notes cupping score cupping records pdf drawer deposit bills unit converter grams ounces dial in sour bitter', 'tools'], ['Reminders', 'reminders', 'notifications email shift reminders', ''], ...(payCan() ? [['Payroll', 'pay', 'payroll pay tips tip pool tip out wages timesheet top-up reimbursements', 'payroll']] : [])].filter((x) => (!x[3] || on(x[3])) && !(staffOnly() && /^handoffs$/.test(x[1]))).forEach(([t, k, x]) => idx.push({ w: 'App', t, x, a: `data-more="${k}"` }));
   if (on('schedule') && !shop()) {
@@ -9301,7 +9311,7 @@ function hoItem(h) {
     )}</div>`;
   const readBy = h.readers && h.readers.length ? `<div class="row"><div class="txt sub">Read by ${h.readers.map((n) => esc(first(n))).join(', ')}</div></div>` : '';
   return `<div class="card hoitem"><div class="row"><img class="trmark" src="${esc(brand().mark)}" alt=""><div class="txt"><b>${h.mine ? 'Your handoff' : 'From ' + who}</b><div class="sub">${when}${forTxt ? ' · ' + forTxt : ''}</div></div>${h.read ? `<button class="btn sm" data-hotoggle="${esc(h.id)}">Hide</button>` : `<button class="btn sm go" data-horead="${esc(h.id)}">Got it</button>`}</div>
-      ${part('Ran out or running low', h.low)}${part('Prepped', h.prepped)}${part('Equipment or issues', h.issues)}${part('Note', h.note)}${readBy}</div>`;
+      ${part('Ran out or running low', h.low)}${part('Prepped', h.prepped)}${part('Equipment or issues', h.issues)}${part('Note', h.note)}${readBy}${lead() && tdOn() && (h.issues || h.low) ? `<div class="row"><button type="button" class="btn sm" data-td="ho" data-k="${esc(h.id)}">Make a to-do</button></div>` : ''}</div>`;
 }
 /** Today: handoffs from the last day – unread ones open, read ones folded to one line. */
 function handoffCard() {
@@ -11688,7 +11698,7 @@ const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me
 const mgrTab = () => !!data && !shop() && (mgr() || leadOnly());
 // Leads' own tools open in the Lead tab too
 const LEAD_KEYS = ['handoffs', 'dialin', 'drawer', 'books', 'evals', 'path'];
-const mgrOwns = (k) => mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0));
+const mgrOwns = (k) => (TD_PAGE.test(k) ? !wide() && mgr() : mgrTab() && ((MGR_KEYS.indexOf(k) >= 0 && mgrCan(k)) || (leadOnly() && LEAD_KEYS.indexOf(k) >= 0))); // to-dos have their own place in the computer's menu
 const tabName = () => (NL() && !wide() ? (mgr() ? 'Manage' : 'Find') : mgr() ? 'Manager' : 'Lead');
 const repCan = () => mgrCan('reports') && Number(data.version) >= 5.28;
 const repOn = () => repCan() && on('reports'); // the Reports screen itself (Master admin can turn it off; Financial still runs its reports)
@@ -11707,6 +11717,9 @@ function viewMgr() {
     books: () => (qbUse() ? viewBooks() : viewMgrHub()),
     numbers: () => (mgr() ? viewNumbers() : viewMgrHub()),
     miles: () => (mlOn() ? mlView() : viewMgrHub()),
+    todo: () => viewTodo('todo'),
+    projects: () => viewTodo('projects'),
+    teamtodo: () => viewTodo('teamtodo'),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     evals: () => (evCan() ? viewEvals() : viewMgrHub()),
     path: () => (lvCan() ? viewPath() : viewMgrHub()),
@@ -11715,7 +11728,7 @@ function viewMgr() {
   };
   if (!views[moreView]) return viewMgrHub();
   const html = views[moreView](),
-    sibs = moreView === 'miles' || (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
+    sibs = moreView === 'miles' || TD_PAGE.test(moreView) || (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
   return sibs ? html.replace('</h1>', () => '</h1>' + sibs) : html;
 }
 /* ----- Manager pages on a phone (new look): one part of a page at a time instead of one long scroll, and links to the
@@ -11751,7 +11764,7 @@ function mgrGroups() {
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
     ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
-    [roX() ? 'Roastery setup' : 'Shop', [roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], !roX() && mlOn() && ['miles', 'Mileage', 'car'], setupCan() && ['setup', suName(), 'settings'], data.master && ['master', 'Master admin', 'master']]],
+    [roX() ? 'Roastery setup' : 'Shop', [tdOn() && ['todo', 'To-do', 'todo', tdDueN()], pjOn() && ['projects', 'Projects', 'proj'], roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], !roX() && mlOn() && ['miles', 'Mileage', 'car'], setupCan() && ['setup', suName(), 'settings'], data.master && ['master', 'Master admin', 'master']]],
   ]
     .map(([t, xs]) => [t, xs.filter(Boolean)])
     .filter((g) => g[1].length);
@@ -11824,7 +11837,7 @@ function viewMgrHub() {
     (repOn() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
-  const shopRows = (M && !ro() && mlOn() ? item('miles', 'Mileage', 'Trips in the company vehicle') : '') + (setupCan() ? item('setup', suName(), ro() ? 'Profile, wages, schedule, checklists and Drive' : 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
+  const shopRows = (M && tdOn() && !wide() ? item('todo', 'To-do', 'Yours, and the ones you gave out') + item('projects', 'Projects', 'Steps, owners and due dates') : '') + (M && !ro() && mlOn() ? item('miles', 'Mileage', 'Trips in the company vehicle') : '') + (setupCan() ? item('setup', suName(), ro() ? 'Profile, wages, schedule, checklists and Drive' : 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
   const hoN = (data.handoffs || []).filter((h) => !h.read).length;
   const leadRows = M
     ? ''
@@ -13346,6 +13359,9 @@ function viewMore() {
     team: () => (mgr() ? viewTeam() : viewMoreList()),
     pay: () => (payCan() ? viewPay() : viewMoreList()),
     miles: () => (mlOn() ? mlView() : viewMoreList()),
+    todo: () => viewTodo('todo'),
+    projects: () => viewTodo('projects'),
+    teamtodo: () => viewTodo('teamtodo'),
     find: () => (NL() ? nlFind() : viewMoreList()), // a computer's Find, from the side menu (phones have the tab)
     flight: () => (flightOn() ? viewFlight() : viewMoreList()),
     hubbar: () => (NL() && lead() ? nlHubView('hubbar') : viewMoreList()),
@@ -13375,6 +13391,7 @@ function viewMoreList() {
       ${on('news') ? item('news', 'Announcements', '', pill(unreadN)) : ''}
       ${on('timeclock') && !mgrOwns('time') && mgr() ? item('time', mgrCan('time') ? 'Time sheets' : 'My time', mgrCan('time') ? 'Labor by day, week or pay period' : 'Your hours and estimated pay') : ''}
       ${on('requests') && !mgrOwns('requests') ? item('requests', 'Requests', 'Time off, swaps, covers and open shifts', pill(pendN)) : ''}
+      ${tdOn() && !mgr() ? item('todo', 'To-do', 'Your list and projects', pill(tdDueN())) : ''}
       ${on('availability') ? item('avail', 'Availability', "When you can't work") : ''}
       ${dialPage() && !leadOnly() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : ''}
       ${hoCan() && !leadOnly() ? item('handoffs', 'Handoffs', mgr() ? 'Every shift handoff, by day or week' : 'Handoffs for your shifts, last 3 days', pill((data.handoffs || []).filter((h) => !h.read).length)) : ''}
@@ -14278,6 +14295,7 @@ const NL_IC = {
   today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   whole: '<path d="M4 9l1.500-5h13L20 9M5 9v11h14V9M4 9h16M10 20v-6h4v6"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2"/>',
+  todo: '<circle cx="12" cy="12" r="9"/><path d="m8 12.500 3 3 5.500-6"/>',
   proj: '<path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8.500 14l2.500 2.500 4.500-5"/>',
   schedule: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   lists: '<path d="m4 6 1.5 1.5L8 5M4 13l1.5 1.5L8 12M12 6.5h8M12 13.5h8M12 19.5h8M4.5 19.5h3"/>',
@@ -14376,6 +14394,11 @@ function nlFind() {
       on('availability') && more('avail', 'When you can’t work'),
       on('timeclock') && more('time', mgrCan('time') ? 'Time sheets' : 'Your hours and pay'),
     ])}
+    ${group('To-dos and projects', [
+      tdOn() && nlRow('data-more="todo"', 'todo', 'My to-dos', tdDueN() ? tdDueN() + ' due' : ''),
+      pjOn() && nlRow('data-more="projects"', 'proj', 'Projects'),
+      tdOn() && tdGive() && nlRow('data-more="teamtodo"', 'mgr', 'Team to-dos'),
+    ])}
     ${group('Manage', !mgr() ? [] : [
       finCan() && nlRow('data-more="fin"', 'numbers', 'Financial'),
       nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
@@ -14467,6 +14490,7 @@ function viewFlight() {
       lead() && on('inventory') && ['data-tab="inventory"', 'inventory', 'Inventory', 0, 'Count stock'],
       !lead() && on('requests') && ['data-more="requests"', 'requests', 'Time off', 0, 'Swaps and covers'],
       on('tools') && ['data-more="tools"', 'tools', 'Tools', 0, 'Strength, ratios, drawer'],
+      tdOn() && ['data-more="todo"', 'todo', 'To-do', tdDueN(), pjOn() ? 'Yours, and projects' : 'Your list'],
       mlOn() && ['data-more="miles"', 'car', 'Mileage', 0, 'Company vehicle'],
       lead() && on('news') && ['data-more="news"', 'news', 'Announcements', news, news ? news + ' new' : 'From your managers'],
     ].filter(Boolean);
@@ -14617,8 +14641,8 @@ function nlToday(P) {
     top = `<div class="nl-panel"><div class="nl-head"><h1>${day}</h1><button class="iconbtn" data-gsopen aria-label="Search everything">${nlSvg('more')}</button></div>${nlClock(P.next)}</div>`,
     line = nlLine();
   if (mgr())
-    return `${top}${nlQuick()}${nlNeeds(P.pendingReq, P.waitCard)}${forYouCard(true)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
-  return `${top}${flightCard()}${lead() && data.unpublished && can('schedEdit') ? nlNeeds([], '') : ''}${line}${firstWeekCard()}${forYouCard()}${handoffCard()}${P.prep}${line ? '' : P.workCard}${P.labor}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+    return `${top}${nlQuick()}${nlNeeds(P.pendingReq, P.waitCard)}${todoCard()}${forYouCard(true)}${nlFloor(P.today)}${line}${handoffCard()}${P.prep}${dialCard()}${P.listsCard}${P.annCard ? '<h2>Announcements</h2>' + P.annCard : ''}${P.sales}${P.mineCard}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
+  return `${top}${flightCard()}${lead() && data.unpublished && can('schedEdit') ? nlNeeds([], '') : ''}${line}${todoCard()}${firstWeekCard()}${forYouCard()}${handoffCard()}${P.prep}${line ? '' : P.workCard}${P.labor}${P.hints.replace(/<div class="hint"><b>\d+ schedule change[\s\S]*?<\/div><\/div>/, '')}`;
 }
 /** A checklist: what's left on top with the whole row to tap, what's done folded underneath. */
 function nlLists(c, cl, title, rows, hist) {
@@ -14737,7 +14761,7 @@ function nlSide(badge) {
     m = (ok, k, name, n) => ok && btn(`data-more="${k}"`, k, name, tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))), n),
     g = (name, xs) => ((xs = xs.filter(Boolean)), xs.length ? `${name ? `<div class="nl-sg">${name}</div>` : ''}${xs.join('')}` : ''),
     ho = (data.handoffs || []).filter((h) => !h.read).length;
-  return `${g('', [btn('data-tab="today"', 'today', 'Today', tab === 'today' || (tab === 'more' && /^(hub|flight)/.test(moreView)), badge.today), t('schedule'), t('chat'), t('lists'), btn('data-more="find"', 'more', 'Find', tab === 'more' && moreView === 'find')])}
+  return `${g('', [btn('data-tab="today"', 'today', 'Today', tab === 'today' || (tab === 'more' && /^(hub|flight)/.test(moreView)), badge.today), t('schedule'), t('chat'), t('lists'), tdOn() && btn('data-more="todo"', 'todo', 'To-do', tab === 'more' && /^(todo|teamtodo)$/.test(moreView), tdDueN()), pjOn() && btn('data-more="projects"', 'proj', 'Projects', tab === 'more' && moreView === 'projects'), btn('data-more="find"', 'more', 'Find', tab === 'more' && moreView === 'find')])}
     ${roX() ? g('Roastery', [...roX().tabs().filter((x) => /^(whole|cal|proj)$/.test(x[0])).map((x) => btn(`data-tab="${x[0]}"`, x[0], x[1], tab === x[0])), ...roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => btn(`data-more="${p[0]}"`, p[2], p[1], moreView === p[0]))]) : ''}
     ${g(roX() ? 'Coffee' : 'Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
     ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(evCan() && !mgrOwns('evals'), 'evals', 'My evaluations', evN()), m(lvCan() && !mgrOwns('path'), 'path', 'My path'), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
@@ -14808,7 +14832,7 @@ function deskMore() {
     unreadN = (data.announcements || []).filter((a) => !a.read).length;
   const it = (k, n, ic, badge) =>
     `<button data-more="${k}" class="deskonly" ${tab === 'more' && (moreView === k || (k === 'settings' && /^(push|reminders)$/.test(moreView))) ? 'aria-current="page"' : ''}><span class="ic" aria-hidden="true">${nlIc(k, ic)}</span>${n}${badge ? `<span class="n">${badge}</span>` : ''}</button>`;
-  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${on('availability') && !on('schedule') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
+  return `<div class="tabsep deskonly" aria-hidden="true"></div>${on('news') ? it('news', 'Announcements', '⚑', unreadN) : ''}${on('timeclock') && !mgrOwns('time') ? it('time', mgrCan('time') ? 'Time sheets' : 'My time', '⏱') : ''}${on('requests') && !mgrOwns('requests') ? it('requests', 'Requests', '⇄', pendN) : ''}${tdOn() ? it('todo', 'To-do', '☑', tdDueN()) : ''}${pjOn() ? it('projects', 'Projects', '☰') : ''}${on('availability') && !on('schedule') ? it('avail', 'Availability', '◷') : ''}${dialPage() && !leadOnly() ? it('dialin', 'Dial-in log', '◎') : ''}${on('tools') ? it('tools', 'Tools', '⚒') : ''}${hoCan() && !leadOnly() ? it('handoffs', 'Handoffs', '↻', (data.handoffs || []).filter((h) => !h.read).length) : ''}${on('drawer') && !leadOnly() ? it('drawer', 'Drawer count', '$') : ''}
     <div class="tabspacer deskonly" aria-hidden="true"></div>${it('settings', 'Settings', '⚙︎')}${navFoldBtn()}`;
 }
 function setShop(t) {
@@ -14954,6 +14978,7 @@ const navSnap = () => ({
   trainSel,
   trSub: TRN.sub,
   trDoc: TRN.doc ? TRN.doc.id : '',
+  pj: moreView === 'projects' ? TD.pj : '',
   chat: chat.open || '',
   chatName: chat.dmName || '',
 });
@@ -14969,6 +14994,7 @@ const navKey = (n) =>
     n.trainSel,
     n.tab === 'tests' ? n.trSub : '',
     n.trDoc,
+    n.pj,
     n.tab === 'chat' ? n.chat : '',
   ].join('\u0001');
 function navBtn() {
@@ -15030,6 +15056,7 @@ function navBack() {
     editUser = n.editUser;
     tsPerson = n.tsPerson;
     trainSel = n.trainSel;
+    TD.pj = n.pj || '';
     TRN.sub = n.trSub;
     TRN.doc = n.trDoc ? { id: n.trDoc } : null;
     if (chat.open && chat.open !== n.chat) stopChat();
@@ -15062,6 +15089,420 @@ const ro = () => !!(data && data.features && data.features.roastery === true) &&
 let roAsked = false,
   roFail = false; // its screens didn't come: carry on without them, and keep trying
 const roWait = () => ro() && NL() && !window.RO && !roFail;
+/* ---------- To-dos and projects (server 5.78+, backend/Todo.gs) for the shops. The roastery has its own.
+   Three pages: My to-dos, Projects, Team. What someone is owed by today sits on Today (todoCard), and a chat message or a
+   handoff can be turned into a to-do where it's read. The server decides who sees what; a to-do someone writes for
+   themselves is only ever sent to them. ---------- */
+const TD = {
+    pj: '', // the project that's open
+    due: '', // quick add: the day picked
+    just: {}, // ticked off on this visit: stays in its place, crossed out, so a wrong tap is easy to undo
+    at: '', // the page TD.just belongs to
+    show: {}, // lists of finished things that are open
+    patch: {}, // changes still on their way to the server, by ID (null = deleted)
+  },
+  TD_PRI = ['Urgent', 'High', 'Soon'],
+  TD_REP = ['Every day', 'Every week', 'Every 2 weeks', 'Every month'],
+  TD_PAGE = /^(todo|projects|teamtodo)$/;
+const tdId = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 16),
+  tdLaid = (xs) => {
+    const out = (xs || []).filter((x) => TD.patch[x.id] !== null).map((x) => TD.patch[x.id] || x),
+      have = new Set(out.map((x) => x.id));
+    return [out, have];
+  },
+  tdPatched = (xs, kind) => {
+    const [out, have] = tdLaid(xs);
+    Object.keys(TD.patch).forEach((id) => TD.patch[id] && TD.patch[id].kind === kind && !have.has(id) && out.push(TD.patch[id]));
+    return out;
+  },
+  tdTasks = () => tdPatched(data && data.todo && data.todo.tasks, 'td'),
+  tdProjects = () => tdPatched(data && data.todo && data.todo.projects, 'pj'),
+  tdProj = (id) => (id && tdProjects().find((p) => p.id === id)) || null,
+  tdGive = () => mgr() || can('projects'), // start projects, and give to-dos to other people
+  tdHas = () => !!data && !shop() && !ro() && on('todo') && !!data.todo,
+  tdOn = () => tdHas() && (lead() || tdTasks().length > 0 || tdProjects().length > 0), // Staff see it once there's something in it
+  pjOn = () => tdOn() && (tdGive() || tdProjects().length > 0),
+  tdRuns = (p) => !!p && (mgr() || (tdGive() && (p.owner === data.me.name || p.by === data.me.name))),
+  tdEdits = (t) => t.by === data.me.name || (mgr() && (t.who !== t.by || !!t.proj)) || tdRuns(tdProj(t.proj)),
+  tdLive = (t) => !(tdProj(t.proj) || {}).done, // a finished project's leftovers stop asking
+  tdRank = (t) => (t.due || '9999') + (TD_PRI.indexOf(t.pri) < 0 ? 9 : TD_PRI.indexOf(t.pri)) + t.added,
+  tdSort = (a, b) => tdRank(a).localeCompare(tdRank(b)),
+  tdShows = (t) => (!t.done || !!TD.just[t.id]) && tdLive(t),
+  tdMine = () => tdTasks().filter((t) => t.who === data.me.name && tdShows(t)).sort(tdSort),
+  tdOpen = (xs) => xs.filter((t) => !t.done),
+  tdDueN = () => (tdOn() ? tdOpen(tdMine()).filter((t) => t.due && t.due <= T()).length : 0),
+  tdDay = (d) => (d === T() ? 'Today' : d === plus(T(), 1) ? 'Tomorrow' : d === plus(T(), -1) ? 'Yesterday' : shortDay(d)),
+  tdLow = (d) => tdDay(d).replace(/^(To|Ye)/, (x) => x.toLowerCase()), // in the middle of a sentence
+  tdRepTxt = (r) => String(r || '').replace(/ \(\d+\)$/, '');
+
+/** Show a change straight away, send it, and keep showing it until the server's copy has it. Undone if the server says no. */
+function tdSend(action, params, kind, obj) {
+  const id = params.id,
+    mine = obj && Object.assign({}, obj, { kind });
+  if (obj !== undefined) TD.patch[id] = mine;
+  render();
+  return act(action, params).then((r) => {
+    if (TD.patch[id] === mine && obj !== undefined) {
+      if (r && pending > 0 && data && data.todo) {
+        // a newer change is still waiting, so the server's copy isn't on screen yet: fold this one in
+        const k = kind === 'td' ? 'tasks' : 'projects',
+          xs = data.todo[k].filter((x) => x.id !== id);
+        data.todo = Object.assign({}, data.todo, { [k]: mine ? xs.concat(mine) : xs });
+      }
+      delete TD.patch[id];
+    }
+    render();
+    return r;
+  });
+}
+const tdB = (act_, label, k, cls, x) => `<button type="button" class="btn ${cls || ''}" data-td="${act_}" ${k ? `data-k="${esc(k)}"` : ''} ${x || ''}>${label}</button>`;
+
+/* ----- one to-do ----- */
+function tdRow(t, o) {
+  o = o || {};
+  const p = o.inProj ? null : tdProj(t.proj),
+    late = !t.done && t.due && t.due < T(),
+    bits = [
+      t.due && !(o.day && !late) ? `<span class="${late ? 'tdlate' : ''}">${late ? 'Was due ' + tdLow(t.due) : tdDay(t.due)}</span>` : '',
+      o.who ? esc(t.who === data.me.name ? 'You' : first(t.who)) : '',
+      p ? esc(p.name) : '',
+      !o.who && t.by !== data.me.name ? 'From ' + esc(first(t.by)) : '',
+      t.rep ? tdRepTxt(t.rep) : '',
+      t.done && t.done !== t.who ? 'Done by ' + esc(first(t.done)) : '',
+    ].filter(Boolean),
+    ok = t.who === data.me.name || tdEdits(t);
+  return `<div class="tdrow ${t.done ? 'done' : ''}"><button type="button" class="chk ${t.done ? 'on' : ''}" data-td="tick" data-k="${esc(t.id)}" ${ok ? '' : 'disabled'} aria-pressed="${!!t.done}" aria-label="${t.done ? 'Undo' : 'Done'}: ${esc(t.t)}">${t.done ? '✓' : ''}</button>
+    <button type="button" class="tdt" data-td="edit" data-k="${esc(t.id)}"><b>${esc(t.t)}</b>${bits.length ? `<small>${bits.join(' · ')}</small>` : ''}</button>${t.pri && !t.done ? `<span class="pill ${t.pri === 'Urgent' ? 'warn' : ''}">${t.pri}</span>` : ''}</div>`;
+}
+const tdList = (xs, o) => (xs.length ? `<div class="tdl">${xs.map((t) => tdRow(t, o)).join('')}</div>` : '');
+/** Finished ones, folded. */
+function tdDone(key, xs, o, note) {
+  xs = xs.filter((t) => t.done && !TD.just[t.id]).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!xs.length) return '';
+  const up = !!TD.show[key];
+  return `<button type="button" class="tdfold" data-td="show" data-k="${esc(key)}" aria-expanded="${up}"><span>${xs.length} done${note || ''}</span><span aria-hidden="true">${up ? '▾' : '›'}</span></button>${up ? tdList(xs, o) : ''}`;
+}
+
+/* ----- the pages ----- */
+function tdTop(page, right) {
+  const team = tdGive() || tdTasks().some((t) => t.by === data.me.name && t.who !== data.me.name),
+    tabs = [['todo', 'Mine', tdDueN()], pjOn() && ['projects', 'Projects'], team && ['teamtodo', 'Team']].filter(Boolean);
+  return `<div class="nl-panel"><div class="nl-head"><h1>${{ projects: 'Projects', teamtodo: 'Team to-dos' }[page] || 'To-do'}</h1>${right || ''}</div>${tabs.length > 1 ? `<div class="seg tdseg">${tabs.map(([k, n, c]) => `<button type="button" data-more="${k}" aria-pressed="${page === k}">${n}${c ? ' ' + c : ''}</button>`).join('')}</div>` : ''}</div>`;
+}
+function viewTodo(page) {
+  if (!tdOn()) return viewMoreList();
+  const at = page + TD.pj;
+  if (TD.at !== at) {
+    TD.at = at;
+    TD.just = {};
+  }
+  if (page === 'projects' && pjOn()) return TD.pj ? pjView() : pjList();
+  if (page === 'teamtodo') return tdTeam();
+  const xs = tdMine(),
+    t0 = T(),
+    wk = plus(monday(t0), 6),
+    g = (name, f, o) => ((ys) => (ys.length ? `<section><h2>${name}</h2>${tdList(ys, o)}</section>` : ''))(xs.filter(f)),
+    dated = (t) => !!t.due;
+  return `${tdTop('todo')}
+    <div class="tdwrap"><form class="tdq" data-form="tdquick"><div class="tdqr"><input name="t" maxlength="200" autocomplete="off" placeholder="Add a to-do" aria-label="Add a to-do"><button class="btn go">Add</button></div>
+      <div class="tdchips">${[[t0, 'Today'], [plus(t0, 1), 'Tomorrow']].map(([d, n]) => `<button type="button" class="tdchip" data-td="due" data-k="${d}" aria-pressed="${TD.due === d}">${n}</button>`).join('')}<button type="button" class="tdchip" data-td="more">More options</button></div></form>
+    ${xs.length ? '' : '<p class="tdnone">Nothing on your list.</p>'}
+    ${g('Overdue', (t) => dated(t) && t.due < t0)}${g('Today', (t) => t.due === t0, { day: true })}${wk > t0 ? g('This week', (t) => dated(t) && t.due > t0 && t.due <= wk) : ''}${g('Later', (t) => dated(t) && t.due > wk)}${g('No date', (t) => !dated(t))}
+    ${tdDone('mine', tdTasks().filter((t) => t.who === data.me.name), {}, ' in the last 2 weeks')}</div>`;
+}
+function tdTeam() {
+  const xs = tdTasks().filter((t) => t.who !== data.me.name && tdShows(t)).sort(tdSort),
+    who = [...new Set(xs.map((t) => t.who))].sort((a, b) => {
+      const l = (n) => xs.filter((t) => t.who === n && !t.done && t.due && t.due < T()).length;
+      return l(b) - l(a) || a.localeCompare(b);
+    });
+  return `${tdTop('teamtodo', tdGive() ? tdB('give', 'Give one', '', 'go') : '')}<div class="tdwrap">
+    ${who.length ? '' : `<p class="tdnone">Nobody has an open to-do from ${mgr() ? 'a manager' : 'you'}.</p>`}
+    <div class="tdcols">${who
+      .map((n) => {
+        const ys = xs.filter((t) => t.who === n),
+          late = tdOpen(ys).filter((t) => t.due && t.due < T()).length;
+        return `<section><div class="tdh"><h2>${esc(n)}</h2><span class="sub">${tdOpen(ys).length} open${late ? `, <span class="tdlate">${late} overdue</span>` : ''}</span>${tdGive() ? `<button type="button" class="iconbtn" data-td="give" data-k="${esc(n)}" aria-label="Give ${esc(first(n))} a to-do">${nlSvg('plus', 22)}</button>` : ''}</div>${tdList(ys)}</section>`;
+      })
+      .join('')}</div>
+    ${tdDone('team', tdTasks().filter((t) => t.who !== data.me.name && !t.proj), { who: true }, ' in the last 2 weeks')}</div>`;
+}
+const pjTasks = (p) => tdTasks().filter((t) => t.proj === p.id),
+  pjPct = (xs) => (xs.length ? Math.round((xs.filter((t) => t.done).length / xs.length) * 100) : 0),
+  pjBar = (xs) => `<div class="progress" role="img" aria-label="${pjPct(xs)}% done"><i style="width:${pjPct(xs)}%"></i></div>`;
+function pjCard(p) {
+  const xs = pjTasks(p),
+    late = !p.done && p.due && p.due < T(),
+    tl = p.done ? 0 : tdOpen(xs).filter((t) => t.due && t.due < T()).length;
+  return `<button type="button" class="pjcard" data-td="pj" data-k="${esc(p.id)}"><span class="pjn"><b>${esc(p.name)}</b><span aria-hidden="true">${nlSvg('go', 20)}</span></span>
+    <small>${esc(p.owner === data.me.name ? 'You' : first(p.owner))}${p.done ? ' · Finished ' + shortDay(p.done) : p.due ? ` · <span class="${late ? 'tdlate' : ''}">${late ? 'Was due ' : 'Due '}${tdLow(p.due)}</span>` : ''}</small>
+    ${p.wait && !p.done ? `<small class="tdlate">Waiting on ${esc(p.wait)}</small>` : ''}
+    ${xs.length ? pjBar(xs) : ''}<small>${xs.length ? `${xs.length - tdOpen(xs).length} of ${xs.length} done${tl ? `, <span class="tdlate">${tl} overdue</span>` : ''}` : 'No to-dos yet'}</small></button>`;
+}
+function pjList() {
+  const ps = tdProjects(),
+    open = ps.filter((p) => !p.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.name.localeCompare(b.name)),
+    old = ps.filter((p) => p.done).sort((a, b) => b.done.localeCompare(a.done)),
+    up = !!TD.show.pj;
+  return `${tdTop('projects', tdGive() ? tdB('newpj', 'New project', '', 'go') : '')}<div class="tdwrap">
+    ${open.length ? `<div class="pjgrid">${open.map(pjCard).join('')}</div>` : `<p class="tdnone">No open projects.</p>${tdGive() ? '<p class="sub">Use one for anything with several steps or people, like a new menu or a repair.</p>' : ''}`}
+    ${old.length ? `<button type="button" class="tdfold" data-td="show" data-k="pj" aria-expanded="${up}"><span>${old.length} finished in the last 90 days</span><span aria-hidden="true">${up ? '▾' : '›'}</span></button>${up ? `<div class="pjgrid">${old.map(pjCard).join('')}</div>` : ''}` : ''}</div>`;
+}
+function pjView() {
+  const p = tdProj(TD.pj);
+  if (!p) return `${tdTop('projects')}<p class="tdnone">That project isn’t here any more.</p>`;
+  const all = pjTasks(p),
+    xs = all.filter((t) => !t.done || TD.just[t.id]).sort(tdSort),
+    run = tdRuns(p),
+    late = !p.done && p.due && p.due < T(),
+    names = (n) => esc(n === data.me.name ? 'You' : first(n)),
+    day = p.due ? tdLow(p.due) : '';
+  return `<div class="nl-panel"><div class="nl-head"><h1>${esc(p.name)}</h1></div>
+      <p class="pjsub">${names(p.owner)}${p.people.length ? ' with ' + p.people.map((n) => (n === data.me.name ? 'you' : names(n))).join(', ') : ''}${p.done ? '. Finished ' + shortDay(p.done) : p.due ? `. <span class="${late ? 'tdlate' : ''}">${late ? 'Was due ' : 'Due '}${day}</span>` : ''}</p>
+      ${all.length ? `${pjBar(all)}<p class="pjsub">${all.length - tdOpen(all).length} of ${all.length} done</p>` : ''}
+      ${run ? `<div class="btns tdgap">${tdB('editpj', 'Edit', p.id)}${tdB('finish', p.done ? 'Reopen' : 'Mark finished', p.id)}</div>` : ''}</div>
+    <div class="tdwrap tdcols pjcols"><section>
+      ${p.wait && !p.done ? `<p class="pjwait"><b>Waiting on</b> ${esc(p.wait)}</p>` : ''}${p.goal ? `<p class="pjgoal">${esc(p.goal).replace(/\n/g, '<br>')}</p>` : ''}
+      <h2>To-dos</h2>
+      ${
+        p.done
+          ? ''
+          : `<form class="tdq" data-form="tdquick" data-proj="${esc(p.id)}"><div class="tdqr"><input name="t" maxlength="200" autocomplete="off" placeholder="Add a step" aria-label="Add a step"><button class="btn go">Add</button></div>
+        <div class="tdq2">${tdGive() ? `<label>For<select name="who">${tdWho(data.me.name, p)}</select></label>` : ''}<label>Due<input type="date" name="due"></label></div></form>`
+      }
+      ${tdList(xs, { inProj: true, who: true }) || (all.length ? '<p class="tdnone">Every step is done.</p>' : '<p class="tdnone">No steps yet.</p>')}${tdDone('pj' + p.id, all, { inProj: true, who: true })}
+    </section><section><h2>Updates</h2>
+      <form class="tdq" data-form="pjnote" data-proj="${esc(p.id)}"><textarea name="text" rows="2" maxlength="1000" placeholder="What changed?" aria-label="Add an update"></textarea><div class="btns tdgap"><button class="btn">Post update</button></div></form>
+      ${(p.log || []).map((u) => `<div class="pjup"><small>${esc(u.by === data.me.name ? 'You' : first(u.by))}, ${u.at ? tdLow(ymdOf(new Date(u.at))) + ' ' + timeOf(u.at) : 'now'}</small><p>${esc(u.text).replace(/\n/g, '<br>')}</p></div>`).join('') || '<p class="sub">No updates yet.</p>'}
+    </section></div>`;
+}
+/** Today: what's due, late or urgent, ready to tick. Managers keep it when it's empty, as the quick way to add one. */
+function todoCard() {
+  if (!tdOn()) return '';
+  if (TD.at !== 'today') {
+    TD.at = 'today';
+    TD.just = {};
+  }
+  const xs = tdMine().filter((t) => (t.due && t.due <= T()) || t.pri === 'Urgent' || TD.just[t.id]),
+    rest = tdOpen(tdMine()).length - tdOpen(xs).length,
+    ps = tdProjects().filter((p) => p.owner === data.me.name && !p.done && p.due && p.due <= T());
+  if (!xs.length && !ps.length && !mgr()) return '';
+  return `<h2>Your to-dos</h2>${xs.length ? tdList(xs.slice(0, 5)) : `<p class="sub nl-none">Nothing due today${rest ? `. ${rest} more on your list` : ''}.</p>`}
+    ${ps.map((p) => `<div class="nl-need"><div><b>${esc(p.name)}</b><span class="sub">Project, ${p.due < T() ? 'was due ' : 'due '}${tdLow(p.due)}</span></div>${tdB('pj', 'Open', p.id)}</div>`).join('')}
+    <div class="btns tdgap">${lead() ? tdB('new', 'Add a to-do') : ''}<button type="button" class="btn" data-more="todo">${xs.length > 5 ? `See all ${xs.length + rest}` : 'See all'}</button></div>`;
+}
+
+/* ----- pop-ups ----- */
+/** The names to pick from: the project's people first. */
+function tdWho(sel, p) {
+  const near = p ? [p.owner].concat(p.people) : [],
+    all = [...new Set([sel].concat(near, (data.team || []).slice().sort()))].filter(Boolean),
+    opt = (n) => `<option value="${esc(n)}" ${n === sel ? 'selected' : ''}>${esc(n === data.me.name ? 'Me' : n)}</option>`;
+  return [data.me.name].concat(all.filter((n) => n !== data.me.name)).map(opt).join('');
+}
+const tdShell = (title, body) =>
+    `<div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="sheet-in tdsheet"><div class="nl-head"><h1>${esc(title)}</h1><button type="button" class="btn sm" data-closesheet>Close</button></div>${body}</div></div>`,
+  tdSel = (name, label, xs, v, none) => `<label class="f">${label}<select name="${name}"><option value="">${none}</option>${xs.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+function tdSheet() {
+  const s = sheet;
+  if (s.kind === 'td-pj') {
+    const p = tdProj(s.id) || { name: '', owner: data.me.name, people: [], due: '', goal: '', wait: '' };
+    return tdShell(
+      s.fresh ? 'New project' : 'Edit project',
+      `<form class="stack" data-form="pjsave" style="padding:0"><label class="f">Project<input name="name" maxlength="120" required value="${esc(p.name)}" autocomplete="off"></label>
+      <div class="two"><label class="f">Owner<select name="owner">${tdWho(p.owner)}</select></label><label class="f">Due<input type="date" name="due" value="${esc(p.due)}"></label></div>
+      <label class="f">What done looks like<textarea name="goal" rows="2" maxlength="1000">${esc(p.goal)}</textarea></label>
+      ${s.fresh ? '' : `<label class="f">Waiting on<input name="wait" maxlength="200" value="${esc(p.wait)}" placeholder="Leave blank if nothing is holding it up" autocomplete="off"></label>`}
+      <fieldset class="tdpeople"><legend>Who else is on it</legend>${[...new Set((data.team || []).concat(p.people))].filter((n) => n !== data.me.name || p.owner !== n).map((n) => `<label><input type="checkbox" name="p:${esc(n)}" ${p.people.indexOf(n) >= 0 ? 'checked' : ''}>${esc(n)}</label>`).join('')}</fieldset>
+      <p class="sub">They’ll see the whole project and get a notification. So does anyone you give a step to.</p>
+      <div class="btns"><button class="btn go">${s.fresh ? 'Create project' : 'Save'}</button>${s.fresh ? '' : tdB('delpj', 'Delete', s.id)}</div></form>`
+    );
+  }
+  const was = s.fresh ? null : tdTasks().find((t) => t.id === s.id);
+  if (!was && !s.fresh) return tdShell('To-do', '<p>That to-do isn’t here any more.</p>');
+  const t = was || Object.assign({ t: '', who: data.me.name, due: '', pri: '', proj: '', note: '', rep: '' }, s.from);
+  if (was && !tdEdits(was)) {
+    const by = (data.people || []).find((x) => x.name === was.by),
+      p = tdProj(was.proj);
+    return tdShell(
+      'To-do',
+      `<p class="tdbig">${esc(was.t)}</p><p>${[was.who === data.me.name ? 'From ' + esc(first(was.by)) : 'For ' + esc(first(was.who)), was.due && (was.due < T() && !was.done ? 'was due ' : 'due ') + tdLow(was.due), was.pri && was.pri.toLowerCase(), was.rep && tdRepTxt(was.rep).toLowerCase()].filter(Boolean).join(', ')}</p>${was.note ? `<p class="pjgoal">${esc(was.note).replace(/\n/g, '<br>')}</p>` : ''}
+      <div class="btns">${was.who === data.me.name ? tdB('tickclose', was.done ? 'Not done yet' : 'Mark done', was.id, 'go') : ''}${p ? tdB('pj', 'Open the project', p.id) : ''}${by && on('chat') && by.name !== data.me.name ? `<button type="button" class="btn" data-dm="${esc(by.id)}" data-dmname="${esc(by.name)}">Message ${esc(first(by.name))}</button>` : ''}</div>`
+    );
+  }
+  const ps = tdProjects().filter((p) => !p.done || p.id === t.proj);
+  return tdShell(
+    s.fresh ? (s.from && s.from.who && s.from.who !== data.me.name ? 'To-do for ' + first(s.from.who) : 'New to-do') : 'Edit to-do',
+    `<form class="stack" data-form="tdsave" style="padding:0"><label class="f">To-do<textarea name="t" rows="2" maxlength="200" required>${esc(t.t)}</textarea></label>
+    <div class="two">${tdGive() || t.who !== data.me.name ? `<label class="f">For<select name="who">${tdWho(t.who)}</select></label>` : ''}<label class="f">Due<input type="date" name="due" value="${esc(t.due)}"></label></div>
+    <div class="two">${tdSel('pri', 'Priority', TD_PRI.map((x) => [x, x]), t.pri, 'None')}${tdSel('rep', 'Repeats', TD_REP.map((x) => [x, x]), tdRepTxt(t.rep), 'Never')}</div>
+    ${ps.length ? tdSel('proj', 'Project', ps.map((p) => [p.id, p.name]), t.proj, 'None') : ''}
+    <label class="f">Notes<textarea name="note" rows="3" maxlength="1000">${esc(t.note)}</textarea></label>
+    <div class="btns"><button class="btn go">${s.fresh ? 'Add' : 'Save'}</button>${s.fresh ? '' : tdB('del', 'Delete', s.id)}</div></form>`
+  );
+}
+const tdNew = (from) => {
+  sheet = { kind: 'td-edit', id: tdId(), fresh: true, from: from || {} };
+  render();
+};
+function tdGo(page, pj) {
+  TD.pj = pj || '';
+  sheet = null;
+  tab = mgrOwns(page) ? 'mgr' : 'more';
+  save('pt-tab', tab);
+  moreView = page;
+  window.scrollTo(0, 0);
+  render();
+}
+function tdTick(id) {
+  const t = tdTasks().find((x) => x.id === id);
+  if (!t) return;
+  const done = !t.done,
+    o = { id, done: done ? '1' : '0' };
+  if (done) TD.just[id] = 1;
+  if (done && t.rep) o.next = tdId();
+  tdSend('tdTick', o, 'td', Object.assign({}, t, { done: done ? data.me.name : '', at: done ? new Date().toISOString() : '' }));
+}
+/** A new or changed to-do. v: t, who, due, pri, rep, proj, note */
+function tdSave(id, v) {
+  const was = tdTasks().find((t) => t.id === id);
+  const o = Object.assign({ id, by: data.me.name, added: new Date().toISOString(), done: '', at: '', next: '' }, was, v);
+  if (o.rep && !o.due) o.due = v.due = T();
+  tdSend('tdSave', Object.assign({ id }, v), 'td', o);
+  if (v.who !== data.me.name && (!was || was.who !== v.who)) toast('Given to ' + first(v.who));
+  else if (!was) toast('Added');
+}
+document.addEventListener('click', (e) => {
+  const more = e.target.closest && e.target.closest('[data-more="projects"]');
+  if (more) TD.pj = ''; // the Projects button always opens the list
+  const b = e.target.closest && e.target.closest('[data-td]');
+  if (!b || !data) return;
+  const k = b.dataset.k || '',
+    p = tdProj(k);
+  ({
+    tick: () => tdTick(k),
+    tickclose: () => {
+      sheet = null;
+      tdTick(k);
+    },
+    edit: () => {
+      sheet = { kind: 'td-edit', id: k };
+      render();
+    },
+    due: () => {
+      TD.due = TD.due === k ? '' : k;
+      render();
+    },
+    more: () => {
+      const i = $('form[data-form=tdquick] [name=t]'),
+        t = i ? i.value.trim() : '';
+      if (i) i.value = '';
+      tdNew({ t, due: TD.due });
+      TD.due = '';
+    },
+    new: () => tdNew(),
+    give: () => tdNew({ who: k || (data.team || []).filter((n) => n !== data.me.name).sort()[0] || data.me.name }),
+    show: () => {
+      TD.show[k] = !TD.show[k];
+      render();
+    },
+    pj: () => tdGo('projects', k),
+    newpj: () => {
+      sheet = { kind: 'td-pj', id: tdId(), fresh: true };
+      render();
+    },
+    editpj: () => {
+      sheet = { kind: 'td-pj', id: k };
+      render();
+    },
+    finish: () => {
+      const n = p ? tdOpen(pjTasks(p)).length : 0;
+      if (!p || (!p.done && n && !confirm(`${n} to-do${n > 1 ? 's are' : ' is'} still open. Finish the project anyway? ${n > 1 ? 'They' : 'It'} will come off everyone’s list.`))) return;
+      tdSend('pjDone', { id: k, done: p.done ? '0' : '1' }, 'pj', Object.assign({}, p, { done: p.done ? '' : T(), wait: p.done ? p.wait : '' }));
+      toast(p.done ? 'Reopened' : 'Finished');
+    },
+    del: () => {
+      const t = tdTasks().find((x) => x.id === k);
+      if (!t || !confirm('Delete “' + t.t + '”?' + (t.rep ? ' It won’t come back.' : ''))) return;
+      sheet = null;
+      tdSend('tdDel', { id: k }, 'td', null);
+      toast('Deleted');
+    },
+    delpj: () => {
+      const n = p ? pjTasks(p).length : 0;
+      if (!p || !confirm('Delete ' + p.name + (n ? ` and its ${n} to-do${n > 1 ? 's' : ''}` : '') + '? This can’t be undone.')) return;
+      sheet = null;
+      TD.pj = '';
+      tdSend('pjDel', { id: k }, 'pj', null);
+      toast('Deleted');
+    },
+    msg: () => {
+      const m = (chat.msgs || []).find((x) => x.id === k);
+      if (m) tdNew({ t: String(m.text).replace(/\s+/g, ' ').slice(0, 200), note: (m.from === data.me.name ? 'From your message' : 'From ' + m.from + '’s message') + (m.text.length > 200 ? ':\n' + m.text.slice(0, 900) : '') });
+    },
+    ho: () => {
+      const h = (data.handoffs || []).concat(HOH.list || []).find((x) => String(x.id) === k);
+      if (h) tdNew({ t: String(h.issues || h.low).replace(/\s+/g, ' ').slice(0, 200), note: 'From ' + h.name + '’s handoff' + (h.issues && h.low ? '\nAlso running low: ' + h.low : '') });
+    },
+  })[b.dataset.td]?.();
+});
+document.addEventListener(
+  'submit',
+  (e) => {
+    const f = e.target,
+      kind = (f.dataset && f.dataset.form) || '';
+    if (!/^(tdquick|tdsave|pjsave|pjnote)$/.test(kind) || !data) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const v = (n) => {
+        const el = f.elements.namedItem(n);
+        return el ? el.value.trim() : '';
+      },
+      clear = () => {
+        DIRTY_FORMS.delete(formKey(f));
+        f.reset();
+      };
+    if (kind === 'tdquick') {
+      const t = v('t'),
+        proj = f.dataset.proj || '';
+      if (!t) return f.elements.t.focus();
+      const o = { t, who: v('who') || data.me.name, due: proj ? v('due') : TD.due, pri: '', rep: '', note: '', proj };
+      clear();
+      TD.due = '';
+      tdSave(tdId(), o);
+      const again = $('form[data-form=tdquick] [name=t]'); // ready for the next one
+      if (again) again.focus();
+    } else if (kind === 'tdsave') {
+      if (!v('t')) return toast('What needs doing?');
+      const was = tdTasks().find((t) => t.id === sheet.id) || sheet.from || {},
+        o = { t: v('t').replace(/\s*\n\s*/g, ' '), who: v('who') || was.who || data.me.name, due: v('due'), pri: v('pri'), rep: v('rep'), note: v('note'), proj: f.elements.namedItem('proj') ? v('proj') : was.proj || '' },
+        id = sheet.id;
+      clear();
+      sheet = null;
+      tdSave(id, o);
+    } else if (kind === 'pjsave') {
+      if (!v('name')) return toast('Give the project a name');
+      const was = tdProj(sheet.id),
+        fresh = sheet.fresh,
+        id = sheet.id,
+        owner = v('owner'),
+        people = [...f.elements].filter((x) => /^p:/.test(x.name) && x.checked && x.name.slice(2) !== owner).map((x) => x.name.slice(2)),
+        o = { name: v('name'), owner, due: v('due'), goal: v('goal'), wait: v('wait') };
+      clear();
+      sheet = null;
+      tdSend('pjSave', Object.assign({ id, people: people.join(',') }, o), 'pj', Object.assign({ id, by: data.me.name, added: new Date().toISOString(), done: '', log: [] }, was, o, { people }));
+      if (fresh) tdGo('projects', id); // straight in, to add the steps
+      else toast('Saved');
+    } else {
+      const p = tdProj(f.dataset.proj),
+        text = v('text');
+      if (!p || !text) return;
+      clear();
+      tdSend('pjNote', { id: p.id, text }, 'pj', Object.assign({}, p, { log: [{ at: new Date().toISOString(), by: data.me.name, text }].concat(p.log || []) }));
+    }
+  },
+  true
+);
 /* ---------- Mileage log (mileage.js): the company vehicle. Kept by the roastery; Richardson's managers, and Leads a manager
    allows, open the same log from here with their own roastery sign-in. ---------- */
 const mlLoc = LOCS.find((l) => l.key === 'roastery'),
@@ -15300,6 +15741,8 @@ function render() {
       : sheet
         ? /^ro-/.test(sheet.kind)
           ? (roX() && roX().sheet()) || ''
+        : /^td-/.test(sheet.kind)
+          ? tdSheet()
         : /^ml-/.test(sheet.kind)
           ? (window.MILES && MILES.sheet()) || ''
         : sheet.kind === 'shift'
