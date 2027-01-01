@@ -7145,3 +7145,26 @@ html.barmode[data-board] .rb-grid {
 .lvdots{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.lvdots i{width:24px;height:24px;border-radius:50%;border:2px dashed var(--edge);font:600 .72rem/20px inherit;font-style:normal;text-align:center;box-sizing:border-box;color:var(--muted)}
 .lvdots i.ok{background:var(--ok);border:2px solid var(--ok);color:#fff}.lvdots i.no{border:2px solid var(--warn);color:var(--warn)}
 .lvkey{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--soft)}.lvkey ol{margin:8px 0 12px;padding-left:1.4em;line-height:1.45}.lvkey li{margin-bottom:6px}
+
+/* iPhones zoom in on a field with text under 16px and stay zoomed, which leaves the bottom bar floating mid-scroll. */
+@media (pointer: coarse) {
+  html {
+    touch-action: manipulation; /* no double-tap zoom; pinch still works */
+  }
+  .wagef input.wage,
+  .invmeta input,
+  .edtype select,
+  .tredit textarea,
+  .gwrap textarea.gnote,
+  textarea[style*='font-size:14px'] {
+    font-size: 16px !important;
+  }
+}
+/* On its own layer, so it holds still while the page scrolls under it. */
+@media (max-width: 999px) {
+  .tabs {
+    will-change: transform;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+  }
+}

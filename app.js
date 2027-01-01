@@ -13942,25 +13942,61 @@ document.addEventListener(
   },
   true
 );
-/* The shop iPad never gets closed, so it never "reopens" to pick up a new version. Check for one every 20 minutes and
-   reload once it's in place and nobody has touched the iPad for a minute. */
-let kioskNewApp = false;
-if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+/* New versions put themselves in place, so nobody is left on an old one. The service worker downloads a release in the
+   background; once it has taken over, the page reloads onto it: at once if the app is out of sight, else when nothing is
+   open, being typed or being saved, and back to the same screen. Checked on opening, on coming back to the app and every
+   20 minutes, for every location installed on this device. The shop iPad waits until nobody has touched it for a minute. */
+let newApp = false,
+  updAt = Date.now(),
+  tapAt = 0, // last touch
+  typedOn = '', // the screen something was typed on: it may hold a draft
+  pickAt = 0; // the camera or photo library was opened from here
+const scrKey = () => navKey(navSnap());
+function updCheck() {
+  updAt = Date.now();
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((rs) => rs.forEach((r) => r.update().catch(() => {})))
+    .catch(() => {});
+}
+function updGo() {
+  if (!newApp) return;
+  const quiet = Date.now() - tapAt;
+  if (sheet || viewer || runner || dashDrag || rowDrag || pending || queue.length || INFLIGHT.size) return;
+  if (!shop() && (typing() || typedOn === scrKey() || (chat.open && chat.compose) || Date.now() - pickAt < 120000)) return;
+  if (!document.hidden && quiet < (shop() ? KIOSK_HOME_MS : 2500)) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('pt-upd') || 0) < 60000) return; // never twice in a minute
+    sessionStorage.setItem('pt-upd', String(Date.now()));
+    if (!shop() && !chat.open) sessionStorage.setItem('pt-back', JSON.stringify({ home: HERE, tab, moreView, y: window.scrollY, ml: !!(window.MILES && MILES.asked()) }));
+  } catch (_) {
+    if (!document.hidden) return; // nowhere to note it: only while out of sight
+  }
+  newApp = false;
+  location.reload();
+}
+if ('serviceWorker' in navigator) {
+  let had = !!navigator.serviceWorker.controller; // the very first install isn't an update
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    kioskNewApp = true;
+    if (had) newApp = true;
+    had = true;
+    updGo();
   });
   setInterval(() => {
-    if (shop())
-      navigator.serviceWorker
-        .getRegistration()
-        .then((r) => r && r.update())
-        .catch(() => {});
-  }, 20 * 60000);
+    updGo();
+    if (!document.hidden && Date.now() - updAt > 20 * 60000) updCheck();
+  }, 2000);
+  document.addEventListener('visibilitychange', () => {
+    updGo();
+    if (!document.hidden && Date.now() - updAt > 30000) updCheck();
+  });
+  ['pointerdown', 'keydown'].forEach((n) => document.addEventListener(n, () => (tapAt = Date.now()), { capture: true, passive: true }));
+  document.addEventListener('input', () => data && (typedOn = scrKey()), true);
+  document.addEventListener('click', (e) => e.target.matches && e.target.matches('input[type=file]') && (pickAt = Date.now()), true);
 }
 setInterval(() => {
   if (!shop() || !TOKEN) return asleep && setAsleep(false);
   const idle = Date.now() - kioskIdle;
-  if (kioskNewApp && idle > KIOSK_HOME_MS && !sheet && !INFLIGHT.size) return location.reload();
   if (asleep) return idle % 60000 < 5000 && sleepDrift();
   if (recSel && isRecView() && idle < KIOSK_RECIPE_MS) return;
   if (idle > KIOSK_SLEEP_MS) return setAsleep(true);
@@ -14218,11 +14254,13 @@ try {
   const q = new URLSearchParams(location.search).get('look');
   if (q === 'new' || q === 'old') save('pt-look', q);
 } catch (_) {}
+let lookSet = false; // the page starts in the new look, so its colors still need setting once
 function lookSync() {
   const el = document.documentElement,
     v = NX() ? 'new' : '',
     bd = BB() ? '1' : '';
-  if ((el.dataset.look || '') === v && (el.dataset.board || '') === bd) return;
+  if ((el.dataset.look || '') === v && (el.dataset.board || '') === bd && lookSet) return;
+  lookSet = true;
   if (v) el.dataset.look = v;
   else delete el.dataset.look;
   if (bd) el.dataset.board = bd;
@@ -14870,6 +14908,33 @@ document.addEventListener('focusout', (e) => {
         window.scrollTo(window.scrollX, window.scrollY);
     }, 60);
 });
+/* iPhones can leave the bottom bar floating after the keyboard closes or the page zooms: once things settle, measure where
+   the bar sits against the bottom of what's showing, and close any gap. */
+let barOff = 0,
+  barT = 0;
+function barFix() {
+  const t = $('#tabs'),
+    vv = window.visualViewport;
+  if (!t || !vv) return;
+  let d = 0;
+  const a = document.activeElement;
+  if (!t.hidden && !wide() && Math.abs(vv.scale - 1) < 0.01 && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) {
+    d = Math.round(vv.offsetTop + vv.height - (t.getBoundingClientRect().bottom - barOff));
+    if (Math.abs(d) < 2 || Math.abs(d) > 160) d = 0; // nothing to fix, or the keyboard is still there
+  }
+  if (d === barOff) return;
+  barOff = d;
+  t.style.transform = d ? `translate3d(0, ${d}px, 0)` : '';
+}
+const barSoon = () => {
+  clearTimeout(barT);
+  barT = setTimeout(barFix, 150);
+};
+window.addEventListener('scroll', barSoon, { passive: true });
+window.addEventListener('resize', barSoon);
+document.addEventListener('focusout', () => setTimeout(barSoon, 300));
+document.addEventListener('visibilitychange', barSoon);
+if (window.visualViewport) ['resize', 'scroll'].forEach((n) => visualViewport.addEventListener(n, barSoon));
 /* ---------- back: a ‹ Back button in the top bar returns to the screen you came from ----------
    render() notes each screen after it's drawn; when the screen changes, the one you left goes on the NAV stack
    (with where you'd scrolled to). Back pops it and puts tab, list, recipe, More page, chat, etc. back as they were.
@@ -14994,7 +15059,9 @@ document.addEventListener('click', (e) => {
 /* ---------- Roastery & wholesale (roastery.js): only at a location where a Master Admin turned it on ---------- */
 const ro = () => !!(data && data.features && data.features.roastery === true) && !shop(), // off, or an older server: false
   roX = () => (ro() && NL() && window.RO) || null;
-let roAsked = false;
+let roAsked = false,
+  roFail = false; // its screens didn't come: carry on without them, and keep trying
+const roWait = () => ro() && NL() && !window.RO && !roFail;
 /* ---------- Mileage log (mileage.js): the company vehicle. Kept by the roastery; Richardson's managers, and Leads a manager
    allows, open the same log from here with their own roastery sign-in. ---------- */
 const mlLoc = LOCS.find((l) => l.key === 'roastery'),
@@ -15031,10 +15098,21 @@ function roNeed() {
   roAsked = true;
   const s = document.createElement('script');
   s.src = 'roastery.js';
+  const late = setTimeout(() => {
+    roFail = true;
+    render();
+  }, 8000);
+  s.onload = () => clearTimeout(late);
   s.onerror = () => {
-    roAsked = false;
+    clearTimeout(late);
     s.remove();
-  }; // offline the first time: the next redraw tries again
+    setTimeout(() => {
+      roAsked = false;
+      roNeed();
+    }, 10000); // offline the first time: try again shortly
+    roFail = true;
+    render();
+  };
   document.head.appendChild(s);
 }
 function viewMain() {
@@ -15067,6 +15145,7 @@ function viewMain() {
                     ? viewMgr()
                     : viewToday();
 }
+let lastTabsHtml = '';
 function render() {
   lookSync();
   roNeed();
@@ -15091,7 +15170,7 @@ function render() {
     $('#main').innerHTML = viewJoined();
     return;
   }
-  if (TOKEN && !data) splash(true);
+  if ((TOKEN && !data) || roWait()) splash(true);
   else splash(false);
   if (!TOKEN || !data) {
     $('#tabs').hidden = true;
@@ -15102,6 +15181,13 @@ function render() {
     setShop(load('pt-shop') || window.PT_NAME || brand().name);
     $('#main').innerHTML = TOKEN ? '<div class="empty">Loading…</div>' : viewSignIn();
     navRecord();
+    return;
+  }
+  if (roWait()) {
+    // the roastery's own screens are on their way: never the café's in the meantime
+    $('#tabs').hidden = true;
+    lastMainHtml = '';
+    $('#main').innerHTML = '<div class="empty">Loading…</div>';
     return;
   }
   data.meId = data.me.id;
@@ -15137,7 +15223,7 @@ function render() {
   if (shop()) shopPing(chatN);
   if (shop() && !shopTabs().some((t) => t[0] === tab) && !SHOP_REACH.test(tab)) tab = 'today';
   if (!shop() && tab === 'inventory' && !lead()) tab = 'today';
-  $('#tabs').innerHTML = NL() ? (wide() ? nlSide(badge) : nlBar(badge)) : BB() ? bbBar(badge) :
+  const tabsHtml = NL() ? (wide() ? nlSide(badge) : nlBar(badge)) : BB() ? bbBar(badge) :
     (shop() ? shopTabs() : mainTabs())
       .map(
         ([k, n, ic, cls, sub]) =>
@@ -15148,6 +15234,7 @@ function render() {
     (shop()
       ? '<button data-navhide class="navhidebtn" aria-label="Hide menu"><span class="ic" aria-hidden="true">⌄</span>Hide</button>'
       : '');
+  if (tabsHtml !== lastTabsHtml || !$('#tabs').firstChild) $('#tabs').innerHTML = lastTabsHtml = tabsHtml; // only when it changed: redrawing it mid-scroll made it jump
   const ae = document.activeElement,
     keepWage =
       ae && ae.dataset && (ae.dataset.wage || ae.dataset.invf)
@@ -18055,10 +18142,21 @@ window.addEventListener('beforeinstallprompt', (e) => {
   if (!TOKEN) render();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:')
-  navigator.serviceWorker.register(window.PT_SW || 'sw.js').catch(() => {});
+  navigator.serviceWorker.register(window.PT_SW || 'sw.js', { updateViaCache: 'none' }).then(updCheck).catch(() => {});
 
 if (theme() !== 'auto') setTheme(theme());
 let pendingGo = new URLSearchParams(location.search).get('go') || '';
+/* Just reloaded onto a new version: back to the screen it was on. */
+try {
+  const b = JSON.parse(sessionStorage.getItem('pt-back') || 'null');
+  sessionStorage.removeItem('pt-back');
+  if (b && b.home === HERE && !pendingGo) {
+    tab = b.tab;
+    moreView = b.moreView;
+    window.PT_ASKED = b.ml;
+    setTimeout(() => window.scrollTo(0, b.y || 0), 300);
+  }
+} catch (_) {}
 if (pendingGo) history.replaceState(null, '', location.pathname);
 if ('serviceWorker' in navigator)
   navigator.serviceWorker.addEventListener('message', (e) => {

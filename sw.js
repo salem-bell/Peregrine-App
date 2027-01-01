@@ -3,7 +3,7 @@
 // Another location (westcliffe/sw.js) loads this file after setting PT_NS (its cache names), PT_ROOT (where the shared files are) and PT_SHELL.
 const NS = self.PT_NS || '',
   ROOT = self.PT_ROOT || '';
-const VERSION = NS + 'pt-3.12.21';
+const VERSION = NS + 'pt-3.12.22';
 const SHELL = self.PT_SHELL || [
   './',
   'index.html',
@@ -11,6 +11,7 @@ const SHELL = self.PT_SHELL || [
   'app.js',
   'config.js',
   'locations.js',
+  'roastery.js', // a manager can switch to the roastery from here
   'mileage.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
@@ -57,6 +58,11 @@ self.addEventListener('activate', (e) => {
 // time. (Waiting on GitHub first made every open slow, and on weak Wi-Fi it hung until the network gave up.)
 // Files not saved yet come from the network and are saved as they arrive. Requests to the server (Google, Cloudflare)
 // are never handled here. A VERSION bump still installs a complete fresh set, so updates show on the next open.
+/** This app's own page, not another location's folder (westcliffe/, roastery/) that happens to sit under it. */
+const own = (url) => {
+  const home = new URL('./', self.location.href).pathname;
+  return url.pathname === home || url.pathname === home + 'index.html';
+};
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
@@ -66,7 +72,7 @@ self.addEventListener('fetch', (e) => {
     (async () => {
       const cache = await caches.open(VERSION);
       const hit = nav
-        ? (await cache.match(key)) || (await cache.match(e.request, { ignoreSearch: true })) || (await cache.match('index.html'))
+        ? (await cache.match(key)) || (own(url) ? (await cache.match(e.request, { ignoreSearch: true })) || (await cache.match('index.html')) : undefined)
         : await cache.match(e.request);
       let stored = Promise.resolve();
       const net = fetch(e.request, { cache: 'no-cache' }).then((res) => {
@@ -77,7 +83,7 @@ self.addEventListener('fetch', (e) => {
       e.waitUntil(net.then(() => stored, () => {})); // keep the worker alive until the new copy is saved
       if (hit) return hit;
       // Nothing saved yet: the network, falling back to any saved copy (e.g. while GitHub Pages is down)
-      const saved = () => caches.match(e.request).then((r) => r || (nav ? caches.match('index.html') : null));
+      const saved = () => cache.match(e.request).then((r) => r || caches.match(e.request)).then((r) => r || (nav && own(url) ? cache.match('index.html') : null));
       return net.then((res) => (res.ok ? res : saved().then((r) => r || res))).catch(() => saved().then((r) => r || Response.error()));
     })()
   );

@@ -113,7 +113,7 @@ window.MILES = (() => {
   }
 
   /* ----- an open trip asks to be ended every time its driver opens the app, here or at Richardson ----- */
-  let due = true, // just opened, and not asked yet
+  let due = !window.PT_ASKED, // just opened, and not asked yet
     picking = false; // the camera or photo library is open: coming back from it isn't "opening the app"
   function nag(sure) {
     const o = D && mlOn() && open();
@@ -476,6 +476,6 @@ window.MILES = (() => {
 
   fresh();
   nag(); // opened with a trip already running on this device: no need to wait for the server
-  return { view, card, top, sheet: () => (sheet && sheet.html) || '' };
+  return { view, card, top, asked: () => !due, sheet: () => (sheet && sheet.html) || '' };
 })();
 render();

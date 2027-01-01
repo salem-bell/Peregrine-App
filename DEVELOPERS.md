@@ -177,6 +177,10 @@ permissions checked per call. Shifts, time clock, chat, checklists, tools and cu
   permissions don't change.
 - **QuickBooks** is off there (`finBooks`). Expenses sit in the sheet's Expenses tab until it's wanted.
 
+**Updates.** A new version reloads itself once its service worker is in place (`updGo()` in app.js): hidden, or idle with nothing open, typed or saving, and back
+to the same screen. `updCheck()` also refreshes the other locations saved on the device. Files every location can load (roastery.js, mileage.js)
+must be in all three shell lists.
+
 **Mileage log (5.76+).** `backend/Mileage.gs` + `mileage.js`. One log for the company vehicle, on the roastery sheet's *Mileage log* tab. `mlView()` in
 app.js loads the page at the roastery (managers and leads) and at Richardson (managers, and Leads with the *Mileage log* permission). Richardson
 never stores trips: the page calls the roastery's `/exec` with the person's own roastery sign-in (`ro-pt-token`), so the roastery's server checks who
