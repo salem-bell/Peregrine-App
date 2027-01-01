@@ -9,6 +9,7 @@ self.PT_SHELL = [
   '../app.css',
   '../app.js',
   '../roastery.js',
+  '../mileage.js',
   '../locations.js',
   '../icons/icon-192.png',
   '../icons/icon-512.png',

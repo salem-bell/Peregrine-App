@@ -417,11 +417,21 @@ function qbReadReceipt_(ss, me, a) {
   const tz = ss.getSpreadsheetTimeZone(),
     blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'Receipt ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HHmmss') + ' ' + me.name + (m[1] === 'image/png' ? '.png' : '.jpg'));
   const file = DriveApp.getFolderById(shopFolder_(ss, 'Receipts folder', 'Receipts')).createFile(blob);
+  const text = driveOcr_(file.getId());
+  let acc = { categories: [], payFrom: [] };
+  try {
+    acc = qbAccounts_(false);
+  } catch (e) {}
+  const sug = qbParseReceipt_(String(text || ''), acc, qbExpenseRows_(ss), Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'));
+  return { receiptId: file.getId(), receiptUrl: file.getUrl(), read: !!String(text).trim(), suggest: sug };
+}
+/** The words in a photo that's already in Drive (Google Drive's text recognition); '' when it can't be read. Receipts and odometer photos. */
+function driveOcr_(id) {
   let text = '';
   const tok = APP_().getOAuthToken(),
     api = 'https://www.googleapis.com/drive/v3/files/';
   try {
-    const cp = UrlFetchApp.fetch(api + file.getId() + '/copy?ocrLanguage=en&fields=id', {
+    const cp = UrlFetchApp.fetch(api + id + '/copy?ocrLanguage=en&fields=id', {
       method: 'post',
       contentType: 'application/json',
       payload: JSON.stringify({ name: 'OCR tmp', mimeType: 'application/vnd.google-apps.document' }),
@@ -434,14 +444,9 @@ function qbReadReceipt_(ss, me, a) {
       UrlFetchApp.fetch(api + doc.id, { method: 'delete', headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
     }
   } catch (e) {
-    console.warn('Receipt OCR: ' + e);
+    console.warn('Photo text: ' + e);
   }
-  let acc = { categories: [], payFrom: [] };
-  try {
-    acc = qbAccounts_(false);
-  } catch (e) {}
-  const sug = qbParseReceipt_(String(text || ''), acc, qbExpenseRows_(ss), Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'));
-  return { receiptId: file.getId(), receiptUrl: file.getUrl(), read: !!String(text).trim(), suggest: sug };
+  return String(text || '');
 }
 function qbParseReceipt_(text, acc, rows, today) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean),

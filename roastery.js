@@ -432,7 +432,7 @@ window.RO = (() => {
         .sort((a, b) => !!a.on - !!b.on || sortDue(a, b)),
       ev = cal().filter((e) => e.day === today() && (L() || e.kind === 'event' || e.who === me())),
       q = L() ? D.accounts.filter(quiet) : [];
-    return `${top}<div class="ro-two">${on('lists') ? '<button type="button" class="btn" data-tab="lists">Checklists</button>' : ''}<button type="button" class="btn" data-more="ro-tools">Tools</button></div>
+    return `${top}<div class="ro-two">${on('lists') ? '<button type="button" class="btn" data-tab="lists">Checklists</button>' : ''}<button type="button" class="btn" data-more="ro-tools">Tools</button>${mlOn() ? '<button type="button" class="btn" data-more="miles">Mileage</button>' : ''}</div>
       <div class="ro-cols"><div>${un.length ? `<h2>Announcements</h2><div class="card">${un.slice(0, 3).map(annRow).join('')}</div>` : ''}${ev.length ? `<h2>On the calendar today</h2>${ev.map(evRow).join('')}` : ''}
       <h2>My work this week</h2>${mine.map((t) => taskRow(t)).join('') || '<p class="sub">Nothing due this week.</p>'}<div class="btns ro-gap">${btn('newTask', 'Add a task')}</div></div>
       <div>${q.length ? `<h2>Gone quiet</h2>${q.slice(0, 5).map(leadRow).join('')}` : ''}${
@@ -1187,6 +1187,7 @@ window.RO = (() => {
         M() && ['ro-over', 'Overview', 'numbers'],
         ['ro-stock', 'Stock', 'inventory'],
         L() && ['ro-exp', 'Expenses', 'expense'],
+        L() && ['miles', 'Mileage', 'car'],
         ['ro-tools', 'Tools', 'tools'],
       ].filter(Boolean),
     saveCup: (ids) =>

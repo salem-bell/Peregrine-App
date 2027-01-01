@@ -106,6 +106,22 @@ const RO_TABS_ = {
     ['by', 'Logged by'],
     ['at', 'Logged'],
   ],
+  'Mileage log': [
+    ['id', 'ID (do not edit)'],
+    ['day', 'Date'],
+    ['who', 'Driver'],
+    ['for', 'For'],
+    ['note', 'Details'],
+    ['from', 'Starting odometer'],
+    ['to', 'Ending odometer (blank = still driving)'],
+    ['miles', 'Miles'],
+    ['s', 'Left'],
+    ['e', 'Back'],
+    ['p1', 'Starting photo'],
+    ['p2', 'Ending photo'],
+    ['by', 'Last changed by'],
+    ['at', 'Changed'],
+  ],
   'Calendar sync': [
     ['id', 'Item'],
     ['gid', 'Google event ID'],
@@ -293,6 +309,7 @@ function roastery_(token, call, a) {
       if (!M) throw new Error('Only a manager can do that');
     },
     today = roToday_(ss);
+  if (/^ml/.test(call)) return miles_(ss, me, call, a); // the company vehicle (Mileage.gs)
   if (call === 'load') return roLoad_(ss, me);
   if (call === 'saveDoc') return roSaveDoc_(ss, me, a);
   if (call === 'joinCal') return roJoinCal_(ss, me);
@@ -1183,6 +1200,7 @@ function roModel_(ss, me, what, a) {
       ],
     };
   }
+  if (what === 'mileage') return mlModel_(ss, a);
   if (what === 'stock')
     return {
       title: 'Stock count',

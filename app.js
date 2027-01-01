@@ -1269,12 +1269,13 @@ const LEAD_PERMS = [
   ['team', 'Team & sign-in codes', 'Add and edit Staff and Leads, codes and wages. Never managers', 'Pay, team & reports'],
   ['reports', 'Reports', 'Every report except the audit log and raw tabs', 'Pay, team & reports'],
   ['cogs', 'COGS', 'Menu and prep costs', 'Pay, team & reports'],
+  ['miles', 'Mileage log', 'Trips in the company vehicle. They also sign in once with their roastery code', 'Lead tools'],
 ];
 /** The switches this location has a use for: the roastery leaves out the café's. */
 const leadPermList = () => {
-  if (!ro()) return LEAD_PERMS;
+  if (!ro()) return LEAD_PERMS.filter((x) => x[0] !== 'miles' || (mlShop() && Number(data.version) >= 5.76));
   const f = { prep: 'prep', train: 'training', cup: 'cupping', pay: 'payroll', cogs: 'cogs' };
-  return LEAD_PERMS.filter((x) => !f[x[0]] || on(f[x[0]]));
+  return LEAD_PERMS.filter((x) => x[0] !== 'miles' && (!f[x[0]] || on(f[x[0]]))); // the roastery's leads always have the mileage log
 };
 const LEAD_LEGACY = { schedView: 1, schedEdit: 1, news: 1, prep: 1, train: 1, cup: 1, channels: 1, labor: 1 };
 const can = (k) =>
@@ -11303,9 +11304,9 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers', 'evals', 'path'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers', 'evals', 'path', 'miles'];
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
-const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs' };
+const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs', miles: 'miles' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
 const mgrTab = () => !!data && !shop() && (mgr() || leadOnly());
 // Leads' own tools open in the Lead tab too
@@ -11328,6 +11329,7 @@ function viewMgr() {
     fin: () => (finCan() ? viewFin() : viewMgrHub()),
     books: () => (qbUse() ? viewBooks() : viewMgrHub()),
     numbers: () => (mgr() ? viewNumbers() : viewMgrHub()),
+    miles: () => (mlOn() ? mlView() : viewMgrHub()),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     evals: () => (evCan() ? viewEvals() : viewMgrHub()),
     path: () => (lvCan() ? viewPath() : viewMgrHub()),
@@ -11336,7 +11338,7 @@ function viewMgr() {
   };
   if (!views[moreView]) return viewMgrHub();
   const html = views[moreView](),
-    sibs = (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
+    sibs = moreView === 'miles' || (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
   return sibs ? html.replace('</h1>', () => '</h1>' + sibs) : html;
 }
 /* ----- Manager pages on a phone (new look): one part of a page at a time instead of one long scroll, and links to the
@@ -11372,7 +11374,7 @@ function mgrGroups() {
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
     ['Money', [finCan() && ['fin', 'Financial', 'numbers'], qbCan() && ['books', 'QuickBooks', 'expense'], repOn() && ['reports', 'Reports', 'res']]],
-    [roX() ? 'Roastery setup' : 'Shop', [roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], setupCan() && ['setup', suName(), 'settings'], data.master && ['master', 'Master admin', 'master']]],
+    [roX() ? 'Roastery setup' : 'Shop', [roX() && ['find', 'Find', 'more'], roX() && on('news') && ['news', 'Announcements', 'news'], roX() && ['settings', 'Settings', 'settings'], cogsCan() && ['cogs', 'COGS', 'cogs'], !roX() && mlOn() && ['miles', 'Mileage', 'car'], setupCan() && ['setup', suName(), 'settings'], data.master && ['master', 'Master admin', 'master']]],
   ]
     .map(([t, xs]) => [t, xs.filter(Boolean)])
     .filter((g) => g[1].length);
@@ -11445,7 +11447,7 @@ function viewMgrHub() {
     (repOn() && !finCan() ? item('reports', 'Reports', 'Every report for any dates, as CSV or PDF') : M && !repCan() ? `<div class="row"><div class="txt sub">Reports need the server updated to 5.28.</div></div>` : '') +
     (cogsCan() ? item('cogs', 'COGS', 'Menu costs, ingredients and prep recipes – edits go into your COGS sheets') : '') +
     (y && M ? `<div class="row"><div class="txt"><b>Last day of sales</b><div class="sub">${shortDay(y.date)} · net ${pm(y.net)}</div></div></div>` : '');
-  const shopRows = (setupCan() ? item('setup', suName(), ro() ? 'Profile, wages, schedule, checklists and Drive' : 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
+  const shopRows = (M && !ro() && mlOn() ? item('miles', 'Mileage', 'Trips in the company vehicle') : '') + (setupCan() ? item('setup', suName(), ro() ? 'Profile, wages, schedule, checklists and Drive' : 'Profile, wages, Manual, SOPs, lists and Drive') : '') + (data.master ? item('master', 'Master admin', 'Turn parts of the app on or off') : '');
   const hoN = (data.handoffs || []).filter((h) => !h.read).length;
   const leadRows = M
     ? ''
@@ -11455,6 +11457,7 @@ function viewMgrHub() {
       (evCan() ? item('evals', 'Evaluations', 'Score each barista once a month', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') +
       (dialPage() ? item('dialin', 'Dial-in log', "Today's espresso settings and history") : '') +
       (on('drawer') ? item('drawer', 'Drawer count', 'Count and close the drawer') : '') +
+      (!ro() && mlOn() ? item('miles', 'Mileage', 'Trips in the company vehicle') : '') +
       (can('train') && on('progress') ? rowBtn('data-tab="tests" data-trsub="dash"', '<div class="txt"><b>Training progress</b><div class="sub">Check off skills, see the team</div></div><span>›</span>') : '');
   if (NL()) {
     // a computer has the room: the groups side by side
@@ -12965,6 +12968,7 @@ function viewMore() {
     setup: viewSetup,
     team: () => (mgr() ? viewTeam() : viewMoreList()),
     pay: () => (payCan() ? viewPay() : viewMoreList()),
+    miles: () => (mlOn() ? mlView() : viewMoreList()),
     find: () => (NL() ? nlFind() : viewMoreList()), // a computer's Find, from the side menu (phones have the tab)
     flight: () => (flightOn() ? viewFlight() : viewMoreList()),
     hubbar: () => (NL() && lead() ? nlHubView('hubbar') : viewMoreList()),
@@ -13887,6 +13891,7 @@ const NL_IC = {
   flight: '<circle cx="5" cy="19" r="2.200"/><path d="M7.200 19H15a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7.800"/><circle cx="19" cy="3.800" r="2"/>',
   grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  car: '<path d="M4 17v-5l2-6h12l2 6v5zM4 12h16M6 17v2.500M18 17v2.500M7.500 14.500h.01M16.500 14.500h.01"/>',
   pay: '<path d="M3 7h18v11H3z"/><circle cx="12" cy="12.500" r="2.500"/><path d="M6.500 12.500h.01M17.500 12.500h.01"/>',
   cogs: '<path d="M4 4h7l9 9-7 7-9-9z"/><path d="M8 8h.01"/>',
   master: '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="2"/>',
@@ -13959,8 +13964,10 @@ function nlFind() {
     ${group('Manage', !mgr() ? [] : [
       finCan() && nlRow('data-more="fin"', 'numbers', 'Financial'),
       nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
+      !roX() && mlOn() && more('miles', 'Mileage'),
     ])}
     ${group('Lead tools', !L ? [] : [
+      !roX() && mlOn() && more('miles', 'Mileage'),
       qbUse() && nlRow('data-more="books"', 'expense', 'Log an expense'),
       can('train') && on('progress') && nlRow('data-tab="tests" data-trsub="dash"', 'tests', 'Training progress'),
       payCan() && nlRow('data-more="pay"', 'numbers', 'Payroll'),
@@ -13998,6 +14005,7 @@ function nlHubs() {
             ['data-more="team"', 'mgr', 'Team and <span style="white-space:nowrap">sign-in</span> codes'],
           ]
         : []),
+      mlOn() && ['data-more="miles"', 'car', 'Mileage'],
       on('tools') && ['data-more="tools"', 'tools', 'Tools'],
       on('news') && ['data-more="news"', 'news', 'Announcements', news],
       trainAny() && ['data-tab="tests"', 'tests', 'Training', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
@@ -14042,6 +14050,7 @@ function viewFlight() {
       lead() && on('inventory') && ['data-tab="inventory"', 'inventory', 'Inventory', 0, 'Count stock'],
       !lead() && on('requests') && ['data-more="requests"', 'requests', 'Time off', 0, 'Swaps and covers'],
       on('tools') && ['data-more="tools"', 'tools', 'Tools', 0, 'Strength, ratios, drawer'],
+      mlOn() && ['data-more="miles"', 'car', 'Mileage', 0, 'Company vehicle'],
       lead() && on('news') && ['data-more="news"', 'news', 'Announcements', news, news ? news + ' new' : 'From your managers'],
     ].filter(Boolean);
   return `<h1>${flightName()}</h1><div class="nl-tiles">${xs.map((t) => nlTile(...t)).join('')}</div>${dialCard()}`;
@@ -14315,7 +14324,7 @@ function nlSide(badge) {
     ${roX() ? g('Roastery', [...roX().tabs().filter((x) => /^(whole|cal|proj)$/.test(x[0])).map((x) => btn(`data-tab="${x[0]}"`, x[0], x[1], tab === x[0])), ...roX().pages().filter((p) => p[0] !== 'ro-tools').map((p) => btn(`data-more="${p[0]}"`, p[2], p[1], moreView === p[0]))]) : ''}
     ${g(roX() ? 'Coffee' : 'Bar', [t('recipes'), t('inventory'), m(dialPage(), 'dialin', 'Dial-in log'), m(on('tools'), 'tools', 'Tools'), m(on('drawer'), 'drawer', 'Drawer count')])}
     ${g('Team', [m(on('news'), 'news', 'Announcements', (data.announcements || []).filter((a) => !a.read).length), t('tests'), m(evCan() && !mgrOwns('evals'), 'evals', 'My evaluations', evN()), m(lvCan() && !mgrOwns('path'), 'path', 'My path'), m(hoCan(), 'handoffs', 'Handoffs', ho), m(on('requests') && !mgrOwns('requests'), 'requests', 'Requests', (data.requests || []).filter(canDecide).length), m(on('timeclock') && !mgrOwns('time'), 'time', mgrCan('time') ? 'Time sheets' : 'My time'), m(on('availability') && !on('schedule'), 'avail', 'Availability')])}
-    ${g(mgr() ? 'Manage' : 'Lead tools', [t('mgr'), t('numbers'), t('expense')])}
+    ${g(mgr() ? 'Manage' : 'Lead tools', [t('mgr'), t('numbers'), t('expense'), !roX() && mlOn() && btn('data-more="miles"', 'car', 'Mileage', moreView === 'miles')])}
     <div class="tabspacer" aria-hidden="true"></div>${m(true, 'settings', 'Settings')}${navFoldBtn()}`;
 }
 const nlDeskHead = (next, tools) =>
@@ -14607,6 +14616,33 @@ document.addEventListener('click', (e) => {
 const ro = () => !!(data && data.features && data.features.roastery === true) && !shop(), // off, or an older server: false
   roX = () => (ro() && NL() && window.RO) || null;
 let roAsked = false;
+/* ---------- Mileage log (mileage.js): the company vehicle. Kept by the roastery; Richardson's managers, and Leads a manager
+   allows, open the same log from here with their own roastery sign-in. ---------- */
+const mlLoc = LOCS.find((l) => l.key === 'roastery'),
+  mlShop = () => !!mlLoc && HERE === 'richardson',
+  mlOn = () => !!data && !shop() && (ro() ? lead() : mlShop() && (mgr() || can('miles')));
+let mlAsked = false,
+  mlFail = false;
+function mlView() {
+  if (window.MILES) return MILES.view();
+  if (!mlAsked) {
+    mlAsked = true;
+    const s = document.createElement('script');
+    s.src = 'mileage.js';
+    s.onerror = () => {
+      mlAsked = false;
+      mlFail = true;
+      s.remove();
+      if (moreView === 'miles') render();
+    };
+    if (!mlFail) document.head.appendChild(s);
+    else {
+      mlFail = mlAsked = false; // the page was opened again, or redrawn: try once more next time
+      return '<h1>Mileage</h1><p>This page needs a connection the first time. Check your signal, then open it again.</p>';
+    }
+  }
+  return '<h1>Mileage</h1><p class="sub">Loading…</p>';
+}
 function roNeed() {
   if (!ro() || window.RO || roAsked) return;
   roAsked = true;
@@ -14793,6 +14829,8 @@ function render() {
       : sheet
         ? /^ro-/.test(sheet.kind)
           ? (roX() && roX().sheet()) || ''
+        : /^ml-/.test(sheet.kind)
+          ? (window.MILES && MILES.sheet()) || ''
         : sheet.kind === 'shift'
           ? shiftSheet()
           : sheet.kind === 'publish'

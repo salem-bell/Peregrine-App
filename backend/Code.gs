@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.75';
+const VERSION = '5.76';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -1071,6 +1071,7 @@ const LEAD_PERMS_ = [
   ['team', false], // Team & sign-in codes for Staff and Leads (shows wages; never managers' codes)
   ['reports', false], // Manager › Reports
   ['cogs', false], // Manager › COGS
+  ['miles', false], // the company vehicle's mileage log (kept by the roastery; the person also needs a sign-in there)
 ];
 const LEAD_PERM_KEYS_ = LEAD_PERMS_.map((x) => x[0]);
 /** A Lead's switches from their Users cell. */

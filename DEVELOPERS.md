@@ -169,6 +169,11 @@ permissions checked per call. Shifts, time clock, chat, checklists, tools and cu
   permissions don't change.
 - **QuickBooks** is off there (`finBooks`). Expenses sit in the sheet's Expenses tab until it's wanted.
 
+**Mileage log (5.76+).** `backend/Mileage.gs` + `mileage.js`. One log for the company vehicle, on the roastery sheet's *Mileage log* tab. `mlView()` in
+app.js loads the page at the roastery (managers and leads) and at Richardson (managers, and Leads with the *Mileage log* permission). Richardson
+never stores trips: the page calls the roastery's `/exec` with the person's own roastery sign-in (`ro-pt-token`), so the roastery's server checks who
+they are. Odometer photos go to Drive (*Odometer photos*) and are read by `driveOcr_` (shared with receipts); `mlParse_` picks the number.
+
 **Setting it up:** new Google Sheet › Extensions › Apps Script › paste `backend/stub-roastery/appsscript.json` and `Stub.gs`
 (as `Code.gs`) › run `checkLibrary`, approve › reload the sheet › Team › Set up › Settings › *Location key* = `roastery` ›
 Deploy › New deployment › Web app (as me, anyone) › put the `/exec` address in *Server address* and in `locations.js` ›
