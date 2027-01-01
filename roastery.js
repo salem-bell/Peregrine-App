@@ -432,7 +432,7 @@ window.RO = (() => {
         .sort((a, b) => !!a.on - !!b.on || sortDue(a, b)),
       ev = cal().filter((e) => e.day === today() && (L() || e.kind === 'event' || e.who === me())),
       q = L() ? D.accounts.filter(quiet) : [];
-    return `${top}<div class="ro-two">${on('lists') ? '<button type="button" class="btn" data-tab="lists">Checklists</button>' : ''}<button type="button" class="btn" data-more="ro-tools">Tools</button>${mlOn() ? '<button type="button" class="btn" data-more="miles">Mileage</button>' : ''}</div>
+    return `${top}${mlOn() && window.MILES ? MILES.card() : ''}<div class="ro-two">${on('lists') ? '<button type="button" class="btn" data-tab="lists">Checklists</button>' : ''}<button type="button" class="btn" data-more="ro-tools">Tools</button></div>
       <div class="ro-cols"><div>${un.length ? `<h2>Announcements</h2><div class="card">${un.slice(0, 3).map(annRow).join('')}</div>` : ''}${ev.length ? `<h2>On the calendar today</h2>${ev.map(evRow).join('')}` : ''}
       <h2>My work this week</h2>${mine.map((t) => taskRow(t)).join('') || '<p class="sub">Nothing due this week.</p>'}<div class="btns ro-gap">${btn('newTask', 'Add a task')}</div></div>
       <div>${q.length ? `<h2>Gone quiet</h2>${q.slice(0, 5).map(leadRow).join('')}` : ''}${
@@ -1198,6 +1198,7 @@ window.RO = (() => {
       ),
     /** Chat has no button on a manager's or lead's bar here, so it sits in the top bar. */
     top() {
+      if (window.MILES) MILES.top();
       let b = $('#rochat');
       const want = ro() && L() && on('chat') && !wide();
       if (!want) return b && b.remove();

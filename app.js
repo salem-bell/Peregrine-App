@@ -14623,25 +14623,29 @@ const mlLoc = LOCS.find((l) => l.key === 'roastery'),
   mlOn = () => !!data && !shop() && (ro() ? lead() : mlShop() && (mgr() || can('miles')));
 let mlAsked = false,
   mlFail = false;
+/** Loaded with the app at the roastery, and at Richardson for anyone signed in to the roastery here, so an open trip can ask to be ended. */
+function mlNeed(now) {
+  if (window.MILES || mlAsked || !mlOn()) return;
+  let signed = ro();
+  try {
+    signed = signed || !!localStorage.getItem(mlLoc.ns + 'pt-token');
+  } catch (_) {}
+  if (!signed && !now) return;
+  mlAsked = true;
+  const s = document.createElement('script');
+  s.src = 'mileage.js';
+  s.onerror = () => {
+    mlFail = true;
+    s.remove();
+    setTimeout(() => (mlAsked = false), 15000); // offline the first time: a redraw after this tries again
+    if (moreView === 'miles') render();
+  };
+  document.head.appendChild(s);
+}
 function mlView() {
   if (window.MILES) return MILES.view();
-  if (!mlAsked) {
-    mlAsked = true;
-    const s = document.createElement('script');
-    s.src = 'mileage.js';
-    s.onerror = () => {
-      mlAsked = false;
-      mlFail = true;
-      s.remove();
-      if (moreView === 'miles') render();
-    };
-    if (!mlFail) document.head.appendChild(s);
-    else {
-      mlFail = mlAsked = false; // the page was opened again, or redrawn: try once more next time
-      return '<h1>Mileage</h1><p>This page needs a connection the first time. Check your signal, then open it again.</p>';
-    }
-  }
-  return '<h1>Mileage</h1><p class="sub">Loading…</p>';
+  mlNeed(true);
+  return `<h1>Mileage</h1><p class="sub">${mlFail ? 'This page needs a connection the first time. Check your signal, then open it again.' : 'Loading…'}</p>`;
 }
 function roNeed() {
   if (!ro() || window.RO || roAsked) return;
@@ -14687,6 +14691,7 @@ function viewMain() {
 function render() {
   lookSync();
   roNeed();
+  mlNeed();
   syncBadge();
   syncWake();
   if (DIAL.list && !(tab === 'more' && moreView === 'dialin')) DIAL.list = ''; // left the dial-in page without logging: no longer from the checklist

@@ -172,7 +172,8 @@ permissions checked per call. Shifts, time clock, chat, checklists, tools and cu
 **Mileage log (5.76+).** `backend/Mileage.gs` + `mileage.js`. One log for the company vehicle, on the roastery sheet's *Mileage log* tab. `mlView()` in
 app.js loads the page at the roastery (managers and leads) and at Richardson (managers, and Leads with the *Mileage log* permission). Richardson
 never stores trips: the page calls the roastery's `/exec` with the person's own roastery sign-in (`ro-pt-token`), so the roastery's server checks who
-they are. Odometer photos go to Drive (*Odometer photos*) and are read by `driveOcr_` (shared with receipts); `mlParse_` picks the number.
+they are. At the roastery it's a main function: `MILES.card()` tops Today and `MILES.top()` puts a car in the top bar. An open trip asks its
+driver to end it on every open (`nag()`), at Richardson too; coming back from the camera doesn't count as opening. Odometer photos go to Drive (*Odometer photos*) and are read by `driveOcr_` (shared with receipts); `mlParse_` picks the number.
 
 **Setting it up:** new Google Sheet › Extensions › Apps Script › paste `backend/stub-roastery/appsscript.json` and `Stub.gs`
 (as `Code.gs`) › run `checkLibrary`, approve › reload the sheet › Team › Set up › Settings › *Location key* = `roastery` ›

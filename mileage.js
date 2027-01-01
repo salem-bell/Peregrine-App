@@ -67,7 +67,7 @@ window.MILES = (() => {
       if (away()) {
         if (token() === tok) keep('');
         D = null;
-        sheet = null;
+        if (sheet && /^ml-/.test(sheet.kind)) sheet = null;
         render();
       } else signOut(e.message.replace(/^signin:\s*/, ''));
       throw new Error('Sign in again to carry on');
@@ -87,6 +87,7 @@ window.MILES = (() => {
     try {
       const r = await ask('mlLoad');
       if (t === token()) take(r);
+      nag(true);
     } catch (e) {
       err = e.message;
       at = Date.now() - 15000; // another try in 15 seconds, not on every redraw
@@ -99,6 +100,71 @@ window.MILES = (() => {
     if (here() && !document.hidden && !sheet) pull();
   }, 30000);
   const here = () => !!data && moreView === 'miles' && (tab === 'mgr' || tab === 'more') && mlOn();
+
+  /** The last copy kept on this device straight away, then the server's. */
+  function fresh() {
+    if (who !== token()) {
+      const s = stashGet('miles');
+      D = s && s.who === token().slice(0, 40) ? s.d : null;
+      at = 0;
+      err = '';
+    }
+    pull();
+  }
+
+  /* ----- an open trip asks to be ended every time its driver opens the app, here or at Richardson ----- */
+  let due = true, // just opened, and not asked yet
+    picking = false; // the camera or photo library is open: coming back from it isn't "opening the app"
+  function nag(sure) {
+    const o = D && mlOn() && open();
+    if (sure && sheet && sheet.nag && !(o && o.id === sheet.t.id) && !sheet.reading && !sheet.photo && !sheet.typed && !sheet.saving) sheet = null; // ended on another phone
+    if (!due || document.hidden) return;
+    if (sheet || viewer || runner) return void (sure && (due = false)); // busy with something else
+    if (o && o.who === D.me.name) {
+      due = false;
+      endTrip(true);
+    } else if (sure) due = false;
+  }
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (e.target.matches && e.target.matches('input[type=file]')) picking = true;
+    },
+    true
+  );
+  ['change', 'cancel'].forEach((n) => document.addEventListener(n, () => setTimeout(() => (picking = false), 1000), true)); // a computer's file window never hides the app
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !data || !mlOn() || !token()) return;
+    if (picking) return void (picking = false);
+    due = true;
+    fresh();
+    nag();
+    pull(true);
+  });
+
+  /* ----- at the roastery: a card at the top of Today, and a car in the top bar of every screen ----- */
+  function card() {
+    fresh();
+    const o = D && open(),
+      my = o && o.who === D.me.name;
+    return `<section class="ml-card ${o ? 'out' : ''}" aria-label="Company vehicle">${nlSvg('car', 30)}<div class="ml-t"><b>${o ? (my ? 'You’re on a trip' : E(first(o.who)) + ' has the vehicle') : 'Company vehicle'}</b><small>${o ? `${what(o)}${o.s ? ', left at ' + t12(o.s) : ''}` : D ? (D.odo ? num(D.odo) + ' miles at the last reading' : 'No trips yet') : err ? E(err) : 'Loading…'}</small></div>
+      <div class="btns">${D ? (o ? b('end', 'End the trip', '', 'go') : b('start', 'Start a trip', '', 'go')) : ''}<button type="button" class="btn" data-more="miles">Mileage log</button></div></section>`;
+  }
+  function top() {
+    let x = $('#romiles');
+    if (!ro() || !mlOn() || wide()) return x && x.remove();
+    if (!x) {
+      x = document.createElement('button');
+      x.id = 'romiles';
+      x.className = 'icon';
+      x.dataset.ml = 'quick';
+      ($('#rochat') || $('#refresh')).before(x);
+    }
+    const o = D && open();
+    x.classList.toggle('out', !!o);
+    x.setAttribute('aria-label', o ? 'Trip in progress. End it' : 'Start a trip');
+    x.innerHTML = nlSvg('car', 24);
+  }
 
   /* ----- the page ----- */
   const b = (act, label, x, cls) => `<button type="button" class="btn ${cls || ''}" data-ml="${act}" ${x || ''}>${label}</button>`,
@@ -115,13 +181,7 @@ window.MILES = (() => {
   function view() {
     const top = (right, under) => `<div class="nl-panel"><div class="ml-head"><h1>Mileage</h1>${right || ''}</div>${under || ''}</div>`;
     if (!token()) return top('', '<p>The company vehicle’s log. It’s kept at the roastery.</p>') + signIn();
-    if (who !== token()) {
-      const s = stashGet('miles');
-      D = s && s.who === token().slice(0, 40) ? s.d : null;
-      at = 0;
-      err = '';
-    }
-    pull();
+    fresh();
     if (!D) return top() + (err ? `<p>${E(err)}</p><div class="btns ml-gap">${b('retry', 'Try again', '', 'go')}${away() ? b('out', 'Use a different sign-in') : ''}</div>` : '<p class="sub">Loading…</p>');
     const o = open(),
       p = period(),
@@ -139,7 +199,7 @@ window.MILES = (() => {
         : `<p class="ml-odo">${D.odo ? `<b>${num(D.odo)}</b> miles at the last reading` : 'Start the first trip with a photo of the odometer.'}</p><div class="btns ml-gap">${b('start', 'Start a trip', '', 'go')}</div>`
     )}
       ${err ? `<p class="ml-warn">${E(err)}</p>` : ''}
-      <div class="seg" style="margin:14px 0">${[['this', 'This month'], ['last', 'Last month'], ['year', 'This year']].map(([k, n]) => `<button type="button" data-ml="range" data-v="${k}" aria-pressed="${S.range === k}">${n}</button>`).join('')}</div>
+      <div class="seg ml-seg" style="margin:14px 0">${[['this', 'This month'], ['last', 'Last month'], ['year', 'This year']].map(([k, n]) => `<button type="button" data-ml="range" data-v="${k}" aria-pressed="${S.range === k}">${n}</button>`).join('')}</div>
       <div class="ml-cols"><div><h2>${mi(total)} logged</h2>${keys.map((k) => `<div class="ml-meter"><span>${E(k)}</span><b>${num(sums[k] || 0)}</b><span class="ml-bar ${k === 'Not logged' ? 'gap' : ''}"><i style="width:${((sums[k] || 0) / most) * 100}%"></i></span></div>`).join('')}
       <div class="btns ml-gap">${b('save', 'Save to Google')}</div></div>
       <div><div class="ml-head"><h2>Trips</h2>${b('past', 'Add a past trip', '', 'sm')}</div>${shown.map(row).join('') || '<p class="sub">No trips here yet.</p>'}
@@ -159,8 +219,8 @@ window.MILES = (() => {
   };
 
   /* ----- pop-ups. sheet.html is drawn only when something here changes, so a background refresh never takes the keyboard away ----- */
-  const shell = (title, body) =>
-    `<div class="sheet" role="dialog" aria-label="${E(title)}"><div class="sheet-in"><div class="ml-head"><h1>${E(title)}</h1><button type="button" class="btn sm" data-closesheet>Close</button></div>${body}</div></div>`;
+  const shell = (title, body, shut) =>
+    `<div class="sheet" role="dialog" aria-label="${E(title)}"><div class="sheet-in"><div class="ml-head"><h1>${E(title)}</h1><button type="button" class="btn sm" data-closesheet>${shut || 'Close'}</button></div>${body}</div></div>`;
   function draw(s) {
     s.html = s.kind === 'ml-save' ? saveHtml(s) : tripHtml(s);
     if (sheet === s) render();
@@ -186,12 +246,12 @@ window.MILES = (() => {
     if (look)
       return shell('Trip', `<p><b>${what(t)}</b></p><p>${shortDay(t.day)}, ${E(t.who)}</p><p>${num(t.from)} ${t.to == null ? 'and still out' : `to ${num(t.to)}, ${mi(t.miles)}`}</p>${pics ? `<div class="btns ml-gap">${pics}</div>` : ''}`);
     return shell(
-      TITLE[s.mode],
+      s.nag ? 'Is your trip over?' : TITLE[s.mode],
       `<div class="ml-form">${
         s.mode === 'edit'
           ? ''
           : `<label class="btn ${s.photo || s.reading ? '' : 'go'} ml-cam">${s.reading ? 'Reading the photo…' : s.photo ? 'Retake the photo' : 'Take a photo of the odometer'}<input type="file" accept="image/*" capture="environment" data-mlphoto ${s.reading ? 'disabled' : ''}></label>${s.shot ? `<img class="ml-shot" src="${s.shot}" alt="Your odometer photo">` : ''}${s.say ? `<p role="status" class="${s.bad ? 'ml-warn' : ''}">${E(s.say)}</p>` : ''}`
-      }${s.mode === 'past' || (s.mode === 'edit' && mine(t)) ? odo('from', 'Starting odometer') : s.mode === 'end' ? `<p class="sub">Started at ${num(t.from)}</p>` : ''}${s.mode === 'edit' && t.to0 == null ? '' : odo(field, s.mode === 'start' ? 'Odometer' : 'Ending odometer')}${
+      }${s.mode === 'past' || (s.mode === 'edit' && mine(t)) ? odo('from', 'Starting odometer') : s.mode === 'end' ? `<p class="sub">Started at ${num(t.from)}${t.s ? ', ' + (t.day === D.today ? '' : shortDay(t.day) + ' ') + t12(t.s) : ''}</p>` : ''}${s.mode === 'edit' && t.to0 == null ? '' : odo(field, s.mode === 'start' ? 'Odometer' : 'Ending odometer')}${
         s.mode === 'start' && D.odo ? `<div class="ml-chips">${chip('same', '', `Same as last time, ${num(D.odo)}`, val(t.from) === D.odo)}</div>` : ''
       }<p id="mlsum" aria-live="polite"><b>${sum(s)}</b></p>
       ${
@@ -200,11 +260,13 @@ window.MILES = (() => {
           : `<div class="f" role="group" aria-label="Who was it for"><span>For</span><div class="ml-chips">${USES.map((u) => chip('for', u, u, t.for === u)).join('')}</div></div>
       <label class="f">Details<input data-mlf="note" maxlength="200" value="${E(t.note || '')}" placeholder="Where to, and why"></label><div class="ml-chips">${IDEAS.map((i) => chip('idea', i, i, String(t.note || '').indexOf(i) === 0)).join('')}</div>`
       }${s.mode === 'past' || s.mode === 'edit' ? `<div class="two"><label class="f">Date<input type="date" data-mlf="day" max="${D.today}" value="${E(t.day)}"></label>${D.drivers.length > 1 ? `<label class="f">Driver<select data-mlf="who">${[...new Set([t.who].concat(D.drivers))].map((n) => `<option ${n === t.who ? 'selected' : ''}>${E(n)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
-      ${s.err ? `<p class="ml-warn" role="alert">${E(s.err)}</p>` : ''}<div class="btns">${b('go', s.saving ? 'Saving…' : { start: 'Start', end: 'End trip', past: 'Add trip', edit: 'Save' }[s.mode], s.saving ? 'disabled' : '', 'go')}${s.mode === 'edit' ? pics + b('del', 'Delete', s.saving ? 'disabled' : '') : ''}</div></div>`
+      ${s.err ? `<p class="ml-warn" role="alert">${E(s.err)}</p>` : ''}<div class="btns">${b('go', s.saving ? 'Saving…' : { start: 'Start', end: 'End trip', past: 'Add trip', edit: 'Save' }[s.mode], s.saving ? 'disabled' : '', 'go')}${s.mode === 'edit' ? pics + b('del', 'Delete', s.saving ? 'disabled' : '') : ''}</div></div>`,
+      s.nag && 'Still driving'
     );
   }
   const chip = (act, v, label, on_) => `<button type="button" class="ml-chip" data-ml="${act}" data-v="${E(v)}" aria-pressed="${!!on_}">${E(label)}</button>`;
-  const trip = (mode, t) => pop({ kind: 'ml-trip', mode, t: Object.assign({ id: nid(), for: '', note: '', from: '', to: '', day: D.today, who: D.me.name }, t), typed: false });
+  const endTrip = (nag_) => trip('end', Object.assign({}, open(), { to: '' }), nag_);
+  const trip = (mode, t, nag_) => pop({ kind: 'ml-trip', mode, nag: !!nag_, t: Object.assign({ id: nid(), for: '', note: '', from: '', to: '', day: D.today, who: D.me.name }, t), typed: false });
   const saveHtml = (s) =>
     shell(
       'Save to Google',
@@ -280,7 +342,17 @@ window.MILES = (() => {
     range: (d) => ((S.range = d.v), (S.all = false), render()),
     all: () => ((S.all = true), render()),
     start: () => trip('start'),
-    end: () => trip('end', Object.assign({}, open(), { to: '' })),
+    end: () => endTrip(),
+    /** The car in the top bar: straight to what's next, or the log while it's loading or someone else has the vehicle. */
+    quick: () => {
+      const o = D && open();
+      if (D && !o) return trip('start');
+      if (o && o.who === D.me.name) return endTrip();
+      tab = mgrOwns('miles') ? 'mgr' : 'more';
+      moreView = 'miles';
+      window.scrollTo(0, 0);
+      render();
+    },
     past: () => trip('past', { from: D.odo && !open() ? D.odo : '' }),
     fill: (d) => {
       const x = D.trips.find((y) => y.id === d.id);
@@ -341,7 +413,7 @@ window.MILES = (() => {
   document.addEventListener('click', (e) => {
     const x = e.target.closest && e.target.closest('[data-ml]');
     if (!x || !data || x.disabled) return;
-    if (A[x.dataset.ml] && (D || /^(retry|out)$/.test(x.dataset.ml))) A[x.dataset.ml](x.dataset);
+    if (A[x.dataset.ml] && (D || /^(retry|out|quick)$/.test(x.dataset.ml))) A[x.dataset.ml](x.dataset);
   });
   const typed = (e) => {
     const k = e.target.dataset && e.target.dataset.mlf;
@@ -395,9 +467,15 @@ window.MILES = (() => {
 .ml-meter{display:grid;grid-template-columns:1fr auto;margin:10px 0}.ml-bar{grid-column:1/-1;display:block;height:9px;border-radius:4px;background:color-mix(in srgb,var(--ink) 14%,transparent);overflow:hidden;margin-top:6px}.ml-bar i{display:block;height:100%;background:var(--ink)}.ml-bar.gap i{background:var(--warn)}
 .ml-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.ml-chip{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border:2px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:6px;font-weight:600;font-size:.92rem;color:var(--ink)}.ml-chip[aria-pressed=true]{background:var(--go-bg);border-color:var(--go-bg);color:var(--go-fg)}
 .ml-cam{position:relative;display:flex;align-items:center;justify-content:center;min-height:52px;cursor:pointer}.ml-cam input{position:absolute;width:1px;height:1px;opacity:0}.ml-shot{display:block;width:100%;max-height:180px;object-fit:cover;border-radius:6px}
+.ml-card{display:flex;flex-wrap:wrap;align-items:center;gap:12px;border:2px solid var(--ink);border-radius:6px;padding:14px;margin:0 0 12px}.ml-card.out{background:var(--panel);border-color:var(--mark)}.ml-card>svg{flex:none}.ml-card .ml-t b{font-size:1.1rem}.ml-card .btns{flex:1 1 100%;margin:0;display:flex;gap:10px}.ml-card .btns .btn{flex:1;min-height:52px}
+#top #romiles{margin:-4px 0 -4px auto}#top #romiles+#rochat{margin-left:0}#top #romiles.out{background:var(--ink);color:var(--paper);border-radius:6px}
+@media(max-width:379px){.ml-seg button{padding:6px 4px!important;font-size:.88rem!important}#top:has(#romiles) .brand img{display:none}}
+@media(min-width:1000px){.ml-card .btns{flex:0 1 340px}}
 @media(min-width:1000px){.ml-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:36px;align-items:start}}`;
   document.head.appendChild(css);
 
-  return { view, sheet: () => (sheet && sheet.html) || '' };
+  fresh();
+  nag(); // opened with a trip already running on this device: no need to wait for the server
+  return { view, card, top, sheet: () => (sheet && sheet.html) || '' };
 })();
 render();
