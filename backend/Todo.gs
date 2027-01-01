@@ -10,10 +10,16 @@
  *   - a project, with everything in it, is seen by managers, its owner, the people on it and anyone with a to-do in it.
  * Managers, and Leads with the "projects" permission, start projects and give to-dos to other people.
  *
+ *
+ * Server 5.80+: notes on a to-do in a project (kept with the project's updates), one meeting per project with an agenda,
+ * questions (to-dos tied to an agenda item: the answer shows on the agenda once it's done), and filing a finished project
+ * to Drive as a Google Doc.
+ *
  * The app makes the IDs, so a save sent twice after bad Wi-Fi lands once.
  */
-const TD_COLS_ = ['id', 't', 'who', 'due', 'pri', 'proj', 'note', 'rep', 'by', 'added', 'done', 'at', 'next'];
-const PJ_COLS_ = ['id', 'name', 'owner', 'people', 'due', 'goal', 'wait', 'by', 'added', 'done'];
+const TD_COLS_ = ['id', 't', 'who', 'due', 'pri', 'proj', 'note', 'rep', 'by', 'added', 'done', 'at', 'next', 'ask', 'ans'];
+const PJ_COLS_ = ['id', 'name', 'owner', 'people', 'due', 'goal', 'wait', 'by', 'added', 'done', 'mon', 'mat', 'mwh', 'mpl', 'file'];
+const AG_COLS_ = ['id', 'proj', 'ord', 'mins', 'item', 'q', 'note', 'by', 'added'];
 const TD_PRI_ = ['Urgent', 'High', 'Soon'];
 const TD_REP_ = ['Every day', 'Every week', 'Every 2 weeks', 'Every month'];
 const TD_KEEP_ = 14; // days a finished to-do stays in the app. The sheet keeps them all
@@ -21,14 +27,16 @@ const TD_KEEP_ = 14; // days a finished to-do stays in the app. The sheet keeps 
 const tdGive_ = (me) => me.role === 'Manager' || can_(me, 'projects');
 function tdObj_(cols, r, tz) {
   const o = {};
-  cols.forEach((k, i) => (o[k] = k === 'due' || (k === 'done' && cols === PJ_COLS_) ? ymd_(r[i], tz) : k === 'added' || k === 'at' ? toIso_(r[i]) : String(r[i] == null ? '' : r[i]).trim()));
+  cols.forEach((k, i) => (o[k] = k === 'due' || k === 'mon' || (k === 'done' && cols === PJ_COLS_) ? ymd_(r[i], tz) : k === 'added' || k === 'at' ? toIso_(r[i]) : String(r[i] == null ? '' : r[i]).trim()));
   if (o.people !== undefined) o.people = splitList_(o.people);
+  if (o.mpl !== undefined) o.mpl = splitList_(o.mpl);
+  if (o.mat !== undefined) o.mat = r[cols.indexOf('mat')] ? hhmm_(r[cols.indexOf('mat')], tz) : '';
   return o;
 }
 const tdAll_ = (rows, cols, tz) => rows.filter((r) => String(r[0]).trim() && String(r[1]).trim()).map((r) => tdObj_(cols, r, tz));
 /** The projects this person is part of. */
 function pjSees_(me, p, tasks) {
-  return me.role === 'Manager' || p.owner === me.name || p.by === me.name || p.people.indexOf(me.name) >= 0 || tasks.some((t) => t.proj === p.id && t.who === me.name);
+  return me.role === 'Manager' || p.owner === me.name || p.by === me.name || p.people.indexOf(me.name) >= 0 || p.mpl.indexOf(me.name) >= 0 || tasks.some((t) => t.proj === p.id && t.who === me.name);
 }
 /** projs: the projects this person sees, as { id: true }. */
 function tdSees_(me, t, projs) {
@@ -36,6 +44,7 @@ function tdSees_(me, t, projs) {
   if (t.proj && projs[t.proj]) return true;
   return me.role === 'Manager' && t.who !== t.by && !t.proj;
 }
+const agOrd_ = (a, b) => (Number(a.ord) || 0) - (Number(b.ord) || 0);
 /** What the app gets: open to-dos, recently finished ones, and projects with their updates. */
 function todoFor_(ss, me) {
   const tz = ss.getSpreadsheetTimeZone(),
@@ -48,13 +57,18 @@ function todoFor_(ss, me) {
   projs.forEach((p) => (mine[p.id] = true));
   const notes = {};
   if (projs.length && ss.getSheetByName('Project updates'))
-    rv_(ss, 'Project updates', 600).forEach((r) => {
+    rv_(ss, 'Project updates', 1500).forEach((r) => {
       const id = String(r[0]).trim();
-      if (mine[id] && r[3]) (notes[id] = notes[id] || []).push({ at: toIso_(r[1]), by: String(r[2] || ''), text: String(r[3]) });
+      if (mine[id] && r[3]) (notes[id] = notes[id] || []).push({ at: toIso_(r[1]), by: String(r[2] || ''), text: String(r[3]), t: String(r[4] || '') });
     });
-  projs.forEach((p) => (p.log = (notes[p.id] || []).slice(-30).reverse()));
+  const ags = projs.length ? get('Project agenda', AG_COLS_) : [];
+  projs.forEach((p) => {
+    p.log = (notes[p.id] || []).slice(-100).reverse();
+    p.ag = ags.filter((a) => a.proj === p.id).sort(agOrd_);
+  });
   return {
-    tasks: all.filter((t) => tdSees_(me, t, mine) && (!t.done || t.at >= since || mine[t.proj])),
+    // an answer is only its writer's until they finish it
+    tasks: all.filter((t) => tdSees_(me, t, mine) && (!t.done || t.at >= since || mine[t.proj])).map((t) => (t.ans && !t.done && t.who !== me.name ? Object.assign({}, t, { ans: '' }) : t)),
     projects: projs,
   };
 }
@@ -98,13 +112,14 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
       return n;
     },
     sheet = (n, cols) => {
-      const sh = tab(n),
-        rows = vals_(sh);
+      const sh = tab(n);
+      if (sh.getLastColumn() < cols.length) buildTab_(ss, n); // a tab from before 5.80: add the new columns
+      const rows = vals_(sh);
       return { sh, rows, objs: rows.map((r) => tdObj_(cols, r, tz)), at: (x) => rows.findIndex((r) => String(r[0]).trim() === x) };
     },
     put = (S, cols, o, i) => {
       // plain text, so a to-do called "3/4" doesn't turn into a date
-      const row = cols.map((k) => (k === 'people' ? o.people.join(', ') : o[k] === undefined ? '' : o[k])),
+      const row = cols.map((k) => (k === 'people' || k === 'mpl' ? (o[k] || []).join(', ') : o[k] === undefined ? '' : o[k])),
         at = i >= 0 ? i + 2 : S.sh.getLastRow() + 1;
       if (at > S.sh.getMaxRows()) S.sh.insertRowsAfter(S.sh.getMaxRows(), 50);
       const r = S.sh.getRange(at, 1, 1, cols.length);
@@ -132,6 +147,16 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
       if (!o || !sees(o)) throw new Error('That project isn’t there any more');
       return o;
     },
+    say = (proj, s, task) => {
+      // an update, or a note on one of its to-dos. The same one sent twice after bad Wi-Fi lands once
+      const N = tab('Project updates');
+      if (N.getLastColumn() < 5) buildTab_(ss, 'Project updates');
+      if (tail_(N, 30).some((r) => String(r[0]) === proj && String(r[2]) === me.name && String(r[3]) === s && String(r[4] || '') === task && r[1] instanceof Date && Date.now() - r[1].getTime() < 6e5)) return;
+      if (N.getLastRow() >= N.getMaxRows()) N.insertRowsAfter(N.getMaxRows(), 50);
+      const r = N.getRange(N.getLastRow() + 1, 1, 1, 5);
+      r.setNumberFormats([['@', 'M/d/yyyy h:mm am/pm', '@', '@', '@']]);
+      r.setValues([[proj, new Date(), me.name, s, task]]);
+    },
     runs = (o) => M || (give && (o.owner === me.name || o.by === me.name)); // who can change a project itself
 
   if (/^td/.test(A)) {
@@ -144,13 +169,14 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
     if (A === 'tdTick') {
       if (!was) throw new Error('That to-do was deleted');
       const on = p.done === '1';
+      if (on && was.ask && !was.ans) throw new Error('Write your answer first');
       if (on === !!was.done) return { id }; // someone else got there first, or this is a second send
       if (was.who !== me.name && !edits) throw new Error('That one is ' + first_(was.who) + '’s');
       const o = Object.assign({}, was, { done: on ? me.name : '', at: on ? new Date().toISOString() : '', next: '' });
       if (on && was.rep) {
         const nx = String(p.next || '');
         if (/^[a-z0-9]{6,20}$/.test(nx) && T.at(nx) < 0) {
-          put(T, TD_COLS_, Object.assign({}, was, { id: nx, due: tdNext_(was.due, was.rep, today), added: new Date().toISOString(), done: '', at: '', next: '' }), -1);
+          put(T, TD_COLS_, Object.assign({}, was, { id: nx, due: tdNext_(was.due, was.rep, today), added: new Date().toISOString(), done: '', at: '', next: '', ans: '' }), -1);
           o.next = nx;
         }
       }
@@ -161,6 +187,23 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
         if (k >= 0 && !T.objs[k].done) T.sh.deleteRow(k + 2);
       }
       if (on && was.by !== me.name) tell(was.by, first_(me.name) + ' finished a to-do', was.t, was.proj ? '?go=more:projects:' + was.proj : '?go=more:teamtodo');
+      return { id };
+    }
+    if (A === 'tdNote') {
+      if (!was) throw new Error('That to-do was deleted');
+      const s = text(p.text, 1000);
+      if (!s) throw new Error('Type the note first');
+      if (!wasProj) throw new Error('Put the to-do in a project to keep notes on it');
+      say(was.proj, s, id);
+      return { id };
+    }
+    if (A === 'tdAnswer') {
+      const ans = text(p.ans, 2000);
+      if (!was || !was.ask) throw new Error('That question isn’t there any more');
+      if (was.who !== me.name) throw new Error('That one is ' + first_(was.who) + '’s to answer');
+      if (!ans) throw new Error('Write your answer first');
+      put(T, TD_COLS_, Object.assign({}, was, { ans, done: me.name, at: was.done ? was.at : new Date().toISOString() }), i);
+      if (!was.done && was.by !== me.name) tell(was.by, first_(me.name) + ' answered a question', was.t, '?go=more:projects:' + was.proj);
       return { id };
     }
     if (A === 'tdDel') {
@@ -186,7 +229,13 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
         const kept = was && was.due === due && /\((\d+)\)/.exec(was.rep);
         rep += ' (' + (kept ? kept[1] : Number(due.slice(8))) + ')';
       }
+      let ask = was ? was.ask : String(p.ask || '');
+      if (ask && !was && !sheet('Project agenda', AG_COLS_).objs.some((a) => a.id === ask && a.proj === proj)) throw new Error('That agenda item isn’t there any more');
+      if (was && was.proj !== proj) ask = ''; // moved out of the project: an ordinary to-do again
+      if (ask) rep = '';
       const o = Object.assign(was ? Object.assign({}, was) : { id, by: me.name, added: new Date().toISOString(), done: '', at: '', next: '' }, {
+        ask,
+        ans: was && was.who === who ? was.ans : '', // someone else's question now: they write their own answer
         t,
         who,
         due,
@@ -199,6 +248,30 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
       if (!was || was.who !== who) tell(who, 'To-do from ' + first_(me.name), t + (due ? ', due ' + (due === today ? 'today' : nice(due)) : ''), '?go=more:todo');
       return { id };
     }
+  }
+
+  if (/^ag/.test(A) && A !== 'agSort') {
+    const G = sheet('Project agenda', AG_COLS_),
+      i = G.at(id),
+      was = i >= 0 ? G.objs[i] : null;
+    if (!was && A === 'agDel') return;
+    if (!was && A === 'agNote') throw new Error('That agenda item was deleted');
+    if (!runs(projOf(was ? was.proj : String(p.proj || '')))) throw new Error('Only the owner or a manager can change the agenda');
+    if (A === 'agDel') {
+      G.sh.deleteRow(i + 2);
+      return;
+    }
+    if (A === 'agNote') {
+      put(G, AG_COLS_, Object.assign({}, was, { note: text(p.note, 3000) }), i);
+      return { id };
+    }
+    const item = text(p.item, 120),
+      mins = Math.round(Number(p.mins) || 0);
+    if (!item) throw new Error('Give it a name');
+    if (mins < 0 || mins > 600) throw new Error('Check the minutes');
+    const end = G.objs.filter((a) => a.proj === String(p.proj)).reduce((m, a) => Math.max(m, Number(a.ord) || 0), 0) + 1;
+    put(G, AG_COLS_, Object.assign(was ? Object.assign({}, was) : { id, proj: String(p.proj), ord: String(end), note: '', by: me.name, added: new Date().toISOString() }, { item, mins: mins ? String(mins) : '', q: text(p.q, 3000) }), i);
+    return { id };
   }
 
   const i = P.at(id),
@@ -224,11 +297,7 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
   if (A === 'pjNote') {
     const s = text(p.text, 1000);
     if (!s) throw new Error('Type the update first');
-    const N = tab('Project updates');
-    if (N.getLastRow() >= N.getMaxRows()) N.insertRowsAfter(N.getMaxRows(), 50);
-    const r = N.getRange(N.getLastRow() + 1, 1, 1, 4);
-    r.setNumberFormats([['@', 'M/d/yyyy h:mm am/pm', '@', '@']]);
-    r.setValues([[id, new Date(), me.name, s]]);
+    say(id, s, '');
     return { id };
   }
   if (!runs(was)) throw new Error('Only the owner or a manager can do that');
@@ -236,13 +305,120 @@ function todoAct_(ss, me, A, p, tab, today, audit) {
     put(P, PJ_COLS_, Object.assign({}, was, { done: p.done === '1' ? today : '', wait: p.done === '1' ? '' : was.wait }), i);
     return { id };
   }
+  if (A === 'agSort') {
+    const G = sheet('Project agenda', AG_COLS_);
+    String(p.ids || '').split(',').forEach((x, n) => {
+      const k = G.at(x);
+      if (k >= 0 && G.objs[k].proj === id) G.sh.getRange(k + 2, 3).setValue(String(n + 1));
+    });
+    return { id };
+  }
+  if (A === 'pjMeet') {
+    const mpl = splitList_(p.mpl).filter((n, k, l) => (names.indexOf(n) >= 0 || was.mpl.indexOf(n) >= 0) && l.indexOf(n) === k),
+      mon = day(p.mon),
+      mat = String(p.mat || '');
+    if (mat && !/^([01]\d|2[0-3]):[0-5]\d$/.test(mat)) throw new Error('Check the start time');
+    const o = Object.assign({}, was, { mon, mat, mwh: text(p.mwh, 120), mpl }),
+      moved = mon && (mon !== was.mon || mat !== was.mat),
+      when = mon ? nice(mon) + (mat ? ' at ' + Utilities.formatDate(atLocal_(mon, mat, tz), tz, 'h:mm a') : '') : '';
+    put(P, PJ_COLS_, o, i);
+    mpl.forEach((n) => {
+      if (was.mpl.indexOf(n) < 0) tell(n, first_(me.name) + ' added you to a meeting', was.name + (when ? ', ' + when : ''), '?go=more:projects:' + id);
+      else if (moved) tell(n, (was.mon ? 'Meeting moved: ' : 'Meeting set: ') + was.name, when, '?go=more:projects:' + id);
+    });
+    if (mon && mon !== was.mon) {
+      // questions still waiting are due the day before. One given its own date keeps it
+      const pre = (d) => (addDays_(d, -1) < today ? today : addDays_(d, -1));
+      T.objs.forEach((t, k) => {
+        if (t.proj === id && t.ask && !t.done && (!t.due || (was.mon && t.due === addDays_(was.mon, -1)))) put(T, TD_COLS_, Object.assign({}, t, { due: pre(mon) }), k);
+      });
+    }
+    return { id };
+  }
+  if (A === 'pjFile') {
+    if (!was.done) throw new Error('Mark the project finished first');
+    const url = pjDoc_(ss, me, was, T.objs.filter((t) => t.proj === id), sheet('Project agenda', AG_COLS_).objs.filter((a) => a.proj === id).sort(agOrd_), tz);
+    put(P, PJ_COLS_, Object.assign({}, was, { file: url }), i);
+    audit('Filed project to Drive: ' + was.name);
+    return { id, url };
+  }
   if (A === 'pjDel') {
+    const G = ss.getSheetByName('Project agenda') ? sheet('Project agenda', AG_COLS_) : null;
+    if (G) for (let k = G.objs.length - 1; k >= 0; k--) if (G.objs[k].proj === id) G.sh.deleteRow(k + 2);
     for (let k = T.objs.length - 1; k >= 0; k--) if (T.objs[k].proj === id) T.sh.deleteRow(k + 2);
     P.sh.deleteRow(i + 2);
     audit('Deleted project: ' + was.name + ' and its to-dos');
     return;
   }
   throw new Error('Unknown request');
+}
+
+/** A finished project as a Google Doc in the shop's Projects folder. Filing it again updates the same Doc. */
+function pjDoc_(ss, me, p, tasks, ag, tz) {
+  const H = DocumentApp.ParagraphHeading,
+    d10 = (d) => (d ? Utilities.formatDate(atLocal_(d, '12:00', tz), tz, 'MMM d, yyyy') : ''),
+    stamp = (d) => (d ? Utilities.formatDate(new Date(d), tz, 'MMM d, yyyy h:mm a') : ''),
+    log = vals_(ss.getSheetByName('Project updates')).filter((r) => String(r[0]).trim() === p.id && r[3]),
+    answers = (xs) => {
+      const qs = [];
+      xs.forEach((t) => qs.indexOf(t.t) < 0 && qs.push(t.t));
+      return qs.map((q) => ({ q, a: xs.filter((t) => t.t === q) }));
+    };
+  let doc = null;
+  if (p.file)
+    try {
+      const old = driveId_2(p.file);
+      if (!DriveApp.getFileById(old).isTrashed()) doc = DocumentApp.openById(old);
+    } catch (e) {} // deleted or out of reach: make a new one
+  const fresh = !doc;
+  if (fresh) doc = DocumentApp.create(p.name.replace(/[\\/:*?"<>|]/g, '').slice(0, 80) + ' – ' + p.done);
+  const b = doc.getBody(),
+    h = (s, lvl) => b.appendParagraph(s).setHeading(lvl || H.HEADING2),
+    say = (s) => b.appendParagraph(s).setHeading(H.NORMAL),
+    dot = (s) => b.appendListItem(s).setGlyphType(DocumentApp.GlyphType.BULLET);
+  b.clear();
+  h(p.name, H.TITLE);
+  say(['Owner: ' + p.owner, p.people.length && 'With: ' + p.people.join(', '), p.due && 'Due: ' + d10(p.due), 'Finished: ' + d10(p.done)].filter(Boolean).join('\n'));
+  if (p.goal) {
+    h('What done looks like');
+    say(p.goal);
+  }
+  if (ag.length || p.mpl.length) {
+    h('Meeting');
+    say([p.mon ? d10(p.mon) + (p.mat ? ', ' + Utilities.formatDate(atLocal_(p.mon, p.mat, tz), tz, 'h:mm a') : '') : '', p.mwh, p.mpl.length ? 'In the meeting: ' + p.mpl.join(', ') : ''].filter(Boolean).join('\n') || 'No date was set.');
+    ag.forEach((a) => {
+      h(a.item + (a.mins ? ' (' + a.mins + ' min)' : ''), H.HEADING3);
+      if (a.q) say(a.q);
+      answers(tasks.filter((t) => t.ask === a.id && t.done && t.ans)).forEach((x) => {
+        say(x.q).editAsText().setBold(true);
+        x.a.forEach((t) => dot(t.who + ': ' + t.ans).editAsText().setBold(false));
+      });
+      if (a.note) {
+        say('What we decided').editAsText().setBold(true);
+        say(a.note).editAsText().setBold(false);
+      }
+    });
+  }
+  h('To-dos');
+  const todo = tasks.filter((t) => !t.ask);
+  if (todo.length) b.appendTable([['To-do', 'Who', 'Due', 'Done']].concat(todo.map((t) => [t.t, t.who, d10(t.due), t.done ? stamp(t.at) : 'Not finished']))).getRow(0).editAsText().setBold(true);
+  else say('None.');
+  todo.concat(tasks.filter((t) => t.ask)).forEach((t) => {
+    const ns = log.filter((r) => String(r[4] || '') === t.id);
+    if (!ns.length && (!t.note || t.ask)) return;
+    h(t.t, H.HEADING3);
+    if (t.note) say(t.note);
+    ns.forEach((r) => dot(r[2] + ', ' + stamp(r[1]) + ': ' + r[3]));
+  });
+  const ups = log.filter((r) => !tasks.some((t) => t.id === String(r[4] || '')));
+  if (ups.length) {
+    h('Updates');
+    ups.forEach((r) => dot(r[2] + ', ' + stamp(r[1]) + ': ' + r[3]));
+  }
+  say('Filed from the team app by ' + me.name + ' on ' + stamp(new Date()) + '.').editAsText().setItalic(true);
+  doc.saveAndClose();
+  if (fresh) DriveApp.getFileById(doc.getId()).moveTo(DriveApp.getFolderById(shopFolder_(ss, '', 'Projects')));
+  return doc.getUrl();
 }
 
 /** Once a morning, from the 15-minute trigger: one notification per person with something due today. */

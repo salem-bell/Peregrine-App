@@ -707,7 +707,7 @@ setInterval(() => {
   if (every && Date.now() - ticksAt >= every) pullTicks();
 }, 2000);
 /* Ticks that haven't reached the Sheet yet are kept on the device and sent again: a busy Sheet or bad wifi used to drop them. */
-const RETRY_ACTS = /^(check|donePrep|td(Save|Tick|Del)|pj(Save|Done|Del))$/, // safe to send twice
+const RETRY_ACTS = /^(check|donePrep|td(Save|Tick|Del|Note|Answer)|pj(Save|Done|Del|Meet|Note)|ag(Save|Note|Del|Sort))$/, // safe to send twice
   RETRY_MAX = 12;
 let unsentT = 0,
   lostAct = false; // something other than a tick failed alongside: check with the Sheet once the ticks are through
@@ -4574,6 +4574,7 @@ function goTo(go) {
   if (!go || !data) return;
   const [where, arg, id] = go.split(':');
   TD.pj = where === 'more' && arg === 'projects' ? id || '' : '';
+  TD.ag = false;
   sheet = null;
   viewer = null;
   if (where === 'chat') {
@@ -15045,6 +15046,7 @@ const navSnap = () => ({
   trSub: TRN.sub,
   trDoc: TRN.doc ? TRN.doc.id : '',
   pj: moreView === 'projects' ? TD.pj : '',
+  ag: moreView === 'projects' && TD.pj && TD.ag ? 1 : '',
   hrf: moreView === 'hrfiles' ? HRF.who : '',
   chat: chat.open || '',
   chatName: chat.dmName || '',
@@ -15062,6 +15064,7 @@ const navKey = (n) =>
     n.tab === 'tests' ? n.trSub : '',
     n.trDoc,
     n.pj,
+    n.ag,
     n.hrf,
     n.tab === 'chat' ? n.chat : '',
   ].join('\u0001');
@@ -15125,6 +15128,7 @@ function navBack() {
     tsPerson = n.tsPerson;
     trainSel = n.trainSel;
     TD.pj = n.pj || '';
+    TD.ag = !!n.ag;
     HRF.who = n.hrf || '';
     TRN.sub = n.trSub;
     TRN.doc = n.trDoc ? { id: n.trDoc } : null;
@@ -15164,6 +15168,7 @@ const roWait = () => ro() && NL() && !window.RO && !roFail;
    themselves is only ever sent to them. ---------- */
 const TD = {
     pj: '', // the project that's open
+    ag: false, // showing its meeting agenda
     due: '', // quick add: the day picked
     just: {}, // ticked off on this visit: stays in its place, crossed out, so a wrong tap is easy to undo
     at: '', // the page TD.just belongs to
@@ -15206,7 +15211,7 @@ const tdId = () => (Date.now().toString(36) + Math.random().toString(36).slice(2
 
 /** Show a change straight away, send it, and keep showing it until the server's copy has it. Undone if the server says no. */
 function tdSend(action, params, kind, obj) {
-  const id = params.id,
+  const id = (obj && obj.id) || params.id, // a note or an agenda item shows as a change to its project
     mine = obj && Object.assign({}, obj, { kind });
   if (obj !== undefined) TD.patch[id] = mine;
   render();
@@ -15237,12 +15242,16 @@ function tdRow(t, o) {
       p ? esc(p.name) : '',
       !o.who && t.by !== data.me.name ? 'From ' + esc(first(t.by)) : '',
       t.rep ? tdRepTxt(t.rep) : '',
+      t.ask && !t.done ? (t.who === data.me.name ? 'Question: tap to answer' : 'Question') : '',
+      ((n) => (n ? `${n} note${n > 1 ? 's' : ''}` : ''))(tdNotes(t).length),
       t.done && t.done !== t.who ? 'Done by ' + esc(first(t.done)) : '',
     ].filter(Boolean),
     ok = t.who === data.me.name || tdEdits(t);
   return `<div class="tdrow ${t.done ? 'done' : ''}"><button type="button" class="chk ${t.done ? 'on' : ''}" data-td="tick" data-k="${esc(t.id)}" ${ok ? '' : 'disabled'} aria-pressed="${!!t.done}" aria-label="${t.done ? 'Undo' : 'Done'}: ${esc(t.t)}">${t.done ? '✓' : ''}</button>
     <button type="button" class="tdt" data-td="edit" data-k="${esc(t.id)}"><b>${esc(t.t)}</b>${bits.length ? `<small>${bits.join(' · ')}</small>` : ''}</button>${t.pri && !t.done ? `<span class="pill ${t.pri === 'Urgent' ? 'warn' : ''}">${t.pri}</span>` : ''}</div>`;
 }
+/** Notes on a to-do. They're kept with its project. */
+const tdNotes = (t) => ((tdProj(t.proj) || {}).log || []).filter((u) => u.t === t.id);
 const tdList = (xs, o) => (xs.length ? `<div class="tdl">${xs.map((t) => tdRow(t, o)).join('')}</div>` : '');
 /** Finished ones, folded. */
 function tdDone(key, xs, o, note) {
@@ -15265,7 +15274,7 @@ function viewTodo(page) {
     TD.at = at;
     TD.just = {};
   }
-  if (page === 'projects' && pjOn()) return TD.pj ? pjView() : pjList();
+  if (page === 'projects' && pjOn()) return TD.pj ? (TD.ag && tdMeets() && tdProj(TD.pj) ? pjAgenda() : pjView()) : pjList();
   if (page === 'teamtodo') return tdTeam();
   const xs = tdMine(),
     t0 = T(),
@@ -15321,7 +15330,8 @@ function pjView() {
   const p = tdProj(TD.pj);
   if (!p) return `${tdTop('projects')}<p class="tdnone">That project isn’t here any more.</p>`;
   const all = pjTasks(p),
-    xs = all.filter((t) => !t.done || TD.just[t.id]).sort(tdSort),
+    // questions for other people are on the agenda, not in the list of steps
+    xs = all.filter((t) => (!t.done || TD.just[t.id]) && !(tdMeets() && t.who !== data.me.name && (p.ag || []).some((a) => a.id === t.ask))).sort(tdSort),
     run = tdRuns(p),
     late = !p.done && p.due && p.due < T(),
     names = (n) => esc(n === data.me.name ? 'You' : first(n)),
@@ -15329,9 +15339,10 @@ function pjView() {
   return `<div class="nl-panel"><div class="nl-head"><h1>${esc(p.name)}</h1></div>
       <p class="pjsub">${names(p.owner)}${p.people.length ? ' with ' + p.people.map((n) => (n === data.me.name ? 'you' : names(n))).join(', ') : ''}${p.done ? '. Finished ' + shortDay(p.done) : p.due ? `. <span class="${late ? 'tdlate' : ''}">${late ? 'Was due ' : 'Due '}${day}</span>` : ''}</p>
       ${all.length ? `${pjBar(all)}<p class="pjsub">${all.length - tdOpen(all).length} of ${all.length} done</p>` : ''}
-      ${run ? `<div class="btns tdgap">${tdB('editpj', 'Edit', p.id)}${tdB('finish', p.done ? 'Reopen' : 'Mark finished', p.id)}</div>` : ''}</div>
+      ${run ? `<div class="btns tdgap">${tdB('editpj', 'Edit', p.id)}${tdB('finish', p.done ? 'Reopen' : 'Mark finished', p.id)}</div>` : ''}${run && p.done && tdMeets() ? `<div class="btns tdgap">${tdB('file', TD.filing === p.id ? 'Filing…' : p.file ? 'Update the Drive copy' : 'File to Drive', p.id, p.file ? '' : 'go', TD.filing === p.id ? 'disabled' : '')}${p.file ? `<a class="btn" href="${esc(p.file)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div>` : ''}</div>
     <div class="tdwrap tdcols pjcols"><section>
       ${p.wait && !p.done ? `<p class="pjwait"><b>Waiting on</b> ${esc(p.wait)}</p>` : ''}${p.goal ? `<p class="pjgoal">${esc(p.goal).replace(/\n/g, '<br>')}</p>` : ''}
+      ${pjMeetRow(p)}
       <h2>To-dos</h2>
       ${
         p.done
@@ -15339,12 +15350,79 @@ function pjView() {
           : `<form class="tdq" data-form="tdquick" data-proj="${esc(p.id)}"><div class="tdqr"><input name="t" maxlength="200" autocomplete="off" placeholder="Add a step" aria-label="Add a step"><button class="btn go">Add</button></div>
         <div class="tdq2">${tdGive() ? `<label>For<select name="who">${tdWho(data.me.name, p)}</select></label>` : ''}<label>Due<input type="date" name="due"></label></div></form>`
       }
-      ${tdList(xs, { inProj: true, who: true }) || (all.length ? '<p class="tdnone">Every step is done.</p>' : '<p class="tdnone">No steps yet.</p>')}${tdDone('pj' + p.id, all, { inProj: true, who: true })}
+      ${tdList(xs, { inProj: true, who: true }) || (all.length ? `<p class="tdnone">${tdOpen(all).length ? 'Waiting on answers for the meeting.' : 'Every step is done.'}</p>` : '<p class="tdnone">No steps yet.</p>')}${tdDone('pj' + p.id, all, { inProj: true, who: true })}
     </section><section><h2>Updates</h2>
       <form class="tdq" data-form="pjnote" data-proj="${esc(p.id)}"><textarea name="text" rows="2" maxlength="1000" placeholder="What changed?" aria-label="Add an update"></textarea><div class="btns tdgap"><button class="btn">Post update</button></div></form>
-      ${(p.log || []).map((u) => `<div class="pjup"><small>${esc(u.by === data.me.name ? 'You' : first(u.by))}, ${u.at ? tdLow(ymdOf(new Date(u.at))) + ' ' + timeOf(u.at) : 'now'}</small><p>${esc(u.text).replace(/\n/g, '<br>')}</p></div>`).join('') || '<p class="sub">No updates yet.</p>'}
+      ${(p.log || []).map((u) => `<div class="pjup"><small>${esc(u.by === data.me.name ? 'You' : first(u.by))}, ${u.at ? tdLow(ymdOf(new Date(u.at))) + ' ' + timeOf(u.at) : 'now'}${u.t ? ' · ' + esc((all.find((t) => t.id === u.t) || { t: 'a deleted to-do' }).t) : ''}</small><p>${esc(u.text).replace(/\n/g, '<br>')}</p></div>`).join('') || '<p class="sub">No updates yet.</p>'}
     </section></div>`;
 }
+/* ----- a project's meeting: who, when, and an agenda that collects the team's answers (server 5.80+) ----- */
+const tdMeets = () => Number(data.version) >= 5.8,
+  agAsks = (p, a) => pjTasks(p).filter((t) => t.ask === a.id),
+  agMins = (p) => (p.ag || []).reduce((m, a) => m + (Number(a.mins) || 0), 0),
+  agLen = (m) => (m >= 60 ? Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min'),
+  agWhen = (p) => (p.mon ? tdDay(p.mon) + (p.mat ? ' at ' + t12(p.mat) : '') : ''),
+  agWho = (p) => (p.mpl || []).map((n) => (n === data.me.name ? 'You' : first(n))).join(', ');
+function pjMeetRow(p) {
+  if (!tdMeets()) return '';
+  const has = (p.ag || []).length || (p.mpl || []).length || p.mon;
+  if (!has) return tdRuns(p) && !p.done ? `<div class="btns tdgap">${tdB('meet', 'Plan a meeting', p.id)}</div>` : '';
+  const q = pjTasks(p).filter((t) => t.ask);
+  return `<h2>Meeting</h2><button type="button" class="pjcard" data-td="agenda" data-k="${esc(p.id)}"><span class="pjn"><b>Meeting agenda</b><span aria-hidden="true">${nlSvg('go', 20)}</span></span>
+    <small>${agWhen(p) || 'No date yet'}${p.mpl.length ? ' · ' + esc(agWho(p)) : ''}</small>${q.length ? `<small>${q.length - tdOpen(q).length} of ${q.length} answers in</small>` : ''}</button>`;
+}
+function pjAgenda() {
+  const p = tdProj(TD.pj),
+    run = tdRuns(p),
+    br = (s) => esc(s).replace(/\n/g, '<br>'),
+    total = agMins(p),
+    at = (m) => {
+      if (!p.mat) return Math.floor(m / 60) + ':' + pad(m % 60);
+      const x = (Number(p.mat.slice(0, 2)) * 60 + Number(p.mat.slice(3)) + m) % 1440;
+      return t12(pad(Math.floor(x / 60)) + ':' + pad(x % 60));
+    };
+  let clock = 0;
+  return `<div class="nl-panel"><div class="nl-head"><h1>Meeting agenda</h1></div>
+      <p class="pjsub">${esc(p.name)}</p>
+      <p class="pjsub"><b>${agWhen(p) || 'No date yet'}</b>${p.mwh ? ', ' + esc(p.mwh) : ''}${total ? ' · ' + agLen(total) : ''}</p>
+      ${p.mpl.length ? `<p class="pjsub">In the meeting: ${esc(agWho(p))}</p>` : ''}
+      <div class="btns tdgap">${run ? tdB('meet', 'Edit meeting', p.id) + tdB('newag', 'Add an item', p.id) : ''}${tdB('pj', 'Back to project', p.id)}</div></div>
+    <div class="tdwrap agwrap">${
+      (p.ag || [])
+        .map((a) => {
+          const start = clock,
+            asks = agAsks(p, a),
+            qs = [...new Set(asks.map((t) => t.t))];
+          clock += Number(a.mins) || 0;
+          return `<section class="agi"><div class="tdh"><h2>${esc(a.item)}</h2><span class="sub">${total ? at(start) : ''}${a.mins ? ` · ${esc(a.mins)} min` : ''}</span></div>
+          ${a.q ? `<p class="pjgoal">${br(a.q)}</p>` : ''}
+          ${qs
+            .map((q) => {
+              const xs = asks.filter((t) => t.t === q),
+                mine = xs.find((t) => t.who === data.me.name && !t.done),
+                out = xs.filter((t) => !t.done && t !== mine).map((t) => first(t.who));
+              return `<div class="agq"><b>${esc(q)}</b>${xs
+                .filter((t) => t.done && t.ans)
+                .map((t) => `<div class="aga"><small>${esc(t.who === data.me.name ? 'You' : first(t.who))}</small><p>${br(t.ans)}</p></div>`)
+                .join('')}${out.length ? `<p class="sub">Waiting on ${esc(out.join(', '))}</p>` : ''}${mine ? `<div class="btns tdgap">${tdB('edit', 'Answer', mine.id)}</div>` : ''}</div>`;
+            })
+            .join('')}
+          ${a.note ? `<div class="pjwait"><b>What we decided</b><p>${br(a.note)}</p></div>` : ''}
+          ${run ? `<div class="btns tdgap">${tdB('agnote', a.note ? 'Edit what we decided' : 'Write what we decided', a.id)}${tdB('ask', 'Ask the team', a.id)}${tdB('editag', 'Edit', a.id, '', `aria-label="Edit ${esc(a.item)}"`)}</div>` : ''}</section>`;
+        })
+        .join('') || `<p class="tdnone">Nothing on the agenda yet.</p>`
+    }</div>`;
+}
+const agFind = (id) => {
+  for (const p of tdProjects()) {
+    const a = (p.ag || []).find((x) => x.id === id);
+    if (a) return [p, a];
+  }
+  return [];
+};
+/** Show an agenda change at once: the project with its new agenda. */
+const agWith = (p, ag) => Object.assign({}, p, { ag });
+
 /** Today: what's due, late or urgent, ready to tick. Managers keep it when it's empty, as the quick way to add one. */
 function todoCard() {
   if (!tdOn()) return '';
@@ -15387,16 +15465,63 @@ function tdSheet() {
       <div class="btns"><button class="btn go">${s.fresh ? 'Create project' : 'Save'}</button>${s.fresh ? '' : tdB('delpj', 'Delete', s.id)}</div></form>`
     );
   }
+  const pick = (all, on) => `<fieldset class="tdpeople"><legend>${s.kind === 'td-ask' ? 'Who answers it' : 'Who’s in it'}</legend>${[...new Set(all)].map((n) => `<label><input type="checkbox" name="p:${esc(n)}" ${on.indexOf(n) >= 0 ? 'checked' : ''}>${esc(n === data.me.name ? 'Me' : n)}</label>`).join('')}</fieldset>`;
+  if (s.kind === 'td-meet') {
+    const p = tdProj(s.id);
+    if (!p) return tdShell('Meeting', '<p>That project isn’t here any more.</p>');
+    const set = p.mpl.length || p.mon || p.ag.length;
+    return tdShell(
+      'Meeting',
+      `<form class="stack" data-form="pjmeet" style="padding:0"><div class="two"><label class="f">Date<input type="date" name="mon" value="${esc(p.mon)}"></label><label class="f">Starts<input type="time" name="mat" value="${esc(p.mat)}"></label></div>
+      <label class="f">Where<input name="mwh" maxlength="120" value="${esc(p.mwh)}" autocomplete="off"></label>
+      ${pick((data.team || []).concat(p.mpl), set ? p.mpl : [...new Set([p.owner].concat(p.people))])}
+      <p class="sub">People you add get a notification, and so does everyone when the date or time changes. They’ll see the whole project. Unanswered questions become due the day before.</p>
+      <div class="btns"><button class="btn go">Save</button></div></form>`
+    );
+  }
+  if (/^td-(ag|agnote|ask)$/.test(s.kind)) {
+    const [ap, a] = s.fresh ? [tdProj(s.proj), { item: '', mins: '', q: '', note: '' }] : agFind(s.id);
+    if (!ap) return tdShell('Agenda', '<p>That item isn’t here any more.</p>');
+    if (s.kind === 'td-agnote')
+      return tdShell(
+        a.item,
+        `<form class="stack" data-form="agnote" style="padding:0"><label class="f">What we decided<textarea name="note" rows="7" maxlength="3000">${esc(a.note)}</textarea></label><div class="btns"><button class="btn go">Save</button></div></form>`
+      );
+    if (s.kind === 'td-ask')
+      return tdShell(
+        'Ask the team',
+        `<form class="stack" data-form="agask" style="padding:0"><label class="f">Question<textarea name="t" rows="3" maxlength="200" required></textarea></label><label class="f">Due<input type="date" name="due" value="${ap.mon ? plus(ap.mon, -1) < T() ? T() : plus(ap.mon, -1) : ''}"></label>
+        ${pick((data.team || []).concat(ap.mpl), ap.mpl)}
+        <p class="sub">Each person gets it as a to-do. Their answer shows under “${esc(a.item)}” when they finish it.</p><div class="btns"><button class="btn go">Send</button></div></form>`
+      );
+    const n = ap.ag.findIndex((x) => x.id === s.id);
+    return tdShell(
+      s.fresh ? 'New agenda item' : 'Edit agenda item',
+      `<form class="stack" data-form="agsave" style="padding:0"><label class="f">Item<input name="item" maxlength="120" required value="${esc(a.item)}" autocomplete="off"></label>
+      <label class="f">Minutes<input name="mins" type="number" inputmode="numeric" min="0" max="600" value="${esc(a.mins)}"></label>
+      <label class="f">What to talk about<textarea name="q" rows="7" maxlength="3000">${esc(a.q)}</textarea></label>
+      <div class="btns"><button class="btn go">${s.fresh ? 'Add' : 'Save'}</button>${s.fresh ? '' : `${n > 0 ? tdB('agup', 'Move up', s.id) : ''}${n < ap.ag.length - 1 ? tdB('agdown', 'Move down', s.id) : ''}${tdB('delag', 'Delete', s.id)}`}</div></form>`
+    );
+  }
   const was = s.fresh ? null : tdTasks().find((t) => t.id === s.id);
   if (!was && !s.fresh) return tdShell('To-do', '<p>That to-do isn’t here any more.</p>');
   const t = was || Object.assign({ t: '', who: data.me.name, due: '', pri: '', proj: '', note: '', rep: '' }, s.from);
+  const notes = !was || !tdMeets() || !tdProj(was.proj) ? '' : `<section class="tdnotes"><h2>Notes</h2>${tdNotes(was)
+    .map((u) => `<div class="pjup"><small>${esc(u.by === data.me.name ? 'You' : first(u.by))}, ${u.at ? tdLow(ymdOf(new Date(u.at))) + ' ' + timeOf(u.at) : 'now'}</small><p>${esc(u.text).replace(/\n/g, '<br>')}</p></div>`)
+    .join('')}<form class="tdq" data-form="tdnote" data-k="${esc(was.id)}"><textarea name="text" rows="2" maxlength="1000" placeholder="Add a note" aria-label="Add a note"></textarea><div class="btns tdgap"><button class="btn">Save note</button></div></form><p class="sub">Notes are saved to the project. Everyone on it can read them.</p></section>`;
+  if (was && was.ask && was.who === data.me.name && !s.full)
+    return tdShell(
+      'Question',
+      `<p class="tdbig">${esc(was.t)}</p>${was.note ? `<p class="pjgoal">${esc(was.note).replace(/\n/g, '<br>')}</p>` : ''}<form class="stack" data-form="tdanswer" data-k="${esc(was.id)}" style="padding:0"><label class="f">Your answer<textarea name="ans" rows="5" maxlength="2000" required>${esc(was.ans)}</textarea></label>
+      <p class="sub">It posts to the meeting agenda when you finish. Everyone on the project can read it.</p><div class="btns"><button class="btn go">${was.done ? 'Save' : 'Finish and post'}</button>${was.done ? tdB('tickclose', 'Take it back', was.id) : ''}${tdEdits(was) ? tdB('editfull', 'Edit question', was.id) : ''}</div></form>${notes}`
+    );
   if (was && !tdEdits(was)) {
     const by = (data.people || []).find((x) => x.name === was.by),
       p = tdProj(was.proj);
     return tdShell(
       'To-do',
       `<p class="tdbig">${esc(was.t)}</p><p>${[was.who === data.me.name ? 'From ' + esc(first(was.by)) : 'For ' + esc(first(was.who)), was.due && (was.due < T() && !was.done ? 'was due ' : 'due ') + tdLow(was.due), was.pri && was.pri.toLowerCase(), was.rep && tdRepTxt(was.rep).toLowerCase()].filter(Boolean).join(', ')}</p>${was.note ? `<p class="pjgoal">${esc(was.note).replace(/\n/g, '<br>')}</p>` : ''}
-      <div class="btns">${was.who === data.me.name ? tdB('tickclose', was.done ? 'Not done yet' : 'Mark done', was.id, 'go') : ''}${p ? tdB('pj', 'Open the project', p.id) : ''}${by && on('chat') && by.name !== data.me.name ? `<button type="button" class="btn" data-dm="${esc(by.id)}" data-dmname="${esc(by.name)}">Message ${esc(first(by.name))}</button>` : ''}</div>`
+      <div class="btns">${was.who === data.me.name ? tdB('tickclose', was.done ? 'Not done yet' : 'Mark done', was.id, 'go') : ''}${p ? tdB('pj', 'Open the project', p.id) : ''}${by && on('chat') && by.name !== data.me.name ? `<button type="button" class="btn" data-dm="${esc(by.id)}" data-dmname="${esc(by.name)}">Message ${esc(first(by.name))}</button>` : ''}</div>${was.ask && was.done ? `<p class="pjgoal">${esc(was.ans).replace(/\n/g, '<br>')}</p>` : ''}${notes}`
     );
   }
   const ps = tdProjects().filter((p) => !p.done || p.id === t.proj);
@@ -15406,8 +15531,8 @@ function tdSheet() {
     <div class="two">${tdGive() || t.who !== data.me.name ? `<label class="f">For<select name="who">${tdWho(t.who)}</select></label>` : ''}<label class="f">Due<input type="date" name="due" value="${esc(t.due)}"></label></div>
     <div class="two">${tdSel('pri', 'Priority', TD_PRI.map((x) => [x, x]), t.pri, 'None')}${tdSel('rep', 'Repeats', TD_REP.map((x) => [x, x]), tdRepTxt(t.rep), 'Never')}</div>
     ${ps.length ? tdSel('proj', 'Project', ps.map((p) => [p.id, p.name]), t.proj, 'None') : ''}
-    <label class="f">Notes<textarea name="note" rows="3" maxlength="1000">${esc(t.note)}</textarea></label>
-    <div class="btns"><button class="btn go">${s.fresh ? 'Add' : 'Save'}</button>${s.fresh ? '' : tdB('del', 'Delete', s.id)}</div></form>`
+    <label class="f">Details<textarea name="note" rows="3" maxlength="1000">${esc(t.note)}</textarea></label>
+    <div class="btns"><button class="btn go">${s.fresh ? 'Add' : 'Save'}</button>${s.fresh ? '' : tdB('del', 'Delete', s.id)}</div></form>${notes}`
   );
 }
 const tdNew = (from) => {
@@ -15416,6 +15541,7 @@ const tdNew = (from) => {
 };
 function tdGo(page, pj) {
   TD.pj = pj || '';
+  TD.ag = false;
   sheet = null;
   tab = mgrOwns(page) ? 'mgr' : 'more';
   save('pt-tab', tab);
@@ -15426,6 +15552,12 @@ function tdGo(page, pj) {
 function tdTick(id) {
   const t = tdTasks().find((x) => x.id === id);
   if (!t) return;
+  if (t.ask && !t.done && !t.ans) {
+    // a question is finished by answering it
+    if (t.who !== data.me.name) return toast('Waiting on ' + first(t.who) + '’s answer');
+    sheet = { kind: 'td-edit', id };
+    return render();
+  }
   const done = !t.done,
     o = { id, done: done ? '1' : '0' };
   if (done) TD.just[id] = 1;
@@ -15441,8 +15573,18 @@ function tdSave(id, v) {
   if (v.who !== data.me.name && (!was || was.who !== v.who)) toast('Given to ' + first(v.who));
   else if (!was) toast('Added');
 }
+function agMove(id, by) {
+  const [p, a] = agFind(id);
+  if (!p) return;
+  const ag = p.ag.slice(),
+    i = ag.indexOf(a);
+  ag.splice(i, 1);
+  ag.splice(Math.max(0, i + by), 0, a);
+  tdSend('agSort', { id: p.id, ids: ag.map((x) => x.id).join(',') }, 'pj', agWith(p, ag));
+}
 document.addEventListener('click', (e) => {
   const more = e.target.closest && e.target.closest('[data-more="projects"]');
+  if (more) TD.ag = false;
   if (more) TD.pj = ''; // the Projects button always opens the list
   const b = e.target.closest && e.target.closest('[data-td]');
   if (!b || !data) return;
@@ -15457,6 +15599,54 @@ document.addEventListener('click', (e) => {
     edit: () => {
       sheet = { kind: 'td-edit', id: k };
       render();
+    },
+    editfull: () => {
+      sheet = { kind: 'td-edit', id: k, full: true };
+      render();
+    },
+    agenda: () => {
+      tdGo('projects', k);
+      TD.ag = true;
+      render();
+    },
+    meet: () => {
+      sheet = { kind: 'td-meet', id: k };
+      render();
+    },
+    newag: () => {
+      sheet = { kind: 'td-ag', id: tdId(), proj: k, fresh: true };
+      render();
+    },
+    editag: () => {
+      sheet = { kind: 'td-ag', id: k };
+      render();
+    },
+    agnote: () => {
+      sheet = { kind: 'td-agnote', id: k };
+      render();
+    },
+    ask: () => {
+      sheet = { kind: 'td-ask', id: k };
+      render();
+    },
+    agup: () => agMove(k, -1),
+    agdown: () => agMove(k, 1),
+    delag: () => {
+      const [ap, a] = agFind(k);
+      if (!ap || !confirm('Delete “' + a.item + '” from the agenda?' + (agAsks(ap, a).length ? ' Its questions stay on the project, but their answers won’t show here.' : ''))) return;
+      sheet = null;
+      tdSend('agDel', { id: k }, 'pj', agWith(ap, ap.ag.filter((x) => x.id !== k)));
+      toast('Deleted');
+    },
+    file: () => {
+      if (!p || TD.filing) return;
+      TD.filing = k;
+      render();
+      act('pjFile', { id: k }).then((r) => {
+        TD.filing = '';
+        if (r) toast('Filed to Drive, in Projects');
+        render();
+      });
     },
     due: () => {
       TD.due = TD.due === k ? '' : k;
@@ -15488,7 +15678,7 @@ document.addEventListener('click', (e) => {
       const n = p ? tdOpen(pjTasks(p)).length : 0;
       if (!p || (!p.done && n && !confirm(`${n} to-do${n > 1 ? 's are' : ' is'} still open. Finish the project anyway? ${n > 1 ? 'They' : 'It'} will come off everyone’s list.`))) return;
       tdSend('pjDone', { id: k, done: p.done ? '0' : '1' }, 'pj', Object.assign({}, p, { done: p.done ? '' : T(), wait: p.done ? p.wait : '' }));
-      toast(p.done ? 'Reopened' : 'Finished');
+      toast(p.done ? 'Reopened' : tdMeets() ? 'Finished. You can file it to Drive now' : 'Finished');
     },
     del: () => {
       const t = tdTasks().find((x) => x.id === k);
@@ -15520,7 +15710,7 @@ document.addEventListener(
   (e) => {
     const f = e.target,
       kind = (f.dataset && f.dataset.form) || '';
-    if (!/^(tdquick|tdsave|pjsave|pjnote)$/.test(kind) || !data) return;
+    if (!/^(tdquick|tdsave|tdnote|tdanswer|pjsave|pjnote|pjmeet|agsave|agnote|agask)$/.test(kind) || !data) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     const v = (n) => {
@@ -15531,7 +15721,67 @@ document.addEventListener(
         DIRTY_FORMS.delete(formKey(f));
         f.reset();
       };
-    if (kind === 'tdquick') {
+    const picked = () => [...f.elements].filter((x) => /^p:/.test(x.name) && x.checked).map((x) => x.name.slice(2));
+    if (kind === 'tdnote') {
+      const t = tdTasks().find((x) => x.id === f.dataset.k),
+        p = t && tdProj(t.proj),
+        text = v('text');
+      if (!p || !text) return;
+      clear();
+      f.elements.text.value = '';
+      tdSend('tdNote', { id: t.id, text }, 'pj', Object.assign({}, p, { log: [{ at: new Date().toISOString(), by: data.me.name, text, t: t.id }].concat(p.log || []) }));
+    } else if (kind === 'tdanswer') {
+      const t = tdTasks().find((x) => x.id === f.dataset.k),
+        ans = v('ans');
+      if (!t || !ans) return;
+      clear();
+      sheet = null;
+      TD.just[t.id] = 1;
+      tdSend('tdAnswer', { id: t.id, ans }, 'td', Object.assign({}, t, { ans, done: data.me.name, at: t.at || new Date().toISOString() }));
+      toast('Posted to the agenda');
+    } else if (kind === 'pjmeet') {
+      const p = tdProj(sheet.id),
+        o = { mon: v('mon'), mat: v('mat'), mwh: v('mwh') },
+        mpl = picked();
+      if (!p) return;
+      if (o.mat && !o.mon) return toast('Pick the date too');
+      clear();
+      sheet = null;
+      tdSend('pjMeet', Object.assign({ id: p.id, mpl: mpl.join(',') }, o), 'pj', Object.assign({}, p, o, { mpl }));
+      tdGo('projects', p.id);
+      TD.ag = true;
+      render();
+    } else if (kind === 'agsave') {
+      const [ap, a] = sheet.fresh ? [tdProj(sheet.proj), { id: sheet.id, proj: sheet.proj, note: '' }] : agFind(sheet.id),
+        o = { item: v('item'), mins: v('mins'), q: v('q') };
+      if (!ap || !o.item) return toast('Give it a name');
+      const ag = sheet.fresh ? ap.ag.concat(Object.assign({}, a, o)) : ap.ag.map((x) => (x.id === a.id ? Object.assign({}, x, o) : x));
+      clear();
+      sheet = null;
+      tdSend('agSave', Object.assign({ id: a.id, proj: ap.id }, o), 'pj', agWith(ap, ag));
+    } else if (kind === 'agnote') {
+      const [ap, a] = agFind(sheet.id),
+        note = v('note');
+      if (!ap) return;
+      clear();
+      sheet = null;
+      tdSend('agNote', { id: a.id, note }, 'pj', agWith(ap, ap.ag.map((x) => (x.id === a.id ? Object.assign({}, x, { note }) : x))));
+    } else if (kind === 'agask') {
+      const [ap, a] = agFind(sheet.id),
+        t = v('t').replace(/\s*\n\s*/g, ' '),
+        due = v('due'),
+        who = picked();
+      if (!ap || !t) return toast('Write the question');
+      if (!who.length) return toast('Pick who answers it');
+      clear();
+      sheet = null;
+      who.forEach((n) => {
+        const o = { t, who: n, due, pri: '', rep: '', note: '', proj: ap.id, ask: a.id },
+          id = tdId();
+        tdSend('tdSave', Object.assign({ id }, o), 'td', Object.assign({ id, by: data.me.name, added: new Date().toISOString(), done: '', at: '', next: '', ans: '' }, o));
+      });
+      toast(who.length > 1 ? 'Sent to ' + who.length + ' people' : 'Sent to ' + first(who[0]));
+    } else if (kind === 'tdquick') {
       const t = v('t'),
         proj = f.dataset.proj || '';
       if (!t) return f.elements.t.focus();
@@ -15559,7 +15809,7 @@ document.addEventListener(
         o = { name: v('name'), owner, due: v('due'), goal: v('goal'), wait: v('wait') };
       clear();
       sheet = null;
-      tdSend('pjSave', Object.assign({ id, people: people.join(',') }, o), 'pj', Object.assign({ id, by: data.me.name, added: new Date().toISOString(), done: '', log: [] }, was, o, { people }));
+      tdSend('pjSave', Object.assign({ id, people: people.join(',') }, o), 'pj', Object.assign({ id, by: data.me.name, added: new Date().toISOString(), done: '', log: [], ag: [], mpl: [], mon: '', mat: '', mwh: '', file: '' }, was, o, { people }));
       if (fresh) tdGo('projects', id); // straight in, to add the steps
       else toast('Saved');
     } else {

@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.79';
+const VERSION = '5.80';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -177,9 +177,10 @@ const TABS = {
   // Tools › Cupping guide: saved score sheets (one row per coffee; Leads and Managers only). Details holds the cup marks; the other columns are for reading.
   Cuppings: ['ID', 'When', 'Cupper', 'Session', 'Coffee', 'Fragrance / aroma', 'Flavor', 'Aftertaste', 'Acidity', 'Body', 'Balance', 'Overall', 'Uniformity', 'Clean cup', 'Sweetness', 'Defects', 'Total', 'Notes', 'Details (do not edit)'],
   // To-dos and projects (Todo.gs). To-dos people write for themselves are in here too, so this sheet isn't for sharing with the team.
-  'To-dos': ['ID (do not edit)', 'To-do', 'Who', 'Due', 'Priority', 'Project ID', 'Notes', 'Repeats', 'Added by', 'Added', 'Done by', 'Done at', 'Next one (do not edit)'],
-  'Shop projects': ['ID (do not edit)', 'Project', 'Owner', 'People', 'Due', 'What done looks like', 'Waiting on', 'Added by', 'Added', 'Finished'],
-  'Project updates': ['Project ID', 'When', 'Who', 'Update'],
+  'To-dos': ['ID (do not edit)', 'To-do', 'Who', 'Due', 'Priority', 'Project ID', 'Notes', 'Repeats', 'Added by', 'Added', 'Done by', 'Done at', 'Next one (do not edit)', 'Agenda item ID (do not edit)', 'Answer'],
+  'Shop projects': ['ID (do not edit)', 'Project', 'Owner', 'People', 'Due', 'What done looks like', 'Waiting on', 'Added by', 'Added', 'Finished', 'Meeting on', 'Meeting starts', 'Meeting place', 'In the meeting', 'Filed to Drive'],
+  'Project updates': ['Project ID', 'When', 'Who', 'Update', 'To-do ID'],
+  'Project agenda': ['ID (do not edit)', 'Project ID', 'Order', 'Minutes', 'Item', 'Talk about', 'What we decided', 'Added by', 'Added'],
   'Drawer counts': ['ID', 'When', 'Counted by', 'Counted ($)', 'Deposit ($)', 'POS expected ($)', 'Over / short ($)', 'Note', 'Bills (do not edit)'],
   Handoffs: ['ID', 'Date', 'Name', 'Punch ID', 'Ran out or running low', 'Prepped', 'Equipment or issues', 'Note', 'Read by', 'Left at', 'For (next shift)'],
   'Manual acks': ['Name', 'Manual version', 'Signed as', 'Acknowledged'],
@@ -1319,7 +1320,7 @@ const SECTIONS_ = {
   drawer: ['Drawer counts', 'Settings'],
   cup: ['Cuppings'],
   tips: ['Tip pool', 'Time clock', 'Shifts', 'Users', 'Settings'],
-  todo: ['To-dos', 'Shop projects', 'Project updates'],
+  todo: ['To-dos', 'Shop projects', 'Project updates', 'Project agenda'],
 };
 /** The feature switch behind each section of the app's data (sections not listed are core). */
 const SECTION_FEATURE_ = { lists: 'lists', news: 'news', sched: 'schedule', clock: 'timeclock', prep: 'prep', chat: 'chat', reqs: 'requests', links: 'resources', recipes: 'recipes', train: 'training', dial: 'dialin', drawer: 'drawer', cup: 'tools', tips: 'payroll', todo: 'todo' };
@@ -1997,7 +1998,7 @@ function act_(ss, me, p, touched) {
     return n;
   };
 
-  if (/^(tdSave|tdTick|tdDel|pjSave|pjNote|pjDone|pjDel)$/.test(A)) return todoAct_(ss, me, A, p, tab, today, audit);
+  if (/^(td(Save|Tick|Del|Note|Answer)|pj(Save|Note|Done|Del|Meet|File)|ag(Save|Note|Del|Sort))$/.test(A)) return todoAct_(ss, me, A, p, tab, today, audit);
   switch (A) {
     case 'check': {
       // tick or untick a checklist task (today only)

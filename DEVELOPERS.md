@@ -169,6 +169,11 @@ Managers, and Leads with the `projects` permission, start projects and give to-d
 `TD.patch` shows a change until the server's copy has it. Ticking a repeating to-do writes the next one, with an ID the app sends; undoing takes it back. `todoTick_()` sends one notification a morning to anyone with something due.
 The roastery keeps its own projects (Roastery.gs); `todo` is off there.
 
+**Notes, meetings and filing (server 5.80+).** A note on a to-do (`tdNote`) is a row on *Project updates* with the to-do's ID, so it stays with the project even if the to-do goes. Each project can have one meeting: date, time, place and people are
+columns on *Shop projects*, the agenda is *Project agenda* (`pjAgenda()`, `ag…` actions). Anyone in the meeting sees the whole project. A question is a to-do with an *Agenda item ID* (one per person): it's finished by answering it (`tdAnswer`), and the
+agenda shows finished answers live. An unfinished answer is only sent to its writer. Setting or moving the date notifies the meeting and makes unanswered questions due the day before. `pjFile` (finished projects only) writes a Google Doc to
+the shop's *Projects* Drive folder; filing again updates the same Doc.
+
 ### Barista levels
 `backend/Levels.gs` + the `lv…` functions in app.js (`viewPath()`). Titles (server 5.74+): Trainee, Junior Barista (Level I), Barista (II), Senior Barista (III), Mentor Barista (IV), Coffee Specialist (V). The last three are awards on the *Level awards* tab;
 Coffee Master is worked out (Lead + Coffee Specialist). Rows saved under the old titles still count (`was` in `LV_`). Tests keep their Level names. Leads get level raises too, capped at `lvMax_()` (Levels › Setup, or the *Lead maximum ($/hr)* row in Settings). The path is hidden from the team until a manager shows it
