@@ -5847,6 +5847,7 @@ function personSheet() {
   const av = (data.availability || []).filter((a) => a.name === name && (!/^\d{4}-/.test(a.day) || a.day >= today)).slice(0, 8);
   if (av.length)
     h += `<h2>Can't work</h2><div class="card"><div class="row"><div class="txt sub">${av.map((a) => esc(/^\d{4}-/.test(a.day) ? shortDay(a.day) : a.day) + (a.from ? ' ' + t12(a.from) + '–' + t12(a.to) : ' all day')).join('<br>')}</div></div></div>`;
+  if (hrfCan() && !shop()) h += `<div class="card">${rowBtn(`data-hrf="${esc(name)}"`, '<div class="txt"><b>HR file</b><div class="sub">Evaluations, write-ups and signed documents</div></div><span>›</span>')}</div>`;
   if (p.id && (M || can('team')) && !p.locked) h += `<div class="btns" style="margin-top:12px"><button class="btn sm" data-more="team" data-pmclose>Edit in Team</button></div>`;
   return h + '</div></div>';
 }
@@ -9219,6 +9220,10 @@ function searchIndex() {
   if (on('chat')) (data.people || []).filter((p) => p.id !== data.meId).forEach((p) => idx.push({ w: 'Message', t: p.name, x: p.role, a: `data-dm="${esc(p.id)}" data-dmname="${esc(p.name)}"` }));
   (data.announcements || []).forEach((a) => idx.push({ w: 'Announcement', t: a.title, x: a.message, a: 'data-more="news"' }));
   if (on('handoff')) (data.handoffs || []).forEach((h) => idx.push({ w: 'Handoff · ' + timeOf(h.at), t: 'From ' + first(h.name), x: [h.low, h.prepped, h.issues, h.note].join(' '), a: hoCan() ? 'data-more="handoffs"' : 'data-tab="today"' }));
+  if (hrfCan()) {
+    idx.push({ w: 'Go to', t: 'HR files', x: 'personnel employee file evaluations write-ups signed', a: 'data-more="hrfiles"' });
+    personList().forEach((p) => idx.push({ w: 'HR file', t: p.name, x: 'personnel', a: `data-hrf="${esc(p.name)}"` }));
+  }
   if (tdOn()) {
     idx.push({ w: 'Go to', t: 'My to-dos', x: 'to do todo task list reminder', a: 'data-more="todo"' });
     if (pjOn()) idx.push({ w: 'Go to', t: 'Projects', x: 'project management plan steps', a: 'data-more="projects"' });
@@ -10756,6 +10761,64 @@ const evMonth = (m, short) => new Date(m + '-15T12:00:00').toLocaleDateString(un
 const evDay = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const evGrade = (n) => ((EV.d.grades || []).find((g) => n >= g[0]) || ['', ''])[1];
 const EV_NUM = ['', 'Needs a plan now', 'Below standard', 'Meets standard', 'Above standard', 'Outstanding'];
+/* ----- HR files (server 5.79+), managers only: one file per person. Everything on the HR log about them, with its PDF. ----- */
+const HRF = { d: null, at: 0, busy: false, err: '', uid: '', who: '' },
+  HRF_G = [
+    ['Evaluations', /^monthly evaluation/i],
+    ['Write-ups', /^corrective action/i],
+    ['Reports', /^(lead report|confidential)/i],
+    ['Levels and raises', /\(level |^level |proficiency|raise/i],
+    ['Certificates', /certificate/i],
+    ['Signed documents', /./],
+  ];
+const hrfCan = () => !!data && mgr() && Number(data.version) >= 5.79 && on('hr');
+async function hrfLoad() {
+  if (HRF.busy || (HRF.at && Date.now() - HRF.at < 30000)) return;
+  HRF.busy = true;
+  try {
+    HRF.d = await post({ fn: 'hr', token: TOKEN, call: 'files', args: {} });
+    HRF.err = '';
+  } catch (e) {
+    HRF.err = String(e.message || e) === 'timeout' ? 'That took too long. Try again' : String(e.message || e);
+  }
+  HRF.at = Date.now();
+  HRF.busy = false;
+  if (moreView === 'hrfiles') render();
+}
+function viewHrFiles() {
+  if (HRF.uid !== data.me.id) Object.assign(HRF, { uid: data.me.id, d: null, at: 0, err: '' });
+  setTimeout(hrfLoad, 0);
+  const D = HRF.d,
+    wait = `<div class="card"><div class="empty">${HRF.err ? esc(HRF.err) : 'Loading…'}</div></div>`;
+  if (HRF.who) {
+    const p = D && D.people.find((x) => x.name === HRF.who),
+      left = p ? p.recs.slice() : [],
+      row = (x) => `<div class="row"><div class="txt"><b>${esc(x.type.replace(/^Monthly evaluation · /, ''))}</b><div class="sub">${[x.day && pd(x.day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), x.by && x.by !== HRF.who && 'by ' + first(x.by), !/^(done|filed)$/i.test(x.status) && x.status].filter(Boolean).map(esc).join(' · ')}</div></div>${x.link ? `<a class="btn sm" href="${esc(x.link)}" target="_blank" rel="noopener" aria-label="Open the PDF: ${esc(x.type)}">PDF</a>` : ''}</div>`,
+      groups = HRF_G.map(([n, re]) => {
+        const xs = left.filter((x) => re.test(x.type));
+        xs.forEach((x) => left.splice(left.indexOf(x), 1));
+        return xs.length ? `<h2>${n}</h2><div class="card">${xs.map(row).join('')}</div>` : '';
+      }).join('');
+    return `<h1>${esc(HRF.who)}</h1>${!D ? wait : `${p && p.folder ? `<div class="btns" style="margin-bottom:6px"><a class="btn" href="${esc(p.folder)}" target="_blank" rel="noopener">Open their folder in Drive</a></div>` : ''}${groups || '<div class="card"><div class="empty">Nothing in this file yet.</div></div>'}`}`;
+  }
+  const line = (p) => rowBtn(`data-hrf="${esc(p.name)}"`, `<div class="txt"><b>${esc(p.name)}</b><div class="sub">${p.recs.length ? p.recs.length + (p.recs.length > 1 ? ' records' : ' record') : 'Nothing yet'}</div></div><span>›</span>`),
+    A = D ? D.people.filter((p) => p.on).sort((a, b) => a.name.localeCompare(b.name)) : [],
+    B = D ? D.people.filter((p) => !p.on).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  return `<h1>HR files</h1>${!D ? wait : `<p class="sub">Evaluations, write-ups, signed documents and certificates for each person. Only managers see this page.</p><div class="card">${A.map(line).join('')}</div>${B.length ? `<h2>No longer on the team</h2><div class="card">${B.map(line).join('')}</div>` : ''}${D.root ? `<div class="btns"><a class="btn" href="${esc(D.root)}" target="_blank" rel="noopener">Open the HR folder in Drive</a></div>` : ''}`}`;
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest || !data) return;
+  if (e.target.closest('[data-more="hrfiles"]')) HRF.who = ''; // the button always opens the list
+  const b = e.target.closest('[data-hrf]');
+  if (!b) return;
+  HRF.who = b.dataset.hrf;
+  sheet = null;
+  tab = 'mgr';
+  save('pt-tab', tab);
+  moreView = 'hrfiles';
+  window.scrollTo(0, 0);
+  render();
+});
 const evHere = () => (tab === 'more' || tab === 'mgr') && moreView === 'evals';
 const evDraftKey = () => stashKey('evdraft:' + EV.d.now.month + ':' + EV.who);
 function evGot(d) {
@@ -10876,10 +10939,10 @@ function evPerson() {
     ${p.n ? `<h2>Item averages</h2><div class="card">${ids.map((k) => `<div class="row"><div class="txt"><b>${esc(D.names[k] || k)}</b><div class="sub">${p.evals.map((e) => esc(first(e.by)) + ' ' + (e.s[k] || '–')).join(' · ')}</div></div><b>${p.items[k].toFixed(2)}</b></div>`).join('')}</div>
     <h2>Notes</h2><div class="card">${p.evals.map((e) => `<div class="row"><div class="txt"><b>${esc(e.by)} · ${e.avg.toFixed(2)}</b><div class="sub">Improve: ${esc(e.improve)}${e.well ? '<br>Doing well: ' + esc(e.well) : ''}</div></div></div>`).join('')}</div>` : ''}
     ${p.shared
-      ? `<h2>What ${esc(first(p.name))} sees</h2><div class="card"><div class="row"><div class="txt"><b>${p.shared.score.toFixed(2)} · ${esc(evGrade(p.shared.score))}</b><div class="sub">Improve: ${p.shared.focus.map((k) => esc(D.names[k] || k)).join(', ')}${p.shared.note ? '<br>' + esc(p.shared.note) : ''}</div><div class="sub">Shared by ${esc(first(p.shared.by))} ${esc(p.shared.at)}${p.shared.seen ? ' · seen' : ' · not opened yet'}</div></div></div></div>`
+      ? `<h2>What ${esc(first(p.name))} sees</h2><div class="card"><div class="row"><div class="txt"><b>${p.shared.score.toFixed(2)} · ${esc(evGrade(p.shared.score))}</b><div class="sub">Improve: ${p.shared.focus.map((k) => esc(D.names[k] || k)).join(', ')}${p.shared.note ? '<br>' + esc(p.shared.note) : ''}</div><div class="sub">Shared by ${esc(first(p.shared.by))} ${esc(p.shared.at)}${p.shared.seen ? ' · seen' : ' · not opened yet'}</div></div></div>${hrfCan() ? rowBtn(`data-hrf="${esc(p.name)}"`, `<div class="txt"><b>HR file</b><div class="sub">A PDF of this is kept there</div></div><span>›</span>`) : ''}</div>`
       : p.n
         ? `<h2>Share with ${esc(first(p.name))}</h2><div class="card"><form class="stack" onsubmit="return false">${p.n === 1 && !p.lead ? '<div class="hint" style="margin:0">Only one person has scored them, so this score is really that person\'s. Two or more is fairer.</div>' : ''}
-      <div class="sub">They'll see ${p.score.toFixed(2)}, the grade, the places you tick and your note. Nothing else.</div>
+      <div class="sub">They'll see ${p.score.toFixed(2)}, the grade, the places you tick and your note. Nothing else.${hrfCan() ? ' The same goes in their HR file as a PDF.' : ''}</div>
       <div class="f"><span>Where to improve (up to 4, lowest first)</span>${ids.map((k) => `<label class="trcheck" style="margin:6px 0"><input type="checkbox" data-evfocus="${esc(k)}" ${EV.focus.indexOf(k) >= 0 ? 'checked' : ''}> ${esc(D.names[k] || k)}</label>`).join('')}</div>
       <label class="f">Note to ${esc(first(p.name))} (optional)<textarea id="evnote" rows="4" maxlength="1500" placeholder="In your own words, so it doesn't point to who said what">${esc(EV.note)}</textarea></label>
       <button class="btn go" data-ev="share">Share with ${esc(first(p.name))}</button></form></div>`
@@ -11691,7 +11754,7 @@ function viewTeam() {
 
 /* ---------- Manager tab (managers only): everything only a manager does, in one place – time sheets, payroll, team,
    reports, shop setup. The pages are the same ones More used to hold; they just live here now. ---------- */
-const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers', 'evals', 'path', 'miles'];
+const MGR_KEYS = ['sched', 'requests', 'time', 'pay', 'team', 'setup', 'master', 'reports', 'cogs', 'fin', 'books', 'numbers', 'evals', 'path', 'miles', 'hrfiles'];
 // Leads get the Manager tab too, with only the pages their permissions open (the rest stays managers-only)
 const MGR_PERM = { sched: 'schedView', requests: 'swaps', time: 'timeView', pay: 'pay', team: 'team', reports: 'reports', cogs: 'cogs', miles: 'miles' };
 const mgrCan = (k) => !!data && !shop() && (mgr() || (!!MGR_PERM[k] && !!data.me.perms && can(MGR_PERM[k])));
@@ -11722,13 +11785,14 @@ function viewMgr() {
     teamtodo: () => viewTodo('teamtodo'),
     handoffs: () => (leadOnly() && hoCan() ? viewHandoffs() : viewMgrHub()),
     evals: () => (evCan() ? viewEvals() : viewMgrHub()),
+    hrfiles: () => (hrfCan() ? viewHrFiles() : viewMgrHub()),
     path: () => (lvCan() ? viewPath() : viewMgrHub()),
     dialin: () => (leadOnly() && dialPage() ? viewDialIn() : viewMgrHub()),
     drawer: () => (leadOnly() && on('drawer') ? viewDrawer() : viewMgrHub()),
   };
   if (!views[moreView]) return viewMgrHub();
   const html = views[moreView](),
-    sibs = moreView === 'miles' || TD_PAGE.test(moreView) || (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
+    sibs = moreView === 'miles' || TD_PAGE.test(moreView) || (moreView === 'time' && tsPerson) || (moreView === 'setup' && SETUP.tab) || (moreView === 'evals' && (EV.who || EV.person || EV.edit)) || (moreView === 'hrfiles' && HRF.who) || (moreView === 'path' && LVP.who) ? '' : mgrSibs(moreView);
   return sibs ? html.replace('</h1>', () => '</h1>' + sibs) : html;
 }
 /* ----- Manager pages on a phone (new look): one part of a page at a time instead of one long scroll, and links to the
@@ -11760,6 +11824,7 @@ function mgrGroups() {
       mgrCan('team') && ['team', 'Team', 'mgr'],
       trainAny() && ['training', 'Training', 'tests', (b.manual || 0) + (b.recipes || 0) + (b.sign || 0)],
       evCan() && ['evals', 'Evaluations', 'lists', evN()],
+      hrfCan() && ['hrfiles', 'HR files', 'res'],
       lvCan() && ['path', mgr() ? 'Levels' : 'My path', 'flight', ((data.trBadge || {}).promo || []).length],
       payCan() && ['pay', 'Payroll', 'pay'],
     ]],
@@ -11829,7 +11894,7 @@ function viewMgrHub() {
     on('schedule') && mgrCan('sched') ? item('sched', edit ? 'Scheduling' : 'Full schedule', unpub ? unpub + ' change' + (unpub > 1 ? 's' : '') + ' not published yet' : edit ? 'Build, copy and publish the week' : "Everyone's shifts, drafts and availability", unpub && edit ? `<span class="pill warn" style="margin-right:8px">${unpub}</span>` : '') : '',
     on('requests') && mgrCan('requests') ? item('requests', 'Requests', pendN ? pendN + ' waiting – ' + (M ? 'time off, swaps and covers' : 'swaps and covers') : M ? 'Time off, swaps, covers and open shifts' : 'Approve swaps and covers', pendN ? `<span class="pill warn" style="margin-right:8px">${pendN}</span>` : '') : '',
   ].join('');
-  const people = (M && lvCan() ? item('path', 'Levels', 'Who is coming up, what to set up, and awards', ((data.trBadge || {}).promo || []).length ? `<span class="pill warn" style="margin-right:8px">${data.trBadge.promo.length}</span>` : '') : '') + (M && evCan() ? item('evals', 'Evaluations', 'Monthly barista scores, results and setup', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') + (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
+  const people = (hrfCan() ? item('hrfiles', 'HR files', 'Each person’s evaluations, write-ups and signed documents') : '') + (M && lvCan() ? item('path', 'Levels', 'Who is coming up, what to set up, and awards', ((data.trBadge || {}).promo || []).length ? `<span class="pill warn" style="margin-right:8px">${data.trBadge.promo.length}</span>` : '') : '') + (M && evCan() ? item('evals', 'Evaluations', 'Monthly barista scores, results and setup', evN() ? `<span class="pill warn" style="margin-right:8px">${evN()}</span>` : '') : '') + (payCan() ? item('pay', 'Payroll', M ? 'Hours, tips and pay for each pay period' : 'Hours, tips and pay for each pay period (view)') : '') + (mgrCan('team') ? item('team', 'Team & sign-in codes', M ? 'People, roles, wages, codes and Lead permissions' : 'Staff and Leads, wages and codes') : '') + (M && trainAny() ? rowBtn(trainAttr(), '<div class="txt"><b>Training</b><div class="sub">Team progress, skill checklists, tests and the manual</div></div><span>›</span>') : '');
   const numbers =
     (finCan() ? item('fin', 'Financial', repOn() ? 'Sales and labor charts, sales tax, Sales vs. labor and all reports' : 'Sales and labor charts, sales tax and Sales vs. labor') : '') +
     (qbCan() ? item('books', 'QuickBooks', 'Log an expense and send it to QuickBooks · profit and loss') : '') +
@@ -14402,6 +14467,7 @@ function nlFind() {
     ${group('Manage', !mgr() ? [] : [
       finCan() && nlRow('data-more="fin"', 'numbers', 'Financial'),
       nlRow('data-more="team"', 'mgr', 'Team and sign-in codes'),
+      hrfCan() && nlRow('data-more="hrfiles"', 'res', 'HR files'),
       teCan() && nlRow('data-tab="tests" data-trsub="edit"', 'tests', 'Edit tests and training', teWait() || ''),
       !roX() && mlOn() && more('miles', 'Mileage'),
     ])}
@@ -14979,6 +15045,7 @@ const navSnap = () => ({
   trSub: TRN.sub,
   trDoc: TRN.doc ? TRN.doc.id : '',
   pj: moreView === 'projects' ? TD.pj : '',
+  hrf: moreView === 'hrfiles' ? HRF.who : '',
   chat: chat.open || '',
   chatName: chat.dmName || '',
 });
@@ -14995,6 +15062,7 @@ const navKey = (n) =>
     n.tab === 'tests' ? n.trSub : '',
     n.trDoc,
     n.pj,
+    n.hrf,
     n.tab === 'chat' ? n.chat : '',
   ].join('\u0001');
 function navBtn() {
@@ -15057,6 +15125,7 @@ function navBack() {
     tsPerson = n.tsPerson;
     trainSel = n.trainSel;
     TD.pj = n.pj || '';
+    HRF.who = n.hrf || '';
     TRN.sub = n.trSub;
     TRN.doc = n.trDoc ? { id: n.trDoc } : null;
     if (chat.open && chat.open !== n.chat) stopChat();

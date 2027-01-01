@@ -39,7 +39,7 @@ function hr_(token, call, a) {
     me = who_(ss, token);
   a = a || {};
   if (me.role === 'Shop') throw new Error('Open Training on your own phone');
-  needFeature_({ manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', path: 'levels', award: 'levels', levelStep: 'levels', pathSetup: 'levels', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
+  needFeature_({ files: 'hr', manual: 'manual', manualStep: 'manual', manualAck: 'manual', resources: 'library', resEdit: 'library', pageSign: 'library', pageCosign: 'library', pageArea: 'library', pageSetup: 'library', path: 'levels', award: 'levels', levelStep: 'levels', pathSetup: 'levels', recipeAck: 'recipeAlerts', sign: 'hr', form: 'hr', food: 'foodhandler', dash: 'progress', ackProf: 'progress', voidReimb: 'payroll' }[String(call)]);
   const needLead = () => {
     if (!trLead_(me)) throw new Error('Only leads and managers can do that');
   };
@@ -71,6 +71,9 @@ function hr_(token, call, a) {
     case 'pathSetup':
       needMgr();
       return lvSetup_(ss, me, a);
+    case 'files':
+      needMgr();
+      return hrFiles_(ss);
     case 'pageSign':
       return pgSign_(ss, me, a);
     case 'pageCosign':
@@ -376,6 +379,50 @@ function trHrFolder_(ss, person) {
   const root = DriveApp.getFolderById(id),
     it = root.getFoldersByName(person);
   return it.hasNext() ? it.next() : root.createFolder(person);
+}
+/** Everyone on the team gets a folder, before there's anything to put in it. Remembers each one's ID for the app's links. */
+function hrFolders_(ss) {
+  const root = driveId_2(setting_(ss, 'HR folder'));
+  if (!root || !feat_('hr')) return {};
+  let m = {};
+  try {
+    m = JSON.parse(PROPS_().getProperty('HR_FOLDERS') || '{}');
+  } catch (e) {}
+  if (m.root !== root) m = { root, ids: {} }; // the HR folder was changed in Settings
+  const need = rv_(ss, 'Users')
+    .filter((r) => String(r[0]).trim() && truthy_(r[3]) && !isShop_(r))
+    .map((r) => String(r[0]).trim())
+    .filter((n) => !m.ids[n]);
+  if (!need.length) return m.ids;
+  need.slice(0, 10).forEach((n) => (m.ids[n] = trHrFolder_(ss, n).getId()));
+  PROPS_().setProperty('HR_FOLDERS', JSON.stringify(m));
+  return m.ids;
+}
+/** Manager › HR files: everyone with a file, and everything in it. Managers only. */
+function hrFiles_(ss) {
+  let ids = {};
+  try {
+    ids = (JSON.parse(PROPS_().getProperty('HR_FOLDERS') || '{}') || {}).ids || {};
+  } catch (e) {}
+  const tz = ss.getSpreadsheetTimeZone(),
+    recs = {},
+    people = rv_(ss, 'Users')
+      .filter((r) => String(r[0]).trim() && !isShop_(r))
+      .map((r) => ({ name: String(r[0]).trim(), role: role_(r[1]), on: truthy_(r[3]) }));
+  trRows_(ss, 'HR log').forEach((r) => {
+    const n = String(r[3]).trim();
+    if (!n || n === '—') return; // a Lead report that isn't about one person
+    (recs[n] = recs[n] || []).push({ id: String(r[0]), at: r[1] instanceof Date ? r[1].toISOString() : '', day: ymd_(r[1], tz), type: String(r[2]), by: String(r[4]), status: String(r[5]), link: /^https:/.test(String(r[6])) ? String(r[6]) : '' });
+  });
+  Object.keys(recs).forEach((n) => {
+    if (!people.some((p) => p.name === n)) people.push({ name: n, role: '', on: false });
+    recs[n].sort((a, b) => (a.at < b.at ? 1 : -1));
+  });
+  return {
+    ok: true,
+    people: people.filter((p) => p.on || recs[p.name]).map((p) => Object.assign(p, { recs: recs[p.name] || [], folder: ids[p.name] ? 'https://drive.google.com/drive/folders/' + ids[p.name] : '' })),
+    root: setting_(ss, 'HR folder'),
+  };
 }
 function trPdf_(ss, folder, name, title, sub, fields, extra) {
   const e = (s) =>

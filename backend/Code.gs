@@ -11,7 +11,7 @@
  *  Later updates: paste the new Code.gs, then Deploy › Manage deployments › pencil › New version.
  */
 
-const VERSION = '5.78';
+const VERSION = '5.79';
 const ROLES = ['Manager', 'Lead', 'Staff', 'Shop']; // Shop: the shared counter iPad – lists, messages, resources, schedule, clock-in screen
 // Everything the Shop iPad may change. Anything else is refused on the server, whatever the app sends.
 const SHOP_ACTIONS_ = ['check', 'read', 'addPrep', 'donePrep', 'delPrep', 'kioskClock', 'pinChat', 'dialIn', 'closerFollowup'];
@@ -5269,6 +5269,12 @@ function sendShiftReminders() {
     if (feat_('payroll')) payrollTick_(ss, false);
   } catch (e) {
     console.warn('payroll: ' + e);
+  }
+  try {
+    evFileMissing_(ss); // shared evaluations that aren't in an HR file yet
+    hrFolders_(ss); // a folder for everyone on the team
+  } catch (e) {
+    console.warn('HR files: ' + e);
   }
   try {
     evTick_(ss); // monthly evaluations: open and due reminders

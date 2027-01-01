@@ -158,6 +158,10 @@ against the exact questions it handed out (`keepTest_`), so an edit never hits s
 ### Shared ticks
 **Shared ticks (server 5.75+):** `ticks_()` returns only today's checklist ticks and finished prep. Quick saves carry it back when the app sends `ticks: 1`, and the app asks for it every 10 s while a list is showing (`pullTicks()`), then lays it over any older full load (`applyTicks()`). Ticks and the opener's closing note (`cfSend()`) are kept on the device and re-sent until the server has them; `cid` makes sure a note posts once.
 
+### HR files
+One Drive folder per person under Settings › *HR folder*, and a row on *HR log* for everything filed. Manager › HR files (`viewHrFiles()`, `hrFiles_()`) is that log by person. `hrFolders_()` makes a folder for anyone who hasn't got one.
+Sharing a monthly evaluation files it (`evFile_()`); `evFileMissing_()` catches any that didn't make it. **People who aren't managers in the app can open the Drive folder**, so the PDF holds only what the employee was shown: never item scores or evaluators.
+
 ### To-dos and projects
 **Shops only (server 5.78+), feature switch `todo`.** `backend/Todo.gs` + the `td…` / `pj…` functions in app.js (`viewTodo()`, `todoCard()` on Today). Tabs: *To-dos*, *Shop projects*, *Project updates*,
 made on first use. Data is the `todo` section of `state_()`, built per person: a to-do someone writes for themselves outside a project goes to nobody else, managers included (*To-dos* is also left out of Reports › Raw data).

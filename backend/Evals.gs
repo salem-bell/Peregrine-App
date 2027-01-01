@@ -6,6 +6,8 @@
  *  - Opens on the 25th, due the 5th of the next month, stays open (late) until the next one opens.
  *  - Only baristas and Leads who clocked in at least once that month are on the list.
  *  - Nothing starts until a manager taps Start (Script property EVALS: { start, noEval, noScore }).
+ *  - Sharing one also files it: a PDF in the person's HR folder and a row on HR log (5.79+). The PDF holds only what the person was
+ *    shown. People other than managers can open that Drive folder, so item scores and evaluators stay in the app.
  * Tabs: Evaluation items, Evaluations, Evaluation results.
  */
 const EV_OPEN_ = 25,
@@ -334,6 +336,7 @@ function evShare_(ss, me, a) {
     trTab_(ss, 'Evaluation results').appendRow(["'" + month, who, S.score, S.n, focus.join(', '), clean_(a.note, 1500), me.name, new Date(), S.std, '']);
   });
   dirty_('Evaluation results');
+  evFile_(ss, month, who); // if Drive is having a bad minute, evFileMissing_ gets it later
   const p = evPeople_(ss).find((x) => x.name === who);
   if (p)
     try {
@@ -345,6 +348,53 @@ function evSeen_(ss, me, a) {
   if (!r || r.seen) return;
   ss.getSheetByName('Evaluation results').getRange(r.row, 10).setValue(new Date());
   dirty_('Evaluation results');
+  const sh = ss.getSheetByName('HR log'),
+    i = sh ? vals_(sh).findIndex((x) => String(x[0]) === evFileId_(r.month, r.who)) : -1;
+  if (i >= 0) {
+    sh.getRange(i + 2, 6).setValue('Seen by employee');
+    dirty_('HR log');
+  }
+}
+/* ----- the HR file ----- */
+const evFileId_ = (month, who) => 'ev-' + month + '-' + who;
+/** Puts one shared evaluation in the person's HR folder, once. Trouble with Drive never undoes the sharing. */
+function evFile_(ss, month, who) {
+  const id = evFileId_(month, who),
+    c = CACHE_();
+  try {
+    if (!feat_('hr') || c.get('EVF:' + id)) return false;
+    c.put('EVF:' + id, '1', 300); // someone is on it: the timer and a manager's tap never make two
+    const r = evResults_(ss, true).find((x) => x.month === month && x.who === who);
+    if (!r || !r.n || vals_(trTab_(ss, 'HR log')).some((x) => String(x[0]) === id)) return false; // n 0: a credited month, not an evaluation
+    const items = evItems_(ss, true),
+      when = Utilities.formatDate(new Date(month + '-15T18:00:00Z'), ss.getSpreadsheetTimeZone(), 'MMMM yyyy'),
+      f = trPdf_(ss, trHrFolder_(ss, who), month + ' Monthly Evaluation', 'Monthly Evaluation', who + ' · ' + when, [
+        ['Employee', who],
+        ['Month', when],
+        ['Overall score', r.score.toFixed(2) + ' out of 5'],
+        ['Rating', evGrade_(r.score)],
+        ['Evaluations averaged', r.n],
+        ['Where to improve', r.focus.map((k) => items.find((x) => x.id === k)).filter(Boolean).map((x) => x.name + (x.five ? '\nGoal: ' + x.five : '')).join('\n\n')],
+        ['Note to the employee', r.note],
+        ['Shared by', r.by],
+        ['Shared', r.at instanceof Date ? Utilities.formatDate(r.at, ss.getSpreadsheetTimeZone(), 'MMMM d, yyyy') : ''],
+      ]);
+    trLog_(ss, 'Monthly evaluation · ' + when, who, r.by, r.seen ? 'Seen by employee' : 'Shared', f.getUrl(), id);
+    return true;
+  } catch (e) {
+    console.warn('evaluation to HR file: ' + e);
+    return false;
+  }
+}
+/** Every 15 minutes: anything shared that isn't in an HR file yet (shared before 5.79, or Drive was down). */
+function evFileMissing_(ss) {
+  if (!feat_('hr') || !ss.getSheetByName('Evaluation results')) return;
+  const have = {};
+  evRows_(ss, 'HR log').forEach((r) => (have[String(r[0])] = true));
+  evResults_(ss)
+    .filter((r) => r.n && !have[evFileId_(r.month, r.who)])
+    .slice(0, 5)
+    .forEach((r) => evFile_(ss, r.month, r.who));
 }
 function evSetup_(ss, me, a) {
   const c = evCfg_(),
